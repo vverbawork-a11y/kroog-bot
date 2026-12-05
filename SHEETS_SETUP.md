@@ -23,11 +23,20 @@ Only one bot process should sync a given database/workbook.
 
 Заказы row 7 has headers; rows 8–1007 support 1000 orders.
 B:H are bot-owned: ID, created Moscow time, Telegram ID, contact, goods total,
-bot status, payment-marked Moscow time. I:Q are manual financial fields; R:X
-are formulas. The worker never writes I:X. Use filter views, not sorting/deleting
-live rows while a sync runs. Do not manually edit IDs or reuse blank machine rows
-that still contain financial inputs. Capacity overflow and duplicate IDs stop
-the exchange instead of overwriting another order.
+bot status, payment-marked Moscow time. Y:AB are quantity, print options and
+estimated full production cost; R:X and AC are formulas. I:Q remain manager
+inputs. The worker never writes I:X or AC. Use filter views, not sorting/deleting
+live rows while a sync runs. Do not manually edit IDs. Blank-ID rows with financial
+inputs are skipped. Capacity overflow and duplicate IDs stop the exchange.
+ 
+Unit-cost estimates are read from Себестоимость!C26:C28. They are captured in AB
+at the first successful exchange, and are not changed when the model is edited.
+The manager can override the cost of a specific order in M. The report uses AC,
+the manual override if present, or the captured estimate otherwise. Estimates
+include labor and an equipment reserve, so profit is an economic estimate and
+not necessarily cash flow. Customer shipping, actual shipping/packing costs,
+fees and tax category are still manager entries; enter zero if not applicable.
+Do not deduct the startup purchases again as general expenses.
 
 The existing bot does not collect shipping costs, buyer tax category or production
 completion, so those remain manual. Payment time means when the manager marked

@@ -1,11 +1,13 @@
 """Optional one-way, retryable order mirror. Google never controls bot state.
 
-Only B:H belong to this worker; I:Q are manager inputs and R:X are formulas.
+B:H and Y:AB belong to this worker; I:Q are manager inputs.
+R:X and AC are spreadsheet formulas. The estimate in AB is a per-order snapshot.
 One worker per bot/database. IDs, not row offsets, identify existing orders.
 """
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 from contextlib import closing, suppress
@@ -19,6 +21,9 @@ FIRST_ROW = 8
 LAST_ROW = 1007
 HEADERS = ['№ заказа', 'Создан (Москва)', 'Telegram ID', 'Контакт',
            'Товар, ₽', 'Статус бота', 'Оплата (Москва)']
+COST_HEADERS = ['Тираж, шт.', 'Печать конверта (0/1)', 'Печать яблока (0/1)',
+                'Себестоимость · оценка, ₽']
+COST_START = 23  # Y:AB, zero-based relative to column B
 MOSCOW = ZoneInfo('Europe/Moscow')
 LOG = logging.getLogger(__name__)
 
@@ -45,16 +50,49 @@ def order_values(row):
             str(details.get('contact', '')), details['total'], status, sheet_date(row['paid_at'])]
 
 
-def plan_updates(orders, existing):
-    """Pure reconciliation; fail closed on duplicates or template overflow."""
+def validate_unit_costs(values):
+    """Only numeric, finite, nonnegative model values are accepted."""
+    if len(values) != 3 or any(type(v) not in (int, float)
+                              or not math.isfinite(v) or v < 0 for v in values):
+        raise ValueError('Invalid unit-cost assumptions')
+    if values[0] <= 0:
+        raise ValueError('Base cost must be positive')
+    return values
+
+
+def cost_values(row, unit_costs, previous):
+    details = json.loads(row['details'])
+    quantity = row['quantity']
+    if type(quantity) is not int or quantity < 1:
+        raise ValueError('Invalid order quantity')
+    sleeve = int(bool(details.get('sleeve', False)))
+    label = int(bool(details.get('label', False)))
+    snapshot = previous[3]
+    if snapshot == '':
+        base, sleeve_extra, label_extra = unit_costs
+        snapshot = round(quantity * (base + sleeve * sleeve_extra + label * label_extra), 2)
+    elif type(snapshot) not in (int, float) or not math.isfinite(snapshot) or snapshot < 0:
+        raise ValueError('Invalid existing cost snapshot')
+    # Preserve the estimate captured when this order first reached the sheet.
+    return [quantity, sleeve, label, snapshot]
+
+
+def plan_updates(orders, existing, unit_costs=None):
+    """Reconcile by order ID; preserve manual fields and cost snapshots."""
+    if unit_costs is not None:
+        validate_unit_costs(unit_costs)
     occupied = {}
+    reserved = set()
     for offset, cells in enumerate(existing):
         if cells and cells[0] != '':
             key = str(cells[0])
             if key in occupied:
                 raise ValueError('Duplicate order IDs in sheet')
             occupied[key] = FIRST_ROW + offset
-    used = set(occupied.values())
+        elif any(value != '' for value in cells[1:]):
+            # Do not place an order into a blank-ID row with manual inputs.
+            reserved.add(FIRST_ROW + offset)
+    used = set(occupied.values()) | reserved
     free = iter(r for r in range(FIRST_ROW, LAST_ROW + 1) if r not in used)
     updates = []
     for order in orders:
@@ -65,9 +103,15 @@ def plan_updates(orders, existing):
             if target is None:
                 raise ValueError('Order sheet capacity exceeded')
             occupied[values[0]] = target
-        old = existing[target - FIRST_ROW] if target - FIRST_ROW < len(existing) else []
-        if (old + [''] * 7)[:7] != values:
+        old = list(existing[target - FIRST_ROW]) if target - FIRST_ROW < len(existing) else []
+        padded = old + [''] * 27
+        if padded[:7] != values:
             updates.append({'range': f"'Заказы'!B{target}:H{target}", 'values': [values]})
+        if unit_costs is not None:
+            previous = padded[COST_START:COST_START+4]
+            estimate = cost_values(order, unit_costs, previous)
+            if estimate != previous:
+                updates.append({'range': f"'Заказы'!Y{target}:AB{target}", 'values': [estimate]})
     return updates
 
 
@@ -86,15 +130,21 @@ def sync_once():
         info, scopes=['https://www.googleapis.com/auth/spreadsheets'])
     base = f'https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet}/values'
     with AuthorizedSession(credentials, refresh_timeout=20) as session:
-        response = session.get(base + '/' + quote("'Заказы'!B7:H1007", safe=''),
+        response = session.get(base + '/' + quote("'Заказы'!B7:AB1007", safe=''),
                                params={'valueRenderOption': 'UNFORMATTED_VALUE'}, timeout=25)
         response.raise_for_status()
         existing = response.json().get('values', [])
-        if not existing or existing[0] != HEADERS:
+        if (not existing or existing[0][:7] != HEADERS
+                or existing[0][COST_START:COST_START+4] != COST_HEADERS):
             raise ValueError('Unexpected sheet headers')
+        response = session.get(base + '/' + quote("'Себестоимость'!C26:C28", safe=''),
+                               params={'valueRenderOption': 'UNFORMATTED_VALUE'}, timeout=25)
+        response.raise_for_status()
+        cost_rows = response.json().get('values', [])
+        unit_costs = validate_unit_costs([r[0] for r in cost_rows if r])
         with closing(database.get_connection()) as db:
             orders = db.execute('SELECT * FROM shop_orders ORDER BY id').fetchall()
-        updates = plan_updates(orders, existing[1:])
+        updates = plan_updates(orders, existing[1:], unit_costs)
         # RAW prevents customer text from becoming spreadsheet formulas.
         updates += [{'range': "'Настройки'!C12:C13", 'values': [
             ['Подключена'], [datetime.now(MOSCOW).strftime('%d.%m.%Y %H:%M:%S')]]}]
