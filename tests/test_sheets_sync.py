@@ -16,7 +16,25 @@ class SheetsSyncTests(unittest.TestCase):
         update = plan_updates([data], [])[0]
         self.assertEqual(update['range'], "'Заказы'!B8:H8")
         self.assertEqual(plan_updates([data], [update['values'][0]]), [])
-        self.assertEqual(update['values'][0][3], '=IMPORTXML("bad")')
+        self.assertEqual(update['values'][0][2:4], ['', ''])
+        self.assertNotIn('123456789', str(update))
+        self.assertNotIn('IMPORTXML', str(update))
+
+    def test_accounting_payload_excludes_customer_data_and_keeps_finances(self):
+        data = order(user_id=987654321, details=json.dumps({
+            'total': 5400, 'subtotal': 6000, 'discount_rub': 600,
+            'contact': 'PRIVATE-CONTACT', 'user_id': 987654321,
+            'name': 'PRIVATE-NAME', 'address': 'PRIVATE-ADDRESS',
+            'audio_link': 'PRIVATE-AUDIO', 'tracklist_a': 'PRIVATE-TRACKLIST',
+            'files': ['PRIVATE-FILE'], 'promo_code': 'FRIENDS',
+            'promo_percent': 10, 'promo_applied': True,
+        }))
+        updates = plan_updates([data], [], [2812, 425, 119])
+        self.assertEqual(updates[0]['values'][0][2:5], [6000, 600, 5400])
+        self.assertEqual(updates[2]['values'][0], ['FRIENDS', .1, 'Применён', 600, 600])
+        payload = json.dumps(updates)
+        self.assertNotIn('PRIVATE-', payload)
+        self.assertNotIn('987654321', payload)
 
     def test_cancellation_updates_existing_row_not_new_order(self):
         original = order_values(order())

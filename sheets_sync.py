@@ -19,7 +19,7 @@ import database
 
 FIRST_ROW = 8
 LAST_ROW = 1007
-HEADERS = ['№ заказа', 'Создан (Москва)', 'Telegram ID', 'Контакт',
+HEADERS = ['№ заказа', 'Создан (Москва)', 'До скидок, ₽', 'Скидка заказа, ₽',
            'Товар, ₽', 'Статус бота', 'Оплата (Москва)']
 COST_HEADERS = ['Тираж, шт.', 'Печать конверта (0/1)', 'Печать яблока (0/1)',
                 'Себестоимость · оценка, ₽']
@@ -49,8 +49,12 @@ def order_values(row):
     status = 'Оплачен' if row['paid_at'] is not None else 'В обработке'
     if row['cancelled']:
         status = 'Отменён · 24 часа' if row['cancel_reason'] == 'expired' else 'Отменён · менеджер'
-    return [str(row['id']), sheet_date(row['created_at']), str(row['user_id']),
-            str(details.get('contact', '')), details['total'], status, sheet_date(row['paid_at'])]
+    # Explicit accounting-only projection. Never transmit customer identity,
+    # contact information, names, addresses, order files or tracklists.
+    subtotal = details.get('subtotal', '')
+    discount = details.get('discount_rub', '')
+    return [str(row['id']), sheet_date(row['created_at']), subtotal,
+            discount, details['total'], status, sheet_date(row['paid_at'])]
 
 
 def validate_unit_costs(values):
@@ -171,7 +175,7 @@ def sync_once():
         with closing(database.get_connection()) as db:
             orders = db.execute('SELECT * FROM shop_orders ORDER BY id').fetchall()
         updates = plan_updates(orders, existing[1:], unit_costs)
-        # RAW prevents customer text from becoming spreadsheet formulas.
+        # RAW prevents promotion codes from becoming spreadsheet formulas.
         updates += [{'range': "'Настройки'!C12:C13", 'values': [
             ['Подключена'], [datetime.now(MOSCOW).strftime('%d.%m.%Y %H:%M:%S')]]}]
         response = session.post(base + ':batchUpdate', json={
