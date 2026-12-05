@@ -1,6 +1,6 @@
 """Optional one-way, retryable order mirror. Google never controls bot state.
 
-B:H and Y:AB belong to this worker; I:Q are manager inputs.
+B:H, Y:AB and AD:AH belong to this worker; I:Q are manager inputs.
 R:X and AC are spreadsheet formulas. The estimate in AB is a per-order snapshot.
 One worker per bot/database. IDs, not row offsets, identify existing orders.
 """
@@ -24,6 +24,9 @@ HEADERS = ['№ заказа', 'Создан (Москва)', 'Telegram ID', 'К
 COST_HEADERS = ['Тираж, шт.', 'Печать конверта (0/1)', 'Печать яблока (0/1)',
                 'Себестоимость · оценка, ₽']
 COST_START = 23  # Y:AB, zero-based relative to column B
+PROMO_START = 28  # AD:AH
+PROMO_HEADERS = ['Промокод', 'Номинал промокода', 'Статус промокода',
+                 'Скидка по промокоду, ₽', 'Скидка всего, ₽']
 MOSCOW = ZoneInfo('Europe/Moscow')
 LOG = logging.getLogger(__name__)
 
@@ -77,6 +80,25 @@ def cost_values(row, unit_costs, previous):
     return [quantity, sleeve, label, snapshot]
 
 
+def promo_values(row):
+    """Use the immutable order snapshot, not current promo definitions."""
+    details = json.loads(row['details'])
+    code = str(details.get('promo_code') or '')
+    total_discount = details.get('discount_rub', '')
+    if not code:
+        return ['', '', 'Без промокода', 0, total_discount]
+    nominal = details.get('promo_percent')
+    rate = nominal / 100 if type(nominal) in (int, float) else ''
+    applied = details.get('promo_applied')
+    source = details.get('discount_source')
+    if applied is True or (applied is None and source == 'promo'):
+        return [code, rate, 'Применён', total_discount, total_discount]
+    if applied is False or source == 'quantity':
+        return [code, rate, 'Не применён · скидка за тираж', 0, total_discount]
+    # An old incomplete snapshot must not invent a historical discount.
+    return [code, rate, 'Неизвестно', '', total_discount]
+
+
 def plan_updates(orders, existing, unit_costs=None):
     """Reconcile by order ID; preserve manual fields and cost snapshots."""
     if unit_costs is not None:
@@ -104,7 +126,7 @@ def plan_updates(orders, existing, unit_costs=None):
                 raise ValueError('Order sheet capacity exceeded')
             occupied[values[0]] = target
         old = list(existing[target - FIRST_ROW]) if target - FIRST_ROW < len(existing) else []
-        padded = old + [''] * 27
+        padded = old + [''] * 33
         if padded[:7] != values:
             updates.append({'range': f"'Заказы'!B{target}:H{target}", 'values': [values]})
         if unit_costs is not None:
@@ -112,6 +134,9 @@ def plan_updates(orders, existing, unit_costs=None):
             estimate = cost_values(order, unit_costs, previous)
             if estimate != previous:
                 updates.append({'range': f"'Заказы'!Y{target}:AB{target}", 'values': [estimate]})
+            promo = promo_values(order)
+            if promo != padded[PROMO_START:PROMO_START+5]:
+                updates.append({'range': f"'Заказы'!AD{target}:AH{target}", 'values': [promo]})
     return updates
 
 
@@ -130,12 +155,13 @@ def sync_once():
         info, scopes=['https://www.googleapis.com/auth/spreadsheets'])
     base = f'https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet}/values'
     with AuthorizedSession(credentials, refresh_timeout=20) as session:
-        response = session.get(base + '/' + quote("'Заказы'!B7:AB1007", safe=''),
+        response = session.get(base + '/' + quote("'Заказы'!B7:AH1007", safe=''),
                                params={'valueRenderOption': 'UNFORMATTED_VALUE'}, timeout=25)
         response.raise_for_status()
         existing = response.json().get('values', [])
         if (not existing or existing[0][:7] != HEADERS
-                or existing[0][COST_START:COST_START+4] != COST_HEADERS):
+                or existing[0][COST_START:COST_START+4] != COST_HEADERS
+                or existing[0][PROMO_START:PROMO_START+5] != PROMO_HEADERS):
             raise ValueError('Unexpected sheet headers')
         response = session.get(base + '/' + quote("'Себестоимость'!C26:C28", safe=''),
                                params={'valueRenderOption': 'UNFORMATTED_VALUE'}, timeout=25)
