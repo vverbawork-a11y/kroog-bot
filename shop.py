@@ -22,6 +22,7 @@ import colours
 import config
 import database
 import promotions
+import sheets_sync
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
@@ -563,6 +564,7 @@ async def notify_orders(bot):
 def application():
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[api_security])
     app.cleanup_ctx.append(reservation_worker)
+    app.cleanup_ctx.append(sheets_sync.worker)
     async def home(request):
         # Telegram WebView and proxy caches must not keep obsolete app HTML.
         html = (APP / "index.html").read_text(encoding="utf-8")
