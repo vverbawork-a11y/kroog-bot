@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from sheets_sync import order_values, plan_updates, sheet_date, validate_unit_costs
+from sheets_sync import order_values, plan_updates, promo_values, sheet_date, validate_unit_costs
 
 
 def order(**changes):
@@ -49,7 +49,8 @@ class SheetsSyncTests(unittest.TestCase):
         updates = plan_updates([data], [], [2812, 425, 119])
         self.assertEqual(updates[1]['range'], "'Заказы'!Y8:AB8")
         self.assertEqual(updates[1]['values'][0], [3, 1, 1, 10068])
-        existing = updates[0]['values'][0] + [''] * 16 + updates[1]['values'][0]
+        self.assertEqual(updates[2]['range'], "'Заказы'!AD8:AH8")
+        existing = updates[0]['values'][0] + [''] * 16 + updates[1]['values'][0] + [''] + updates[2]['values'][0]
         self.assertEqual(plan_updates([data], [existing], [3100, 500, 140]), [])
         cancelled = data | {'cancelled': 1, 'cancel_reason': 'expired'}
         result = plan_updates([cancelled], [existing], [3100, 500, 140])
@@ -68,6 +69,31 @@ class SheetsSyncTests(unittest.TestCase):
                         [2812, '425', 119], [2812, 425]):
             with self.assertRaises(ValueError):
                 validate_unit_costs(invalid)
+
+    def test_promo_snapshot_records_actual_discount_and_nominal_rate(self):
+        data = order(details=json.dumps({'total': 5400, 'promo_code': 'FRIENDS',
+                                          'promo_percent': 10, 'promo_applied': True,
+                                          'discount_source': 'promo', 'discount_rub': 600}))
+        self.assertEqual(promo_values(data), ['FRIENDS', .10, 'Применён', 600, 600])
+        changes = plan_updates([data], [], [2812, 425, 119])
+        self.assertEqual(changes[2]['range'], "'Заказы'!AD8:AH8")
+        self.assertEqual(changes[2]['values'][0], promo_values(data))
+
+    def test_quantity_discount_beats_code_and_is_not_double_counted(self):
+        data = order(details=json.dumps({'total': 27000, 'promo_code': 'FRIENDS',
+                                          'promo_percent': 5, 'promo_applied': False,
+                                          'discount_source': 'quantity', 'discount_rub': 3000}))
+        self.assertEqual(promo_values(data), ['FRIENDS', .05, 'Не применён · скидка за тираж', 0, 3000])
+        ordinary = order(details=json.dumps({'total': 27000, 'discount_rub': 3000}))
+        self.assertEqual(promo_values(ordinary), ['', '', 'Без промокода', 0, 3000])
+
+    def test_promo_snapshot_survives_expiry_and_old_incomplete_data(self):
+        data = order(cancelled=1, cancel_reason='expired',
+                     details=json.dumps({'total': 5400, 'promo_code': 'OLD', 'promo_percent': 10,
+                                         'promo_applied': True, 'discount_rub': 600}))
+        self.assertEqual(promo_values(data), ['OLD', .10, 'Применён', 600, 600])
+        incomplete = order(details=json.dumps({'total': 5400, 'promo_code': 'OLD'}))
+        self.assertEqual(promo_values(incomplete), ['OLD', '', 'Неизвестно', '', ''])
 
     def test_moscow_date_crosses_midnight(self):
         result = sheet_date('2027-01-01 22:00:00')

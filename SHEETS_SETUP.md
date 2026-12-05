@@ -24,8 +24,9 @@ Only one bot process should sync a given database/workbook.
 Заказы row 7 has headers; rows 8–1007 support 1000 orders.
 B:H are bot-owned: ID, created Moscow time, Telegram ID, contact, goods total,
 bot status, payment-marked Moscow time. Y:AB are quantity, print options and
-estimated full production cost; R:X and AC are formulas. I:Q remain manager
-inputs. The worker never writes I:X or AC. Use filter views, not sorting/deleting
+estimated full production cost; AD:AH are promo code, nominal rate, application
+status, actual promo discount and total discount. R:X and AC are formulas.
+I:Q remain manager inputs. The worker never writes I:X or AC. Use filter views, not sorting/deleting
 live rows while a sync runs. Do not manually edit IDs. Blank-ID rows with financial
 inputs are skipped. Capacity overflow and duplicate IDs stop the exchange.
  
@@ -47,3 +48,10 @@ The workbook supports one receipt and one refund per order. Partial/multiple
 payments require a separate payments ledger before relying on it for those orders.
 If a sync timestamp is stale, check BotHost logs and credentials. No secret values
 or customer details are written to the sync error logs.
+
+Reports 2026 and 2027 use the same order journal and filter by actual order/payment
+dates. Promotion data comes from the saved order snapshot and is never recalculated
+against the current promo catalog, even after a code is deleted. Quantity discounts
+are not stacked with promo codes. Annual reports show promotional and total discounts
+on paid orders by payment date, before refunds. The merchandise total already includes
+discounts: do not subtract them from profit or record them as a second cash expense.
