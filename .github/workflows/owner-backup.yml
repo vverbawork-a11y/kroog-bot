@@ -1,0 +1,30 @@
+name: Create source snapshot for owner backup
+on:
+  push:
+    branches: [archive/drive-backup-2026-12-05]
+permissions:
+  contents: read
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6f7572b50db4365a7841fb3d161f53e01fc9d3b9
+          persist-credentials: false
+      - name: Prepare tracked source and print templates
+        run: |
+          mkdir -p /tmp/kroog-source /tmp/kroog-templates
+          git archive HEAD | tar -xf - -C /tmp/kroog-source
+          cp -a templates/. /tmp/kroog-templates/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kroog-bot-source-2026-12-05
+          path: /tmp/kroog-source/
+          include-hidden-files: true
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kroog-print-templates-2026-12-05
+          path: /tmp/kroog-templates/
+          retention-days: 7
