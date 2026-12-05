@@ -2,11 +2,11 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from sheets_sync import order_values, plan_updates, sheet_date
+from sheets_sync import order_values, plan_updates, sheet_date, validate_unit_costs
 
 
 def order(**changes):
-    return dict(id=1, user_id=123456789, details=json.dumps({'total': 5500, 'contact': '=IMPORTXML("bad")'}),
+    return dict(id=1, quantity=1, user_id=123456789, details=json.dumps({'total': 5500, 'contact': '=IMPORTXML("bad")'}),
                 created_at='2027-01-01 22:00:00', paid_at=None, cancelled=0, cancel_reason=None) | changes
 
 
@@ -43,6 +43,31 @@ class SheetsSyncTests(unittest.TestCase):
             plan_updates([order()], [values, values])
         with self.assertRaises(ValueError):
             plan_updates([order(id=1001)], [[str(i)] for i in range(1, 1001)])
+
+    def test_cost_snapshot_includes_quantity_and_printing(self):
+        data = order(quantity=3, details=json.dumps({'total': 21000, 'sleeve': True, 'label': True}))
+        updates = plan_updates([data], [], [2812, 425, 119])
+        self.assertEqual(updates[1]['range'], "'Заказы'!Y8:AB8")
+        self.assertEqual(updates[1]['values'][0], [3, 1, 1, 10068])
+        existing = updates[0]['values'][0] + [''] * 16 + updates[1]['values'][0]
+        self.assertEqual(plan_updates([data], [existing], [3100, 500, 140]), [])
+        cancelled = data | {'cancelled': 1, 'cancel_reason': 'expired'}
+        result = plan_updates([cancelled], [existing], [3100, 500, 140])
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]['range'], "'Заказы'!B8:H8")
+        self.assertEqual(result[0]['values'][0][5], 'Отменён · 24 часа')
+
+    def test_manual_row_without_order_id_is_not_overwritten(self):
+        existing = [[''] * 7 + ['Физлицо']]
+        updates = plan_updates([order()], existing, [2812, 425, 119])
+        self.assertEqual(updates[0]['range'], "'Заказы'!B9:H9")
+        self.assertEqual(updates[1]['range'], "'Заказы'!Y9:AB9")
+
+    def test_cost_model_rejects_bad_assumptions(self):
+        for invalid in ([0, 425, 119], [2812, -1, 119], [2812, float('nan'), 119],
+                        [2812, '425', 119], [2812, 425]):
+            with self.assertRaises(ValueError):
+                validate_unit_costs(invalid)
 
     def test_moscow_date_crosses_midnight(self):
         result = sheet_date('2027-01-01 22:00:00')
