@@ -1,0 +1,50 @@
+import json
+import unittest
+from datetime import datetime, timezone
+
+from sheets_sync import order_values, plan_updates, sheet_date
+
+
+def order(**changes):
+    return dict(id=1, user_id=123456789, details=json.dumps({'total': 5500, 'contact': '=IMPORTXML("bad")'}),
+                created_at='2027-01-01 22:00:00', paid_at=None, cancelled=0, cancel_reason=None) | changes
+
+
+class SheetsSyncTests(unittest.TestCase):
+    def test_retry_is_idempotent_and_writes_only_machine_columns(self):
+        data = order()
+        update = plan_updates([data], [])[0]
+        self.assertEqual(update['range'], "'Заказы'!B8:H8")
+        self.assertEqual(plan_updates([data], [update['values'][0]]), [])
+        self.assertEqual(update['values'][0][3], '=IMPORTXML("bad")')
+
+    def test_cancellation_updates_existing_row_not_new_order(self):
+        original = order_values(order())
+        update = plan_updates([order(cancelled=1, cancel_reason='expired')], [original])[0]
+        self.assertEqual(update['range'], "'Заказы'!B8:H8")
+        self.assertEqual(update['values'][0][5], 'Отменён · 24 часа')
+        self.assertEqual(update['values'][0][6], '')
+
+    def test_paid_cancellation_does_not_erase_payment(self):
+        paid = int(datetime(2027, 1, 2, tzinfo=timezone.utc).timestamp())
+        values = order_values(order(cancelled=1, cancel_reason='manager', paid_at=paid))
+        self.assertEqual(values[6], sheet_date(paid))
+
+    def test_reordered_rows_follow_ids_and_preserve_manual_cells(self):
+        first, second = order(id=1), order(id=2)
+        existing = [order_values(second), order_values(first)]
+        updates = plan_updates([order(id=1, cancelled=1)], existing)
+        self.assertEqual(updates[0]['range'], "'Заказы'!B9:H9")
+        self.assertEqual(len(updates[0]['values'][0]), 7)
+
+    def test_duplicate_ids_and_full_sheet_fail_closed(self):
+        values = order_values(order())
+        with self.assertRaises(ValueError):
+            plan_updates([order()], [values, values])
+        with self.assertRaises(ValueError):
+            plan_updates([order(id=1001)], [[str(i)] for i in range(1, 1001)])
+
+    def test_moscow_date_crosses_midnight(self):
+        result = sheet_date('2027-01-01 22:00:00')
+        expected = (datetime(2027, 1, 2, 1) - datetime(1899, 12, 30)).total_seconds()/86400
+        self.assertEqual(result, expected)

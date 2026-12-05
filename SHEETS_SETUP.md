@@ -1,0 +1,40 @@
+# Google Sheets accounting
+
+The optional worker mirrors orders every 30 seconds. Failed exchanges retry;
+SQLite remains the source of truth and orders do not depend on Google availability.
+No bot token or Google private key belongs in this repository.
+
+## Activation
+
+1. In a Google Cloud project, enable Google Sheets API. Create a service account
+   with no project roles; create its JSON key. Keep the key private.
+2. Share only the accounting spreadsheet with that account's `client_email`, as Editor.
+3. In BotHost environment variables set `GOOGLE_SHEETS_ID` to the spreadsheet ID
+   and `GOOGLE_SERVICE_ACCOUNT_JSON` to the full JSON key. Restart/update the bot.
+4. Check Настройки C12 reads «Подключена» and C13 shows a current Moscow timestamp.
+   Create a test order, mark it paid or cancel it and verify the same row updates.
+   Do not mark real unpaid orders paid merely to test the connection.
+
+Without both variables the worker is disabled. Google credentials are scoped to
+Sheets, not Drive. Do not share other spreadsheets with this service account.
+Only one bot process should sync a given database/workbook.
+
+## Layout contract
+
+Заказы row 7 has headers; rows 8–1007 support 1000 orders.
+B:H are bot-owned: ID, created Moscow time, Telegram ID, contact, goods total,
+bot status, payment-marked Moscow time. I:Q are manual financial fields; R:X
+are formulas. The worker never writes I:X. Use filter views, not sorting/deleting
+live rows while a sync runs. Do not manually edit IDs or reuse blank machine rows
+that still contain financial inputs. Capacity overflow and duplicate IDs stop
+the exchange instead of overwriting another order.
+
+The existing bot does not collect shipping costs, buyer tax category or production
+completion, so those remain manual. Payment time means when the manager marked
+the order paid. Mark payment on the actual receipt day. A cancelled paid order
+retains payment; refunds require explicit date and amount in the spreadsheet.
+Tax is a baseline estimate before the NPD deduction; reconcile with «Мой налог».
+The workbook supports one receipt and one refund per order. Partial/multiple
+payments require a separate payments ledger before relying on it for those orders.
+If a sync timestamp is stale, check BotHost logs and credentials. No secret values
+or customer details are written to the sync error logs.
