@@ -56,7 +56,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         return {
             "color": 1, "quantity": 2, "sleeve": True,
             "label": True, "rush": False, "contact": "@client",
-            "request_id": str(uuid.uuid4()),
+            "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4()),
         }
 
     async def submit(self, params, files=True):
@@ -201,7 +201,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(orange["stock"], 0)
         request = {
             "color": orange["id"], "contact": "@client",
-            "request_id": str(uuid.uuid4())
+            "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4())
         }
         first = await self.client.post(
             "/api/inquiries", json=request, headers=self.headers(43))
@@ -219,7 +219,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(database.get_color(orange["id"])["stock"], 0)
 
     async def test_inquiry_rejects_available_colour(self):
-        request = {"color": 1, "contact": "@client", "request_id": str(uuid.uuid4())}
+        request = {"color": 1, "contact": "@client", "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4())}
         response = await self.client.post(
             "/api/inquiries", json=request, headers=self.headers(43))
         self.assertEqual(response.status, 409)

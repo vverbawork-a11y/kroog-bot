@@ -155,6 +155,7 @@ async function load() {
 }
 function showInquiry(c) {
   interestColor=c;
+  $("inquiryConsent").checked=false;
   interestRequestId=null;
   $("inquiryColor").textContent=c.name+" · "+(c.incoming ? "Скоро в наличии" : "Под заказ") +" · от "+money(c.price)+" за пластинку";
   if (!$("inquiryContact").value) $("inquiryContact").value=catalog?.contact || "";
@@ -167,7 +168,7 @@ $("inquiryForm").onsubmit=async e=>{
   interestRequestId ||= crypto.randomUUID();
   try {
     const response=await api("inquiries",{
-      color:interestColor.id,contact:$("inquiryContact").value,request_id:interestRequestId
+      color:interestColor.id,contact:$("inquiryContact").value,consent_version:$("inquiryConsent").checked ? $("inquiryConsent").value : null,request_id:interestRequestId
     });
     display("receipt");
     $("receiptTitle").textContent="Запрос №"+response.id;
@@ -331,7 +332,7 @@ $("form").onsubmit=async e=>{
     if ($("promoCode").value.trim() && activePromo?.code !== $("promoCode").value.trim().toUpperCase()) {
       if(!await applyPromo()) {$("promoEntry").open=true;return;}
     }
-    const payload = {...orderPayload(),contact:$("contact").value,request_id:requestId,
+    const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;

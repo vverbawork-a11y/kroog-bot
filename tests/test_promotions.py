@@ -40,7 +40,7 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
 
     def params(self,**changes):
         return dict(color=1,quantity=1,sleeve=False,label=False,rush=False,contact="@tester",
-                    request_id=str(uuid.uuid4())) | changes
+                    consent_version=shop.CONSENT_VERSION, request_id=str(uuid.uuid4())) | changes
 
     async def create(self,**changes):
         response=await self.client.post('/api/promos',json=dict(code='FRIENDS_TEST',percent=20)|changes,
