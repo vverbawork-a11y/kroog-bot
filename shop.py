@@ -30,6 +30,14 @@ PHOTOS = ROOT / "photos"
 RELEASE = "2026-11-28-28"
 
 
+CONSENT_VERSION = "2026-12-11"
+
+
+def require_consent(data):
+    if data.get("consent_version") != CONSENT_VERSION:
+        raise web.HTTPBadRequest(text="Откройте актуальную форму и подтвердите согласие на обработку данных.")
+
+
 def setup():
     with closing(database.get_connection()) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS shop_orders (
@@ -44,6 +52,8 @@ def setup():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(user_id, request_id))""")
 
+        if "consent_version" not in {r[1] for r in db.execute("PRAGMA table_info(shop_inquiries)")}:
+            db.execute("ALTER TABLE shop_inquiries ADD COLUMN consent_version TEXT")
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
         for name, declaration in (("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
                                   ("cancel_reason", "TEXT")):
@@ -310,6 +320,7 @@ async def place(request):
     saved = None
     committed = False
     try:
+        require_consent(data)
         qty = number(data, "quantity", 1)
         color_id = number(data, "color", 1)
         if any(type(data.get(k)) is not bool for k in ("sleeve", "label", "rush")):
@@ -361,7 +372,7 @@ async def place(request):
                     return web.json_response({"id": old["id"]})
                 color, totals, promo = order_totals(db, data, user["id"])
                 details = dict(
-                    color=color["name"], contact=contact.strip(), user_id=user["id"],
+                    consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     name=" ".join(filter(None, (user.get("first_name"), user.get("last_name")))),
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     files=files, rpm=rpm, tracklist_a=tracklists["a"],
@@ -393,6 +404,7 @@ async def inquiry(request):
     """Interest in unavailable colours: no stock reservation or payment."""
     user = identity(request)
     data = await payload(request)
+    require_consent(data)
     color_id = number(data, "color", 1)
     contact = data.get("contact")
     if not isinstance(contact, str) or not 2 <= len(contact.strip()) <= 120:
@@ -420,8 +432,8 @@ async def inquiry(request):
         if count >= 5:
             raise web.HTTPTooManyRequests(text="Слишком много запросов за день. Напишите менеджеру напрямую.")
         result = db.execute(
-            "INSERT INTO shop_inquiries(user_id,color_id,contact,request_id) VALUES(?,?,?,?)",
-            (user["id"], color_id, contact.strip(), request_id)
+            "INSERT INTO shop_inquiries(user_id,color_id,contact,request_id,consent_version) VALUES(?,?,?,?,?)",
+            (user["id"], color_id, contact.strip(), request_id, CONSENT_VERSION)
         )
     return web.json_response({"id": result.lastrowid}, status=201)
 

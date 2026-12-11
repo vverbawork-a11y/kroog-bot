@@ -1,5 +1,5 @@
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Regular"),local("ABC Monument Grotesk Cyrillic Unlicensed Trial Regular"),url("regular.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Medium"),local("ABC Monument Grotesk Cyrillic Unlicensed Trial Medium"),url("medium.woff2") format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Regular"),url("regular.woff2") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Medium"),url("medium.woff2") format("woff2");font-weight:500;font-display:swap}
 
 /* Layout and shape values live in brand.css. Keep one rule per component. */
 *{box-sizing:border-box}
