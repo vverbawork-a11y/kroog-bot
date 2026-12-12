@@ -272,3 +272,25 @@ body[data-panel="faq"] #ambientBg{opacity:.48;filter:hue-rotate(12deg) saturate(
 .journal-order small,.journal-row small{font-size:.78rem;opacity:.78;margin-top:3px}
 .journal-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #9994}
 .journal-row>div{min-width:0;flex:1}.journal-row button{flex-shrink:0;font-size:.8rem;padding:6px 10px}
+
+/* Consistent checkout typography; preserve the existing palette and component shapes. */
+#form .promo-entry summary,#form .production-time-note,#form .checkout-note,
+#form .consent-row,#form .consent-links,#form .promo-entry .help,
+#inquiryForm .consent-row,#inquiryForm .consent-links,#delivery .consent-row,#delivery .consent-links{
+  font-size:15px;line-height:1.45;letter-spacing:normal
+}
+#form .total{font-size:23px;line-height:1.25}
+#form .promo-entry{margin:var(--kroog-space-4) 0}
+#form .production-time-note{margin:var(--kroog-space-2) 0 var(--kroog-space-4)}
+.consent-block{border-top:1px solid #4a151334;padding:var(--kroog-space-4) 0 0;margin-top:var(--kroog-space-4)}
+.consent-row{display:flex;align-items:center;gap:12px;cursor:pointer;font-size:15px;line-height:1.45}
+.consent-row input[type=checkbox]{margin:0;width:20px;height:20px;flex-shrink:0}
+.consent-links{margin:6px 0 0 32px;opacity:.85}
+.consent-links a{text-underline-offset:3px}
+#form #submit,#inquirySubmit,#deliverySubmit{font-size:17px;margin-top:var(--kroog-space-4)}
+#delivery h1{font-size:36px;margin-bottom:12px}
+#delivery .contact{font-size:15px;margin:16px 0;gap:6px}
+#delivery .contact input{font-size:16px}
+.delivery-manager{border-top:1px solid #4a151334;padding-top:12px;margin:20px 0}
+.delivery-manager h2{margin:0 0 8px;font-size:20px}
+#deliverySummary{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;margin:0}
