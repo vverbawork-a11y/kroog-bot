@@ -29,7 +29,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-35"
+RELEASE = "2026-12-12-36"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -834,7 +834,7 @@ async def customer_delivery(request):
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),readonly=bool(row["completed_at"]),id=row["id"]))
+        return web.json_response(dict(delivery_state(d),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):

@@ -2,14 +2,14 @@
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 const money = n => n.toLocaleString("ru-RU") + " ₽";
-const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery"];
+const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt"];
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
   $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
-  $("ordersBack").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";
+  $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
   for (const [id,name] of [["shopNav","shop"],["aboutNav","about"],["worksNav","works"],["faqNav","faq"],["stockNav","inventory"]]) {
@@ -40,7 +40,6 @@ document.addEventListener("click",event=>{
   const link=event.target.closest('a[href="/privacy"],a[href^="/assets/consent.html"]');
   if(!link)return;
   event.preventDefault();
-  $("legalTitle").textContent=link.getAttribute("href")==="/privacy"?"Политика":"Условия согласия";
   legalFrame.src=link.getAttribute("href");
   if(typeof legalDialog.showModal==="function") legalDialog.showModal();
   else legalDialog.setAttribute("open","");
@@ -48,9 +47,15 @@ document.addEventListener("click",event=>{
 $("legalClose").onclick=()=>{if(typeof legalDialog.close==="function")legalDialog.close();else legalDialog.removeAttribute("open");legalFrame.src="about:blank";};
 legalDialog.addEventListener("close",()=>{legalFrame.src="about:blank";});
 for(const id of ["orderConsent","inquiryConsent","deliveryConsent"]){
-  const input=$(id);
-  input.addEventListener("invalid",()=>input.setCustomValidity("Пожалуйста, подтвердите согласие на обработку данных."));
-  input.addEventListener("change",()=>input.setCustomValidity(""));
+  const input=$(id), error=$(id+"Error");
+  const clear=()=>{error.hidden=true;input.removeAttribute("aria-invalid");};
+  input.addEventListener("invalid",event=>{
+    event.preventDefault();
+    error.hidden=false;input.setAttribute("aria-invalid","true");
+    input.focus({preventScroll:true});
+  });
+  input.addEventListener("change",clear);
+  input.form.addEventListener("reset",clear);
 }
 function button(text,action) {
   const b = document.createElement("button");
@@ -511,7 +516,7 @@ async function detail(id) {
   };
   $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
   $("markComplete").onclick=async()=>{
-    if(!confirm("Заказ выполнен и передан клиенту? Остатки не изменятся."))return;
+    if(!confirm("Отметить заказ №"+o.id+" выполненным?"))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -538,8 +543,8 @@ $("changeColor").onclick=openShop;$("shopNav").onclick=openShop;$("back").onclic
 $("aboutNav").onclick=()=>display("about");
 $("worksNav").onclick=()=>display("works");
 $("faqNav").onclick=()=>display("faq");
-$("faqManagerLink").onclick=(event)=>{
-  const address=$("faqManagerLink").getAttribute("href");
+for(const id of ["faqManagerLink","deliveryManagerLink"]) $(id).onclick=(event)=>{
+  const address=$(id).getAttribute("href");
   if (address?.startsWith("https://t.me/") && tg?.openTelegramLink) {
     event.preventDefault();
     tg.openTelegramLink(address);
@@ -560,21 +565,23 @@ async function openDelivery(id){
   const d=await api("delivery/"+id);
   const fields={name:"deliveryName",phone:"deliveryPhone",city:"deliveryCity",pickup:"deliveryPickup"};
   for(const [key,element] of Object.entries(fields)){
-    $(element).value=d.fields?.[key]||"";$(element).readOnly=d.readonly;
+    $(element).value=d.fields?.[key]||(key==="phone"?"+7":"");$(element).readOnly=d.readonly;
   }
+  if(d.manager_url)$("deliveryManagerLink").href=d.manager_url;
   $("deliveryConsent").disabled=d.readonly;
   $("deliverySubmit").hidden=d.readonly;
   $("deliverySaved").textContent=d.readonly?"Заказ выполнен.":d.fields?"Данные сохранены. До завершения заказа их можно изменить.":"";
   $("deliveryForm").hidden=false;
   $("deliveryForm").onsubmit=async event=>{
-    event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySaved").textContent="";
+    event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySubmit").textContent="Оформляем…";$("deliverySaved").textContent="";
     try{
       const data=Object.fromEntries(Object.entries(fields).map(([key,element])=>[key,$(element).value]));
       data.consent_version=$("deliveryConsent").checked?"2026-12-12-delivery":null;
       await api("delivery/"+id,data);
-      $("deliverySaved").textContent="Данные сохранены. Менеджер получит уведомление.";
+      $("deliveryReceiptOrder").textContent="Заказ №"+id;
+      display("deliveryReceipt");
     }catch(e){$("deliverySaved").textContent=e.message;}
-    finally{$("deliverySubmit").disabled=false;}
+    finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Оформить доставку";}
   };
 }
 async function start(){

@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-12-35">
-<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=35">
+<meta name="kroog-release" content="2026-12-12-36">
+<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=36">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=35"></script>
+<script defer src="/assets/shop.js?v=36"></script>
 </head>
 <body>
 <div id="ambientBg" aria-hidden="true">
@@ -65,8 +65,8 @@
 </details>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
 <button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
 <p class="checkout-note">После подтверждения оплаты мы отдельно запросим данные доставки.</p>
@@ -80,7 +80,7 @@
   <p>Сейчас заготовок этого цвета нет. Оставьте контакт, чтобы мы уточнили возможность заказа и связались с вами. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -141,7 +141,7 @@
 </div>
 </section>
 <section id="about" hidden>
-<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p><b>«Круг» — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней (в зависимости от загруженности производства). Точную дату уточним при подтверждении заказа.</p><h2>Макеты</h2><div class="links"><a href="/templates/envelope/Макет_конверт.pdf" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2 class="social-heading"><img src="/assets/kroog-logo.svg" alt="Круг" width="88"> <span>в сети</span></h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p>Верба Владимир Максимович, самозанятый. ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
+<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p class="about-intro"><b><img class="inline-logo" src="/assets/kroog-logo.svg" alt="Круг" width="62"> — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней (в зависимости от загруженности производства). Точную дату уточним при подтверждении заказа.</p><h2>Макеты</h2><div class="links"><a href="/templates/envelope/Макет_конверт.pdf" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p>Верба Владимир Максимович<br>ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
 <section id="inventory" hidden><h1>Склад</h1><p>Укажите фактический остаток. Цвет с нулём останется в каталоге с отметкой «Под заказ» и кнопкой запроса.</p>
 <details id="ordersManager" class="promo-manager" hidden>
 <summary>Заказы <small id="ordersCount"></small></summary>
@@ -176,14 +176,15 @@
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><button id="requestDelivery" type="button" class="action">Запросить данные доставки</button></div><button id="back" class="action">Вернуться к цветам</button><button id="ordersBack" class="action" hidden>К списку заказов</button><div id="orderActions" class="order-actions" hidden><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <label class="contact">ФИО получателя<input id="deliveryName" maxlength="150" required autocomplete="off"></label>
-<label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" placeholder="+7"></label>
+<label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" value="+7" placeholder="+7"></label>
 <label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>
 <label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
-<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p></div>
-<button type="submit" class="action" id="deliverySubmit">Сохранить данные</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
+<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
+<button type="submit" class="action" id="deliverySubmit">Оформить доставку</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
+<section id="deliveryReceipt" hidden><h1>Доставка оформлена</h1><p id="deliveryReceiptOrder"></p><p>Данные сохранены. Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать менеджеру</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
-</main><dialog id="legalDialog" class="legal-dialog" aria-label="Документ"><div class="legal-toolbar"><button type="button" id="legalClose">Назад</button><span id="legalTitle">Документ</span></div><iframe id="legalFrame" title="Документ" src="about:blank"></iframe></dialog></body></html>
+</main><dialog id="legalDialog" class="legal-dialog" aria-label="Документ"><div class="legal-toolbar"><button type="button" id="legalClose">Назад</button></div><iframe id="legalFrame" title="Документ" src="about:blank"></iframe></dialog></body></html>
