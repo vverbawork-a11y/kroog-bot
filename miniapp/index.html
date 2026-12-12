@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-12-30">
+<meta name="kroog-release" content="2026-12-12-31">
 <link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=27">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=30"></script>
+<script defer src="/assets/shop.js?v=31"></script>
 </head>
 <body>
 <div id="ambientBg" aria-hidden="true">
@@ -55,7 +55,7 @@
 <label class="line"><span>Цветная печать конверта с вашим дизайном<small id="sleevePrice"></small></span><input type="checkbox" id="sleeve"></label>
 <label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
-<label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z0-9_]{5,32}"></label>
+<label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
 <label for="promoCode" class="visually-hidden">Промокод</label>
@@ -77,7 +77,7 @@
   <p id="inquiryColor" class="inquiry-preview"></p>
   <p>Сейчас заготовок этого цвета нет. Оставьте контакт, чтобы мы уточнили возможность заказа и связались с вами. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
-    <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z0-9_]{5,32}"></label>
+    <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
 <label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы ответить на мой запрос о наличии выбранного цвета.</span><input type="checkbox" id="inquiryConsent" value="2026-12-12" required></label>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>

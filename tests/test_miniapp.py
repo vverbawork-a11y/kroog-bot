@@ -112,7 +112,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(database.get_color(1)["stock"], 1)
 
     async def test_new_order_keeps_only_username_and_technical_id(self):
-        for invalid in ("+79991234567", "Иван Иванов", "me@example.com"):
+        for invalid in ("+79991234567", "89991234567", "Иван Иванов", "me@example.com"):
             response = await self.client.post("/api/orders", json=self.params()|{"contact":invalid}, headers=self.headers(43))
             self.assertEqual(response.status, 400)
         response = await self.client.post("/api/orders", json=self.params()|{"contact":"client"}, headers=self.headers(43))

@@ -27,7 +27,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-30"
+RELEASE = "2026-12-12-31"
 
 
 CONSENT_VERSION = "2026-12-12"
@@ -40,7 +40,7 @@ def require_consent(data):
 
 def username_contact(data):
     contact = data.get("contact")
-    if not isinstance(contact, str) or not re.fullmatch(r"@?[A-Za-z0-9_]{5,32}", contact.strip()):
+    if not isinstance(contact, str) or not re.fullmatch(r"@?[A-Za-z][A-Za-z0-9_]{4,31}", contact.strip()):
         raise web.HTTPBadRequest(text="Укажите Telegram username (например, @username). Телефон не нужен.")
     return "@" + contact.strip().lstrip("@")
 
