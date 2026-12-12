@@ -65,3 +65,16 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             db.execute("UPDATE shop_orders SET paid_at=NULL WHERE id=1")
         with self.assertRaises(web.HTTPConflict):
             await self.manager("POST")
+
+    async def test_payment_queues_delivery_once(self):
+        with closing(database.get_connection()) as db, db:
+            db.execute("UPDATE shop_orders SET paid_at=NULL WHERE id=1")
+        with patch.object(shop,"admin"):
+            await shop.mark_paid(self.request("POST"))
+            await shop.mark_paid(self.request("POST"))
+        d=await self.manager()
+        self.assertTrue(d["requested"])
+        self.assertFalse(d["sent"])
+        with closing(database.get_connection()) as db:
+            row=db.execute("SELECT request_rev FROM shop_delivery WHERE order_id=1").fetchone()
+            self.assertEqual(row["request_rev"],1)

@@ -7,7 +7,7 @@ let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
-  $("markPaid").hidden=true;
+  $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";
   document.body.dataset.panel=panel;
@@ -22,10 +22,35 @@ async function api(path,data) {
   const isForm = data instanceof FormData;
   const headers = {"X-Telegram-Init-Data":tg?.initData || ""};
   if (data && !isForm) headers["Content-Type"] = "application/json";
-  const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
-    headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store"});
-  if (!response.ok) throw new Error((await response.text()).slice(0,240));
-  return response.json();
+  const controller = new AbortController();
+  const timer = setTimeout(()=>controller.abort(), 20000);
+  try {
+    const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
+      headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
+    if (!response.ok) throw new Error(response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240));
+    return await response.json();
+  } catch(e) {
+    if(e.name==="AbortError" || e instanceof TypeError) throw new Error("Не удалось получить ответ сервера. Проверьте соединение и повторите попытку.");
+    throw e;
+  } finally {clearTimeout(timer);}
+}
+// Legal documents stay inside the app; form state is not reset.
+const legalDialog=$("legalDialog"), legalFrame=$("legalFrame");
+document.addEventListener("click",event=>{
+  const link=event.target.closest('a[href="/privacy"],a[href^="/assets/consent.html"]');
+  if(!link)return;
+  event.preventDefault();
+  $("legalTitle").textContent=link.getAttribute("href")==="/privacy"?"Политика":"Условия согласия";
+  legalFrame.src=link.getAttribute("href");
+  if(typeof legalDialog.showModal==="function") legalDialog.showModal();
+  else legalDialog.setAttribute("open","");
+});
+$("legalClose").onclick=()=>{if(typeof legalDialog.close==="function")legalDialog.close();else legalDialog.removeAttribute("open");legalFrame.src="about:blank";};
+legalDialog.addEventListener("close",()=>{legalFrame.src="about:blank";});
+for(const id of ["orderConsent","inquiryConsent","deliveryConsent"]){
+  const input=$(id);
+  input.addEventListener("invalid",()=>input.setCustomValidity("Пожалуйста, подтвердите согласие на обработку данных."));
+  input.addEventListener("change",()=>input.setCustomValidity(""));
 }
 function button(text,action) {
   const b = document.createElement("button");
@@ -332,8 +357,9 @@ $("minus").onclick=()=>{$("qty").stepDown();requestId=null;prices();};
 $("plus").onclick=()=>{$("qty").stepUp();requestId=null;prices();};
 $("form").onsubmit=async e=>{
   e.preventDefault();if (!color || busy) return;busy=true;$("submit").disabled=true;
-  requestId ||= crypto.randomUUID();
+  $("submit").textContent="Оформляем…";$("orderStatus").textContent="Отправляем заказ…";
   try {
+    requestId ||= crypto.randomUUID();
     if ($("promoCode").value.trim() && activePromo?.code !== $("promoCode").value.trim().toUpperCase()) {
       if(!await applyPromo()) {$("promoEntry").open=true;return;}
     }
@@ -341,16 +367,16 @@ $("form").onsubmit=async e=>{
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;
-    $("receiptText").textContent="Заказ оформлен! Менеджер свяжется с вами, чтобы получить музыку и макеты, обсудить детали и оплату. Когда заказ будет готов к отправке, вы получите отдельный запрос данных доставки. Неоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent="Заказ оформлен! Менеджер свяжется с вами, чтобы получить музыку и макеты, обсудить детали и оплату. После подтверждения оплаты вы получите отдельный запрос данных доставки. Неоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
       activePromo=null;promoEpoch++;$("promoEntry").open=true;
       $("promoMessage").textContent=error.message;
     }
-    await load().catch(()=>{});$("status").textContent=error.message;
+    $("orderStatus").textContent=error.message+" Если заказ уже был принят, повторная попытка с той же формой не создаст дубль.";
   }
-  finally {busy=false;$("submit").disabled=false;}
+  finally {busy=false;$("submit").disabled=false;$("submit").textContent="Оформить заказ";if(document.body.dataset.panel==="receipt")$("orderStatus").textContent="";}
 };
 let inquiriesCursor = null, inquiriesLoading = false;
 async function loadInquiries(reset=true) {
@@ -427,7 +453,7 @@ $("ordersBack").onclick=()=>{$("ordersManager").open=true;$("stockNav").click();
 async function detail(id) {
   const o=await api("orders/"+id);
   display("receipt");$("receiptTitle").textContent="Заказ №"+o.id;
-  $("ordersBack").hidden=false;
+  $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
   $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):o.completed_at?"Выполнен":o.paid?"Оплачен":"Ожидает оплаты",o.color+" × "+o.quantity,opts||"Без доплат",
     "Итого "+money(o.total),
@@ -462,7 +488,7 @@ async function detail(id) {
   }
   if(o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
-    $("deliverySummary").textContent="Загружаем…";
+    $("deliverySummary").textContent="Загружаем данные доставки…";
     $("requestDelivery").hidden=true;
     try {
       const d=await api("orders/"+id+"/delivery");
@@ -478,7 +504,7 @@ async function detail(id) {
   }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
-    if(!confirm("Вы получили оплату за заказ №"+o.id+"? Автоматическая отмена будет отключена."))return;
+    if(!confirm("Вы получили оплату за заказ №"+o.id+"? Резерв сохранится, клиенту будет отправлена форма доставки."))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
@@ -488,8 +514,9 @@ async function detail(id) {
     if(!confirm("Заказ выполнен и передан клиенту? Остатки не изменятся."))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
+  $("privacyActions").hidden=!!o.personal_erased_at;
   $("privacyHold").hidden=!!o.personal_erased_at;
-  $("privacyHold").textContent=o.privacy_hold?"Возобновить автоудаление":"Приостановить автоудаление (спор)";
+  $("privacyHold").textContent=o.privacy_hold?"Возобновить удаление данных":"Приостановить удаление данных (спор)";
   $("privacyHold").onclick=async()=>{
     if(!confirm(o.privacy_hold?"Спор урегулирован? Возобновить очистку?":"Есть незавершённый спор или другое основание для хранения?"))return;
     try{await api("orders/"+id+"/privacy",{action:o.privacy_hold?"unhold":"hold"});await detail(id);}catch(e){$("status").textContent=e.message;}
@@ -500,8 +527,9 @@ async function detail(id) {
     try{await api("orders/"+id+"/privacy",{action:"erase",confirm:"no_remaining_legal_basis"});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("cancelOrder").hidden=o.cancelled||!!o.completed_at;
+  $("cancelOrder").textContent=o.paid?"Отменить оплаченный заказ":"Отменить заказ";
   $("cancelOrder").onclick=async()=>{
-    if(!confirm("Отменить заказ и вернуть "+o.quantity+" шт. на склад?"))return;
+    if(!confirm("Отменить заказ и вернуть "+o.quantity+" шт. на склад? "+(o.paid?"Оплата автоматически не возвращается. Возврат необходимо оформить отдельно.":"") +""))return;
     try {await api("orders/"+id+"/cancel",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
 }

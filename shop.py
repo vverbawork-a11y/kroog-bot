@@ -29,7 +29,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-34"
+RELEASE = "2026-12-12-35"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -741,6 +741,10 @@ async def mark_paid(request):
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
         if row["paid_at"] is None:
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
+        # Atomic with payment confirmation: retries must not enqueue duplicate requests.
+        if row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
+            db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
+                       (row["id"], int(time.time())))
     return web.json_response({"ok": True})
 
 
@@ -945,7 +949,7 @@ async def notify_once(bot):
             query["delivery" if customer else "order"]=str(ref)
             link=WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
             title="Заполнить данные доставки" if customer else "Открыть заказ"
-            message=(f"Ваш заказ №{ref} готовится к отправке! Заполните данные для доставки СДЭК в приложении."
+            message=(f"Оплата заказа №{ref} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
                      if customer else f"Клиент заполнил или обновил данные доставки для заказа №{ref}.")
             await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))

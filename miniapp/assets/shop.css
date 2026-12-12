@@ -294,3 +294,31 @@ body[data-panel="faq"] #ambientBg{opacity:.48;filter:hue-rotate(12deg) saturate(
 .delivery-manager{border-top:1px solid #4a151334;padding-top:12px;margin:20px 0}
 .delivery-manager h2{margin:0 0 8px;font-size:20px}
 #deliverySummary{white-space:pre-line;overflow-wrap:anywhere;font-size:15px;margin:0}
+
+/* Unified storefront scale: title, section title, body, supporting text. */
+body{font-size:16px}
+h1,#delivery h1{font-size:40px;line-height:1.08}
+h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-setup legend,.rpm-switch strong,.track-sides strong,.works-text{font-size:22px;line-height:1.25}
+.help,small,.caption small,.package-details,.line .option-note,.promo-terms,.line small,.rpm-switch small,.rpm-time,.production-time-note,.checkout-note,.consent-row,.consent-links,#form .production-time-note,#form .checkout-note,#form .consent-row,#form .consent-links,#form .promo-entry .help,#inquiryForm .consent-row,#inquiryForm .consent-links,#delivery .consent-row,#delivery .consent-links,.journal-order small,.journal-row small,#deliverySummary{font-size:14px;line-height:1.45}
+#form .promo-entry summary,#form #submit,#inquirySubmit,#deliverySubmit,#delivery .contact,.faq-item p{font-size:16px}
+#form .total{font-size:22px}
+.social-heading{display:flex;align-items:center;gap:8px}
+.social-heading img{width:88px;height:auto;border-radius:0}
+.legal-info{border-top:1px solid #4a151334;padding-top:16px;margin-top:32px;font-size:14px;line-height:1.45}
+.legal-info h2{font-size:16px;margin:0 0 8px}
+.legal-info p{margin:0 0 8px}
+.order-actions{display:grid;gap:12px;margin:16px 0}
+.order-actions>button,.order-actions details button,#receipt #ordersBack,#requestDelivery{width:100%;margin:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.order-actions details{border-top:1px solid #4a151334;padding-top:16px;margin-top:4px}
+.order-actions details button{margin-top:8px}
+.order-actions summary{cursor:pointer;font-size:14px}
+#receipt #ordersBack{margin-top:16px;background:transparent;color:inherit;border:1px solid #4a151344}
+#deliveryManager{margin:24px 0}
+#requestDelivery{margin-top:12px}
+#orderStatus:empty{display:none}
+#orderStatus{font-weight:500;overflow-wrap:anywhere}
+.legal-dialog{position:fixed;inset:0;width:100%;max-width:680px;height:100%;max-height:100%;padding:0;border:0;margin:auto;background:var(--kroog-cream);color:var(--kroog-burgundy);overflow:hidden}
+.legal-dialog[open]{display:flex;flex-direction:column;z-index:20}
+.legal-dialog::backdrop{background:#0007}
+.legal-toolbar{display:flex;align-items:center;gap:16px;padding:12px 16px;border-bottom:1px solid #4a151334;font-weight:500}
+.legal-dialog iframe{display:block;flex:1;min-height:0;width:100%;border:0}
