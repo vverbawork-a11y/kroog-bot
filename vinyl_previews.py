@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 OUT_SIZE = 960
 BG = (248, 247, 245)
-STAMP = "centered-v1"
+STAMP = "centered-v2-q82"
 ANGLES = tuple(
     (math.cos(i * math.pi / 32), math.sin(i * math.pi / 32))
     for i in range(64) if not 11 <= i <= 21
@@ -101,7 +101,7 @@ def render(source: Path, target: Path):
         preview = Image.new("RGB", (OUT_SIZE, OUT_SIZE), BG)
         preview.paste(crop, (0, 0), mask)
         target.parent.mkdir(parents=True, exist_ok=True)
-        preview.save(target, "JPEG", quality=95, subsampling=0,
+        preview.save(target, "JPEG", quality=82, subsampling=0,
                      optimize=True, progressive=True)
 
 
