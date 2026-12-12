@@ -64,11 +64,12 @@
 <p class="help promo-terms">Один промокод на заказ. Со скидкой за тираж применяется большая из двух скидок.</p>
 </details>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
-<p class="production-time-note">Изготовление — от 3 рабочих дней (в зависимости от загруженности производства).</p>
-<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы оформить заказ, связаться со мной и выполнить заказ.</span><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required></label>
-<p class="help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Политика обработки персональных данных</a></p>
+<p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required><span>Согласен на обработку персональных данных</span></label>
+<p class="consent-links"><a href="/assets/consent.html#order" target="_blank" rel="noopener noreferrer">Условия согласия</a> · <a href="/privacy" target="_blank" rel="noopener noreferrer">Политика</a></p></div>
 <button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
+<p class="checkout-note">Данные доставки запросим отдельно, когда заказ будет готов к отправке.</p>
 <p class="checkout-note">Неоплаченный заказ автоматически отменяется через 24 часа после оформления. Пластинки возвращаются в свободную продажу.</p>
 </form>
 </section>
@@ -79,8 +80,7 @@
   <p>Сейчас заготовок этого цвета нет. Оставьте контакт, чтобы мы уточнили возможность заказа и связались с вами. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы ответить на мой запрос о наличии выбранного цвета.</span><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required></label>
-<p class="help"><a href="/privacy" target="_blank" rel="noopener noreferrer">Политика обработки персональных данных</a></p>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required><span>Согласен на обработку персональных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry" target="_blank" rel="noopener noreferrer">Условия согласия</a> · <a href="/privacy" target="_blank" rel="noopener noreferrer">Политика</a></p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -178,6 +178,14 @@
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><button id="back" class="action">Вернуться к цветам</button><button id="ordersBack" class="action" hidden>К списку заказов</button><button id="markPaid" class="action" hidden>Отметить оплату</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="privacyHold" hidden>Приостановить автоудаление</button><button id="erasePersonal" hidden>Удалить контактные данные</button><button id="cancelOrder" hidden>Отменить и вернуть на склад</button></section>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><button id="requestDelivery" type="button" class="action">Запросить данные доставки</button></div><button id="back" class="action">Вернуться к цветам</button><button id="ordersBack" class="action" hidden>К списку заказов</button><button id="markPaid" class="action" hidden>Отметить оплату</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="privacyHold" hidden>Приостановить автоудаление</button><button id="erasePersonal" hidden>Удалить контактные данные</button><button id="cancelOrder" hidden>Отменить и вернуть на склад</button></section>
+<section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
+<form id="deliveryForm" autocomplete="off">
+<label class="contact">ФИО получателя<input id="deliveryName" maxlength="150" required autocomplete="off"></label>
+<label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" placeholder="+7"></label>
+<label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>
+<label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
+<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required><span>Согласен на обработку данных для доставки</span></label><p class="consent-links"><a href="/assets/consent.html#delivery" target="_blank" rel="noopener noreferrer">Условия согласия</a> · <a href="/privacy" target="_blank" rel="noopener noreferrer">Политика</a></p></div>
+<button type="submit" class="action" id="deliverySubmit">Сохранить данные</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
 </main></body></html>
