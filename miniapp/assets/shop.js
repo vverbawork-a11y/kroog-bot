@@ -2,14 +2,14 @@
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 const money = n => n.toLocaleString("ru-RU") + " ₽";
-const panels = ["shop","inventory","about","receipt","inquiry","works","faq"];
+const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery"];
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
   $("markPaid").hidden=true;
   $("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
-  $("ordersBack").hidden=true;
+  $("ordersBack").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
   for (const [id,name] of [["shopNav","shop"],["aboutNav","about"],["worksNav","works"],["faqNav","faq"],["stockNav","inventory"]]) {
@@ -341,7 +341,7 @@ $("form").onsubmit=async e=>{
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;
-    $("receiptText").textContent="Заказ оформлен! Менеджер свяжется с вами, чтобы получить музыку и макеты, обсудить детали и оплату. Неоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent="Заказ оформлен! Менеджер свяжется с вами, чтобы получить музыку и макеты, обсудить детали и оплату. Когда заказ будет готов к отправке, вы получите отдельный запрос данных доставки. Неоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
@@ -460,6 +460,22 @@ async function detail(id) {
     });
     $("receiptFiles").append(b);
   }
+  if(o.paid && !o.cancelled && !o.personal_erased_at){
+    $("deliveryManager").hidden=false;
+    $("deliverySummary").textContent="Загружаем…";
+    $("requestDelivery").hidden=true;
+    try {
+      const d=await api("orders/"+id+"/delivery");
+      $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup].join("\n") : d.requested ? (d.sent?"Запрос отправлен. Ожидаем данные.":"Запрос поставлен в очередь. Бот повторит попытку.") : "Данные ещё не запрошены.";
+      $("requestDelivery").hidden=!!d.fields||!!o.completed_at;
+      $("requestDelivery").textContent=d.requested?"Отправить запрос повторно":"Запросить данные доставки";
+      $("requestDelivery").onclick=async()=>{
+        $("requestDelivery").disabled=true;
+        try{await api("orders/"+id+"/delivery",{});await detail(id);}catch(e){$("status").textContent=e.message;}
+        finally{$("requestDelivery").disabled=false;}
+      };
+    } catch(e) {$("deliverySummary").textContent=e.message;}
+  }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
     if(!confirm("Вы получили оплату за заказ №"+o.id+"? Автоматическая отмена будет отключена."))return;
@@ -510,10 +526,37 @@ $("privacyExport").onclick=async()=>{
     setTimeout(()=>URL.revokeObjectURL(url),60000);
   }catch(e){$("privacyStatus").textContent=e.message;}
 };
+async function openDelivery(id){
+  display("delivery");$("deliveryOrder").textContent="Заказ №"+id;
+  $("deliveryForm").hidden=true;
+  const d=await api("delivery/"+id);
+  const fields={name:"deliveryName",phone:"deliveryPhone",city:"deliveryCity",pickup:"deliveryPickup"};
+  for(const [key,element] of Object.entries(fields)){
+    $(element).value=d.fields?.[key]||"";$(element).readOnly=d.readonly;
+  }
+  $("deliveryConsent").disabled=d.readonly;
+  $("deliverySubmit").hidden=d.readonly;
+  $("deliverySaved").textContent=d.readonly?"Заказ выполнен.":d.fields?"Данные сохранены. До завершения заказа их можно изменить.":"";
+  $("deliveryForm").hidden=false;
+  $("deliveryForm").onsubmit=async event=>{
+    event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySaved").textContent="";
+    try{
+      const data=Object.fromEntries(Object.entries(fields).map(([key,element])=>[key,$(element).value]));
+      data.consent_version=$("deliveryConsent").checked?"2026-12-12-delivery":null;
+      await api("delivery/"+id,data);
+      $("deliverySaved").textContent="Данные сохранены. Менеджер получит уведомление.";
+    }catch(e){$("deliverySaved").textContent=e.message;}
+    finally{$("deliverySubmit").disabled=false;}
+  };
+}
 async function start(){
   tg?.ready();tg?.expand();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}
-  try {await load();const id=new URLSearchParams(location.search).get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);}
+  try {
+    const params=new URLSearchParams(location.search),delivery=params.get("delivery");
+    if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
+    await load();const id=params.get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);
+  }
   catch(e){$("status").textContent=e.message;}
 }
 start();
