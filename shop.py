@@ -823,7 +823,7 @@ async def customer_delivery(request):
                 if not isinstance(value,str) or not 1 <= len(value.strip()) <= maximum or any(ord(c)<32 for c in value):
                     raise web.HTTPBadRequest(text="Проверьте все поля доставки.")
                 fields[key] = value.strip()
-            if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\\D","",fields["phone"])) <= 15:
+            if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\D","",fields["phone"])) <= 15:
                 raise web.HTTPBadRequest(text="Проверьте номер телефона.")
             encoded = json.dumps(fields,ensure_ascii=False)
             if encoded != d["fields"]:
