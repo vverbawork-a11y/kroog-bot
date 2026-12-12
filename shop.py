@@ -27,7 +27,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-31"
+RELEASE = "2026-12-12-32"
 
 
 CONSENT_VERSION = "2026-12-12"
@@ -59,8 +59,11 @@ def setup():
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             UNIQUE(user_id, request_id))""")
 
-        if "consent_version" not in {r[1] for r in db.execute("PRAGMA table_info(shop_inquiries)")}:
+        inquiry_columns = {r[1] for r in db.execute("PRAGMA table_info(shop_inquiries)")}
+        if "consent_version" not in inquiry_columns:
             db.execute("ALTER TABLE shop_inquiries ADD COLUMN consent_version TEXT")
+        if "deleted_at" not in inquiry_columns:
+            db.execute("ALTER TABLE shop_inquiries ADD COLUMN deleted_at INTEGER")
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
         for name, declaration in (("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
                                   ("cancel_reason", "TEXT")):
@@ -476,9 +479,45 @@ async def manager_inquiries(request):
         rows = db.execute(
             "SELECT q.id,q.contact,q.created_at,q.notified,c.name AS color "
             "FROM shop_inquiries q JOIN colors c ON c.id=q.color_id "
-            "WHERE (?=0 OR q.id<?) ORDER BY q.id DESC LIMIT 51", (before,before)).fetchall()
-    return web.json_response({"inquiries": [dict(row) for row in rows[:50]],
-                              "next_before": rows[49]["id"] if len(rows)>50 else None})
+            "WHERE q.deleted_at IS NULL AND (?=0 OR q.id<?) ORDER BY q.id DESC LIMIT 6", (before,before)).fetchall()
+        count = db.execute("SELECT COUNT(*) FROM shop_inquiries WHERE deleted_at IS NULL").fetchone()[0]
+    return web.json_response({"inquiries": [dict(row) for row in rows[:5]],
+                              "count": count,
+                              "next_before": rows[4]["id"] if len(rows)>5 else None})
+
+
+async def delete_inquiry(request):
+    """Hide the handled inquiry and erase its contact, retaining its dedupe key."""
+    admin(request)
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("UPDATE shop_inquiries SET contact='', deleted_at=?, notified=1 "
+                   "WHERE id=? AND deleted_at IS NULL", (int(time.time()), request.match_info["id"]))
+    return web.json_response({"ok": True})
+
+
+async def cancel_test_orders(request):
+    """Explicit admin action for the seven existing test orders, never a migration."""
+    admin(request)
+    data = await payload(request)
+    if data.get("confirm") != "cancel-test-orders-1-7":
+        raise web.HTTPBadRequest(text="Подтвердите отмену тестовых заказов №1–7.")
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        rows = db.execute("SELECT * FROM shop_orders WHERE id BETWEEN 1 AND 7 ORDER BY id").fetchall()
+        if len(rows) != 7:
+            raise web.HTTPConflict(text="Не найдены все семь тестовых заказов. Отмените их по отдельности.")
+        if any(row["paid_at"] is not None and not row["cancelled"] for row in rows):
+            raise web.HTTPConflict(text="Есть оплаченный заказ. Проверьте возврат оплаты и отмените его отдельно.")
+        sweep_count = 0
+        for row in rows:
+            if row["cancelled"]:
+                continue
+            db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
+            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager' WHERE id=?", (row["id"],))
+            db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
+            sweep_count += 1
+    return web.json_response({"ok": True, "cancelled": sweep_count, "already_cancelled": 7-sweep_count})
 
 
 async def manager_orders(request):
@@ -494,10 +533,14 @@ async def manager_orders(request):
     with closing(database.get_connection()) as db:
         rows = db.execute(
             "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason "
-            "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 51",
+            "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
+        count = db.execute("SELECT COUNT(*) FROM shop_orders").fetchone()[0]
+        active = db.execute("SELECT COUNT(*) FROM shop_orders WHERE cancelled=0").fetchone()[0]
+        test_count = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
+        test_pending = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7 AND cancelled=0").fetchone()[0]
     orders = []
-    for row in rows[:50]:
+    for row in rows[:5]:
         try:
             details = json.loads(row["details"])
             if not isinstance(details, dict):
@@ -509,8 +552,9 @@ async def manager_orders(request):
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
                            notified=bool(row["notified"]), cancel_reason=row["cancel_reason"]))
-    return web.json_response({"orders": orders,
-                              "next_before": orders[-1]["id"] if len(rows) > 50 else None})
+    return web.json_response({"orders": orders, "count": count, "active": active,
+                              "can_cancel_tests": test_count == 7 and test_pending > 0,
+                              "next_before": orders[-1]["id"] if len(rows) > 5 else None})
 
 
 async def manager_order(request):
@@ -612,7 +656,7 @@ async def notify_once(bot):
         requests = db.execute(
             "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
             "JOIN colors c ON c.id=q.color_id "
-            "WHERE q.notified=0 ORDER BY q.id LIMIT 20").fetchall()
+            "WHERE q.notified=0 AND q.deleted_at IS NULL ORDER BY q.id LIMIT 20").fetchall()
     for inquiry_row in requests:
         try:
             await bot.send_message(
@@ -667,7 +711,12 @@ def application():
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
         })
+    async def privacy(request):
+        return web.FileResponse(APP / "privacy.html", headers={"Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff"})
+
     app.router.add_get("/", home)
+    app.router.add_get("/privacy", privacy)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
     app.router.add_get("/api/orders", manager_orders)
@@ -678,6 +727,8 @@ def application():
     app.router.add_post(r"/api/promos/{id:\d+}", manage_promos)
     app.router.add_get("/api/inquiries", manager_inquiries)
     app.router.add_post("/api/inquiries", inquiry)
+    app.router.add_post(r"/api/inquiries/{id:\d+}/delete", delete_inquiry)
+    app.router.add_post("/api/orders/cancel-tests", cancel_test_orders)
     app.router.add_post("/api/stock", stock)
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/cancel", manager_order)

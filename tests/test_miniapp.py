@@ -68,6 +68,33 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
                                filename=key + ".jpg", content_type="image/jpeg")
         return await self.client.post("/api/orders", data=form, headers=self.headers(43))
 
+    async def test_compact_order_history_and_cancel_only_tests_once(self):
+        database.set_stock(1, 20)
+        for _ in range(8):
+            response = await self.client.post("/api/orders",json=self.params()|{"quantity":1},headers=self.headers(43))
+            self.assertEqual(response.status,201,await response.text())
+        first = await self.client.get("/api/orders",headers=self.headers(42))
+        page = await first.json()
+        self.assertEqual([o["id"] for o in page["orders"]],[8,7,6,5,4])
+        self.assertEqual(page["next_before"],4)
+        second = await self.client.get("/api/orders?before=4",headers=self.headers(42))
+        self.assertEqual([o["id"] for o in (await second.json())["orders"]],[3,2,1])
+        payload={"confirm":"cancel-test-orders-1-7"}
+        self.assertEqual((await self.client.post("/api/orders/cancel-tests",json=payload,headers=self.headers(43))).status,403)
+        await self.client.post("/api/orders/1/cancel",json={},headers=self.headers(42))
+        for expected in (6,0):
+            response=await self.client.post("/api/orders/cancel-tests",json=payload,headers=self.headers(42))
+            self.assertEqual(response.status,200,await response.text())
+            self.assertEqual((await response.json())["cancelled"],expected)
+            self.assertEqual(database.get_color(1)["stock"],19)
+        with database.get_connection() as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT cancelled FROM shop_orders ORDER BY id")],[1]*7+[0])
+
+    async def test_public_privacy_policy(self):
+        response = await self.client.get("/privacy")
+        self.assertEqual(response.status,200)
+        self.assertIn("Политика обработки персональных данных",await response.text())
+
     async def test_manager_journal_is_private_and_independent_of_notifications(self):
         first = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
         second = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
@@ -279,6 +306,19 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         entries=(await result.json())["inquiries"]
         self.assertEqual(entries[0]["contact"],"@client")
         self.assertNotIn("user_id",entries[0])
+        path=f"/api/inquiries/{inquiry_id}/delete"
+        self.assertEqual((await self.client.post(path,json={},headers=self.headers(43))).status,403)
+        for _ in range(2):
+            self.assertEqual((await self.client.post(path,json={},headers=self.headers(42))).status,200)
+        result=await self.client.get("/api/inquiries",headers=self.headers(42))
+        self.assertEqual((await result.json())["inquiries"],[])
+        with database.get_connection() as db:
+            row=db.execute("SELECT contact,deleted_at FROM shop_inquiries WHERE id=?",(inquiry_id,)).fetchone()
+            self.assertEqual(row["contact"],"")
+            self.assertIsNotNone(row["deleted_at"])
+        retry=await self.client.post("/api/inquiries",json=request,headers=self.headers(43))
+        self.assertEqual((await retry.json())["id"],inquiry_id)
+        self.assertEqual(database.get_color(orange["id"])["stock"],0)
 
     async def test_inquiry_rejects_available_colour(self):
         request = {"color": 1, "contact": "@client", "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4())}

@@ -264,3 +264,11 @@ body[data-panel="faq"] #ambientBg{opacity:.48;filter:hue-rotate(12deg) saturate(
 .rpm-faq-link:focus-visible{outline:3px solid var(--kroog-orange);outline-offset:3px}
 .production-time-note{margin:var(--kroog-space-3) 0 0;font-size:13px;line-height:1.45;opacity:.85}
 #faqSpeed{scroll-margin-top:var(--kroog-space-6)}
+
+/* Compact private order and inquiry journals. */
+.journal-actions{display:flex;flex-wrap:wrap;gap:8px;margin-block:8px}
+.journal-order{display:block;width:100%;text-align:left;padding:7px 10px;margin:4px 0;min-height:0;line-height:1.25}
+.journal-order strong,.journal-order small,.journal-row strong,.journal-row small{display:block;overflow-wrap:anywhere}
+.journal-order small,.journal-row small{font-size:.78rem;opacity:.78;margin-top:3px}
+.journal-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid #9994}
+.journal-row>div{min-width:0;flex:1}.journal-row button{flex-shrink:0;font-size:.8rem;padding:6px 10px}

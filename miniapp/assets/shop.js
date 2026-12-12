@@ -359,10 +359,20 @@ async function loadInquiries(reset=true) {
     const result=await api("inquiries"+(!reset && inquiriesCursor ? "?before="+inquiriesCursor : ""));
     if (reset) $("inquiriesList").replaceChildren();
     for (const q of result.inquiries) {
-      const row=document.createElement("p");
-      row.textContent="№"+q.id+" · "+q.color+" · "+q.contact+" · "+q.created_at;
-      $("inquiriesList").append(row);
+      const row=document.createElement("div");row.className="journal-row";
+      const info=document.createElement("div");
+      const title=document.createElement("strong");title.textContent="№"+q.id+" · "+q.color;
+      const sub=document.createElement("small");sub.textContent=q.contact+" · "+q.created_at;
+      info.append(title,sub);
+      const remove=button("Удалить",async()=>{
+        if(!confirm("Удалить обработанный запрос №"+q.id+"?"))return;
+        remove.disabled=true;
+        try {await api("inquiries/"+q.id+"/delete",{});await loadInquiries();}
+        catch(e){$("inquiriesStatus").textContent=e.message;remove.disabled=false;}
+      });
+      row.append(info,remove);$("inquiriesList").append(row);
     }
+    $("inquiriesCount").textContent="("+result.count+")";
     inquiriesCursor=result.next_before;
     $("inquiriesMore").hidden=!inquiriesCursor;
     $("inquiriesStatus").textContent=$("inquiriesList").children.length ? "" : "Запросов пока нет.";
@@ -381,13 +391,16 @@ async function loadOrders(reset=true) {
     if (reset) $("ordersList").replaceChildren();
     for (const o of result.orders) {
       const status=o.cancelled ? "Отменён" : o.paid ? "Оплачен" : "Ожидает оплаты";
-      const row=button("№"+o.id+" · "+o.color+" × "+o.quantity+" · "+(typeof o.total==="number"?money(o.total):"—")+" · "+status+
-        (o.notified ? "" : " · уведомление не отправлено"),async()=>{
+      const row=button("",async()=>{
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
-      row.style.display="block";row.style.width="100%";row.style.marginBlock="8px";
-      $("ordersList").append(row);
+      row.className="journal-order";
+      const title=document.createElement("strong");title.textContent="№"+o.id+" · "+o.color+" × "+o.quantity;
+      const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.notified&&!o.cancelled?" · без уведомления":"");
+      row.append(title,sub);$("ordersList").append(row);
     }
+    $("ordersCount").textContent="("+result.active+" активных / "+result.count+")";
+    $("cancelTests").hidden=!result.can_cancel_tests;
     ordersCursor=result.next_before;
     $("ordersMore").hidden=!ordersCursor;
     $("ordersStatus").textContent=$("ordersList").children.length ? "Нажмите на заказ, чтобы открыть карточку." : "Заказов пока нет.";
@@ -398,8 +411,17 @@ async function loadOrders(reset=true) {
   }
 }
 $("ordersRefresh").onclick=()=>loadOrders();
+$("cancelTests").onclick=async()=>{
+  if(!confirm("Отменить только тестовые заказы №1–7? Остатки вернутся один раз, история и суммы сохранятся."))return;
+  $("cancelTests").disabled=true;
+  try {
+    await api("orders/cancel-tests",{confirm:"cancel-test-orders-1-7"});
+    await load();await loadOrders();
+  } catch(e) {$("ordersStatus").textContent=e.message;}
+  finally {$("cancelTests").disabled=false;}
+};
 $("ordersMore").onclick=()=>loadOrders(false);
-$("ordersBack").onclick=()=>$("stockNav").click();
+$("ordersBack").onclick=()=>{$("ordersManager").open=true;$("stockNav").click();};
 async function detail(id) {
   const o=await api("orders/"+id);
   display("receipt");$("receiptTitle").textContent="Заказ №"+o.id;
