@@ -12,6 +12,8 @@ import time
 import uuid
 from contextlib import closing, suppress
 from pathlib import Path
+from datetime import datetime, timezone
+import shutil
 from urllib.parse import parse_qsl, quote, urlsplit
 
 from aiohttp import web
@@ -27,10 +29,10 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-32"
+RELEASE = "2026-12-12-33"
 
 
-CONSENT_VERSION = "2026-12-12"
+CONSENT_VERSION = "2026-12-12-retention"
 
 
 def require_consent(data):
@@ -66,14 +68,25 @@ def setup():
             db.execute("ALTER TABLE shop_inquiries ADD COLUMN deleted_at INTEGER")
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
         for name, declaration in (("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
-                                  ("cancel_reason", "TEXT")):
+                                  ("cancel_reason", "TEXT"), ("cancelled_at", "INTEGER"),
+                                  ("completed_at", "INTEGER"), ("materials_erased_at", "INTEGER"),
+                                  ("personal_erased_at", "INTEGER"), ("privacy_hold", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
+        # Old cancellations had no timestamp. Use known expiry or start a fresh grace period.
+        db.execute("UPDATE shop_orders SET cancelled_at=CASE WHEN cancel_reason='expired' AND expires_at IS NOT NULL "
+                   "THEN expires_at ELSE ? END WHERE cancelled=1 AND cancelled_at IS NULL", (int(time.time()),))
+        db.execute("""CREATE TABLE IF NOT EXISTS privacy_events (
+            id INTEGER PRIMARY KEY, happened_at INTEGER NOT NULL, kind TEXT NOT NULL,
+            record_id INTEGER NOT NULL, subject_id INTEGER, categories TEXT NOT NULL,
+            reason TEXT NOT NULL, method TEXT NOT NULL DEFAULT 'sqlite_and_local_files')""")
         # Existing orders deliberately retain NULL deadlines: payment history
         # was not tracked before this release, so auto-cancelling them is unsafe.
         db.execute("CREATE INDEX IF NOT EXISTS orders_expiry ON shop_orders(expires_at) "
                    "WHERE cancelled=0 AND paid_at IS NULL")
         promotions.setup(db)
+        db.execute("UPDATE promotions SET expires_at=? WHERE user_id IS NOT NULL AND expires_at IS NULL",
+                   (int(time.time())+90*86400,))
         db.execute("""CREATE TABLE IF NOT EXISTS api_limits (
             user_id INTEGER NOT NULL, bucket TEXT NOT NULL, started INTEGER NOT NULL,
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
@@ -87,9 +100,126 @@ def expire_orders(db, now=None):
                       "WHERE cancelled=0 AND paid_at IS NULL AND expires_at <= ?", (now,)).fetchall()
     for row in rows:
         db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
-        db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='expired' WHERE id=?", (row["id"],))
+        db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='expired',cancelled_at=? WHERE id=?", (now,row["id"]))
         db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
     return len(rows)
+
+
+DAY = 86400
+FINANCIAL_FIELDS = {
+    "color", "sleeve", "label", "rush", "rpm", "unit_price", "per_piece",
+    "quantity", "urgent", "subtotal", "percent", "discount_rub", "total",
+    "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
+    "consent_version"
+}
+MATERIAL_FIELDS = {"files", "audio_link", "tracklist_a", "tracklist_b"}
+
+
+def three_years_ago(now):
+    value = datetime.fromtimestamp(now, timezone.utc)
+    try:
+        return int(value.replace(year=value.year-3).timestamp())
+    except ValueError:  # February 29
+        return int(value.replace(year=value.year-3, day=28).timestamp())
+
+
+def privacy_event(db, now, kind, record_id, subject_id, categories, reason, method="sqlite"):
+    # Restricted evidence record; no username, phone, filenames, or message content.
+    db.execute("INSERT INTO privacy_events(happened_at,kind,record_id,subject_id,categories,reason,method) "
+               "VALUES(?,?,?,?,?,?,?)", (now,kind,record_id,subject_id,categories,reason,method))
+
+
+def erase_materials(db, row, now, reason):
+    if row["materials_erased_at"] is not None:
+        return
+    details = json.loads(row["details"])
+    folder = artwork.directory() / str(row["id"])
+    if folder.is_symlink():
+        raise ValueError("Unexpected artwork symlink")
+    had_materials = folder.exists() or any(details.get(k) for k in MATERIAL_FIELDS)
+    if folder.exists():
+        shutil.rmtree(folder)  # fail and retry instead of falsely confirming deletion
+    for key in MATERIAL_FIELDS:
+        details.pop(key, None)
+    db.execute("UPDATE shop_orders SET details=?,materials_erased_at=? WHERE id=?",
+               (json.dumps(details,ensure_ascii=False),now,row["id"]))
+    if had_materials:
+        privacy_event(db,now,"order",row["id"],row["user_id"],"order_materials",reason,"sqlite_and_local_files")
+
+
+def erase_order_personal(db, row, now, reason):
+    if row["personal_erased_at"] is not None:
+        return
+    erase_materials(db,row,now,reason)
+    details = json.loads(row["details"])
+    financial = {k:v for k,v in details.items() if k in FINANCIAL_FIELDS}
+    # Negative, per-order identifiers preserve unique constraints and promo use totals,
+    # without linking different orders to the same customer.
+    db.execute("UPDATE promotion_uses SET user_id=? WHERE order_id=?", (-row["id"],row["id"]))
+    db.execute("UPDATE shop_orders SET user_id=?,request_id=?,details=?,personal_erased_at=? WHERE id=?",
+               (-row["id"],str(uuid.uuid4()),json.dumps(financial,ensure_ascii=False),now,row["id"]))
+    privacy_event(db,now,"order",row["id"],row["user_id"],"contact_identity_and_other_nonfinancial_fields",reason)
+
+
+def erase_inquiry_contact(db, row, now, reason):
+    if row["deleted_at"] is not None:
+        return
+    db.execute("UPDATE shop_inquiries SET contact='',deleted_at=?,notified=1 WHERE id=?", (now,row["id"]))
+    privacy_event(db,now,"inquiry",row["id"],row["user_id"],"contact",reason)
+
+
+def sweep_privacy(now=None):
+    """Automatic retention; no changes to stock, order totals, or payment history."""
+    now = int(time.time()) if now is None else now
+    cutoff = three_years_ago(now)
+    with closing(database.get_connection()) as db, db:
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
+        inquiries = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at IS NULL "
+                               "AND strftime('%s',created_at)+0 <= ?", (now-90*DAY,)).fetchall()
+        for row in inquiries:
+            erase_inquiry_contact(db,row,now,"inquiry_90_days")
+        rows = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at <= ? AND user_id>0",
+                          (now-DAY,)).fetchall()
+        for row in rows:
+            db.execute("UPDATE shop_inquiries SET user_id=?,request_id=? WHERE id=?",
+                       (-row["id"],str(uuid.uuid4()),row["id"]))
+            privacy_event(db,now,"inquiry",row["id"],row["user_id"],"technical_identity","inquiry_dedupe_expired")
+        terminal = db.execute("SELECT * FROM shop_orders WHERE privacy_hold=0 AND personal_erased_at IS NULL "
+                              "AND (cancelled=1 OR completed_at IS NOT NULL)").fetchall()
+        for row in terminal:
+            ended = row["cancelled_at"] if row["cancelled"] else row["completed_at"]
+            if ended is None:
+                continue
+            cutoff_personal = now-30*DAY if row["cancelled"] and row["paid_at"] is None else cutoff
+            if ended <= cutoff_personal:
+                erase_order_personal(db,row,now,"order_retention_expired")
+            elif ended <= now-30*DAY:
+                erase_materials(db,row,now,"materials_30_days")
+        # Remove recipient IDs from expired/deleted personal promo codes without
+        # ever turning a personal promo into an active public promo.
+        targets = db.execute("SELECT id,user_id FROM promotions WHERE user_id IS NOT NULL AND "
+                             "(deleted_at IS NOT NULL OR expires_at<=?)", (now,)).fetchall()
+        for row in targets:
+            db.execute("UPDATE promotions SET active=0,user_id=NULL WHERE id=?",(row["id"],))
+            privacy_event(db,now,"promotion",row["id"],row["user_id"],"recipient_identity","promotion_ended")
+        db.execute("DELETE FROM privacy_events WHERE happened_at < ?", (cutoff,))
+
+
+async def privacy_worker(app):
+    async def run():
+        while True:
+            try:
+                sweep_privacy()
+            except Exception as exc:
+                logging.error("Privacy sweep failed (%s); retrying", type(exc).__name__)
+            await asyncio.sleep(300)
+    task = asyncio.create_task(run())
+    yield
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
 
 
 def sweep_expired_orders():
@@ -490,9 +620,11 @@ async def delete_inquiry(request):
     """Hide the handled inquiry and erase its contact, retaining its dedupe key."""
     admin(request)
     with closing(database.get_connection()) as db, db:
+        db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
-        db.execute("UPDATE shop_inquiries SET contact='', deleted_at=?, notified=1 "
-                   "WHERE id=? AND deleted_at IS NULL", (int(time.time()), request.match_info["id"]))
+        row=db.execute("SELECT * FROM shop_inquiries WHERE id=?", (request.match_info["id"],)).fetchone()
+        if row:
+            erase_inquiry_contact(db,row,int(time.time()),"manager_processed")
     return web.json_response({"ok": True})
 
 
@@ -514,7 +646,7 @@ async def cancel_test_orders(request):
             if row["cancelled"]:
                 continue
             db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
-            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager' WHERE id=?", (row["id"],))
+            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             sweep_count += 1
     return web.json_response({"ok": True, "cancelled": sweep_count, "already_cancelled": 7-sweep_count})
@@ -532,11 +664,11 @@ async def manager_orders(request):
     sweep_expired_orders()
     with closing(database.get_connection()) as db:
         rows = db.execute(
-            "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason "
+            "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason,completed_at "
             "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         count = db.execute("SELECT COUNT(*) FROM shop_orders").fetchone()[0]
-        active = db.execute("SELECT COUNT(*) FROM shop_orders WHERE cancelled=0").fetchone()[0]
+        active = db.execute("SELECT COUNT(*) FROM shop_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
         test_count = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
         test_pending = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7 AND cancelled=0").fetchone()[0]
     orders = []
@@ -551,7 +683,8 @@ async def manager_orders(request):
                            color=details.get("color", "Цвет не указан"),
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
-                           notified=bool(row["notified"]), cancel_reason=row["cancel_reason"]))
+                           notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
+                           completed_at=row["completed_at"]))
     return web.json_response({"orders": orders, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
@@ -567,13 +700,17 @@ async def manager_order(request):
             raise web.HTTPNotFound(text="Заказ не найден.")
         cancelled = bool(row["cancelled"])
         if request.method == "POST" and not cancelled:
+            if row["completed_at"] is not None:
+                raise web.HTTPConflict(text="Выполненный заказ нельзя вернуть в складской резерв.")
             db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"],row["color_id"]))
-            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager' WHERE id=?", (row["id"],))
+            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled,
                                       paid=bool(row["paid_at"]), paid_at=row["paid_at"],
-                                      expires_at=row["expires_at"], cancel_reason=row["cancel_reason"]))
+                                      expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
+                                      completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
+                                      materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
 
 
 async def mark_paid(request):
@@ -591,6 +728,48 @@ async def mark_paid(request):
         if row["paid_at"] is None:
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
     return web.json_response({"ok": True})
+
+
+async def complete_order(request):
+    admin(request)
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        if not row:
+            raise web.HTTPNotFound()
+        if row["cancelled"] or row["paid_at"] is None:
+            raise web.HTTPConflict(text="Выполненным можно отметить только оплаченный и неотменённый заказ.")
+        if row["completed_at"] is None:
+            db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
+    return web.json_response({"ok":True})
+
+
+async def order_privacy(request):
+    admin(request)
+    data=await payload(request)
+    with closing(database.get_connection()) as db, db:
+        db.execute("PRAGMA secure_delete=ON")
+        db.execute("BEGIN IMMEDIATE")
+        row=db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        if not row:
+            raise web.HTTPNotFound()
+        if data.get("action") in ("hold","unhold"):
+            db.execute("UPDATE shop_orders SET privacy_hold=? WHERE id=?", (int(data["action"]=="hold"),row["id"]))
+        elif data.get("action")=="erase" and data.get("confirm")=="no_remaining_legal_basis":
+            if row["privacy_hold"] or not (row["cancelled"] or row["completed_at"] is not None):
+                raise web.HTTPConflict(text="Сначала завершите заказ или урегулируйте спор и снимите удержание.")
+            erase_order_personal(db,row,int(time.time()),"manager_confirmed_no_legal_basis")
+        else:
+            raise web.HTTPBadRequest(text="Некорректное действие.")
+    return web.json_response({"ok":True})
+
+
+async def privacy_journal(request):
+    admin(request)
+    with closing(database.get_connection()) as db:
+        rows=db.execute("SELECT * FROM privacy_events ORDER BY id DESC").fetchall()
+    return web.json_response({"system":"KROOG SQLite","events":[dict(row) for row in rows]},
+                             headers={"Content-Disposition":"attachment; filename=kroog-privacy-journal.json"})
 
 
 async def download_artwork(request):
@@ -682,6 +861,7 @@ async def notify_orders(bot):
 def application():
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[api_security])
     app.cleanup_ctx.append(reservation_worker)
+    app.cleanup_ctx.append(privacy_worker)
     app.cleanup_ctx.append(sheets_sync.worker)
     async def home(request):
         # Telegram WebView and proxy caches must not keep obsolete app HTML.
@@ -733,6 +913,9 @@ def application():
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/cancel", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/paid", mark_paid)
+    app.router.add_post(r"/api/orders/{id:\d+}/complete", complete_order)
+    app.router.add_post(r"/api/orders/{id:\d+}/privacy", order_privacy)
+    app.router.add_get("/api/privacy/journal", privacy_journal)
     app.router.add_get(r"/api/orders/{id:\d+}/artwork/{field}", download_artwork)
     app.router.add_static("/assets", APP / "assets")
     app.router.add_static("/photos", PHOTOS)

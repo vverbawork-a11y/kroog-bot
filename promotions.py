@@ -47,6 +47,9 @@ def create(db, data, now=None):
     expires = data.get("expires_at")
     if expires is not None and (type(expires) is not int or not now < expires <= now + 10*366*86400):
         raise PromoError("Укажите будущую дату окончания, не более чем через 10 лет.")
+    # Personal promotions must have a bounded purpose and lifetime.
+    if data.get("user_id") is not None and expires is None:
+        expires = now + 90*86400
     returning = data.get("returning_only", False)
     if type(returning) is not bool:
         raise PromoError("Проверьте условие повторного заказа.")

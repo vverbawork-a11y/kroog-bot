@@ -8,6 +8,7 @@ let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
   $("markPaid").hidden=true;
+  $("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
@@ -74,6 +75,7 @@ async function load() {
   $("stockNav").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
+  $("privacyManager").hidden = !catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
@@ -390,7 +392,7 @@ async function loadOrders(reset=true) {
     const result=await api("orders"+(!reset && ordersCursor ? "?before="+ordersCursor : ""));
     if (reset) $("ordersList").replaceChildren();
     for (const o of result.orders) {
-      const status=o.cancelled ? "Отменён" : o.paid ? "Оплачен" : "Ожидает оплаты";
+      const status=o.cancelled ? "Отменён" : o.completed_at ? "Выполнен" : o.paid ? "Оплачен" : "Ожидает оплаты";
       const row=button("",async()=>{
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
@@ -427,7 +429,7 @@ async function detail(id) {
   display("receipt");$("receiptTitle").textContent="Заказ №"+o.id;
   $("ordersBack").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
-  $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):o.paid?"Оплачен":"Ожидает оплаты",o.color+" × "+o.quantity,opts||"Без доплат",
+  $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):o.completed_at?"Выполнен":o.paid?"Оплачен":"Ожидает оплаты",o.color+" × "+o.quantity,opts||"Без доплат",
     "Итого "+money(o.total),
     ...(!o.cancelled && !o.paid && o.expires_at ? ["Оплатить до: "+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
     ...(o.promo_applied ? ["Промокод: "+o.promo_code+" · "+o.promo_percent+"%"] : []),
@@ -435,7 +437,9 @@ async function detail(id) {
     (o.tracklist_a?.length ? "A: "+o.tracklist_a.join("; ") : "A: треклист позже"),
     (o.tracklist_b?.length ? "B: "+o.tracklist_b.join("; ") : "B: треклист позже"),
     ...(o.audio_link ? ["Аудио: "+o.audio_link] : []),
-    o.contact || "Контакт не указан"].join("\n");
+    ...(o.completed_at ? ["Выполнен: "+new Date(o.completed_at*1000).toLocaleString("ru-RU")] : []),
+    ...(o.privacy_hold ? ["Автоудаление приостановлено: требуется разрешение спора"] : []),
+    o.personal_erased_at ? "Контактные данные удалены" : (o.contact || "Контакт не указан")].join("\n");
   $("receiptFiles").replaceChildren();
   for (const [key,entry] of Object.entries(o.files || {})) {
     if (!ARTWORK_NAMES[key] || !entry?.name) continue;
@@ -463,7 +467,23 @@ async function detail(id) {
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
   };
-  $("cancelOrder").hidden=o.cancelled;
+  $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
+  $("markComplete").onclick=async()=>{
+    if(!confirm("Заказ выполнен и передан клиенту? Остатки не изменятся."))return;
+    try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
+  };
+  $("privacyHold").hidden=!!o.personal_erased_at;
+  $("privacyHold").textContent=o.privacy_hold?"Возобновить автоудаление":"Приостановить автоудаление (спор)";
+  $("privacyHold").onclick=async()=>{
+    if(!confirm(o.privacy_hold?"Спор урегулирован? Возобновить очистку?":"Есть незавершённый спор или другое основание для хранения?"))return;
+    try{await api("orders/"+id+"/privacy",{action:o.privacy_hold?"unhold":"hold"});await detail(id);}catch(e){$("status").textContent=e.message;}
+  };
+  $("erasePersonal").hidden=!!o.personal_erased_at||o.privacy_hold||!(o.cancelled||o.completed_at);
+  $("erasePersonal").onclick=async()=>{
+    if(!confirm("Подтверждаете, что нет законных оснований сохранять персональные данные? Контакты и материалы будут удалены из рабочей базы и локальной папки без возможности отмены. Финансовая история сохранится."))return;
+    try{await api("orders/"+id+"/privacy",{action:"erase",confirm:"no_remaining_legal_basis"});await detail(id);}catch(e){$("status").textContent=e.message;}
+  };
+  $("cancelOrder").hidden=o.cancelled||!!o.completed_at;
   $("cancelOrder").onclick=async()=>{
     if(!confirm("Отменить заказ и вернуть "+o.quantity+" шт. на склад?"))return;
     try {await api("orders/"+id+"/cancel",{});await detail(id);}catch(e){$("status").textContent=e.message;}
@@ -482,6 +502,14 @@ $("faqManagerLink").onclick=(event)=>{
   }
 };
 $("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);}catch(e){$("status").textContent=e.message;}};
+$("privacyExport").onclick=async()=>{
+  try{
+    const journal=await api("privacy/journal");
+    const url=URL.createObjectURL(new Blob([JSON.stringify(journal,null,2)],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="kroog-privacy-journal.json";document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
+  }catch(e){$("privacyStatus").textContent=e.message;}
+};
 async function start(){
   tg?.ready();tg?.expand();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}
