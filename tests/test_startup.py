@@ -7,6 +7,24 @@ import main
 
 
 class StartupTests(unittest.IsolatedAsyncioTestCase):
+    def test_proxy_only_applies_to_telegram_session(self):
+        with patch.dict("os.environ", {"TELEGRAM_PROXY": "socks5://example.com:1080"}), \
+                patch.object(main, "AiohttpSession") as session:
+            self.assertIs(main.telegram_session(), session.return_value)
+            session.assert_called_once_with(proxy="socks5://example.com:1080")
+
+    def test_no_proxy_uses_direct_session(self):
+        with patch.dict("os.environ", {"TELEGRAM_PROXY": ""}), \
+                patch.object(main, "AiohttpSession") as session:
+            main.telegram_session()
+            session.assert_called_once_with()
+
+    def test_invalid_proxy_keeps_shop_available(self):
+        with patch.dict("os.environ", {"TELEGRAM_PROXY": "invalid"}), \
+                patch.object(main, "AiohttpSession") as session:
+            main.telegram_session()
+            session.assert_called_once_with()
+
     async def test_profile_retries_after_network_failure(self):
         bot = AsyncMock()
         bot.set_chat_menu_button.side_effect = [

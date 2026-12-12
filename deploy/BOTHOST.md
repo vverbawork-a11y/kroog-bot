@@ -26,6 +26,7 @@ python autodeploy.py
 | `MANAGER_USERNAME` | username менеджера без @ |
 | `CHANNEL_URL` | ссылка-приглашение на Telegram-канал |
 | `DB_PATH` | data/kroog.db |
+| `TELEGRAM_PROXY` | Необязательно: адрес доверенного HTTP CONNECT или SOCKS5-прокси (`socks5://user:password@host:port`) только для Telegram Bot API. Не записывать в Git и не публиковать. При пустом значении используется прямое соединение. |
 
 ## Постоянное хранилище
 База лежит в `data/kroog.db`. Папка `data` на Bothost сохраняется между

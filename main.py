@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError
 from aiogram.filters import Command, CommandStart
@@ -119,10 +120,30 @@ async def poll_with_retry(bot: Bot) -> None:
             await asyncio.sleep(15)
 
 
+def telegram_session():
+    """Only Telegram traffic uses the optional proxy; never log the URL."""
+    proxy = os.getenv("TELEGRAM_PROXY", "").strip()
+    if not proxy:
+        return AiohttpSession()
+    try:
+        parts = urlsplit(proxy)
+        if parts.scheme not in {"http", "socks5"} or not parts.hostname or not parts.port:
+            raise ValueError("Invalid proxy")
+        session = AiohttpSession(proxy=proxy)
+    except Exception:
+        # Keep the shop online even if the proxy configuration is invalid.
+        # Do not expose credentials in exception details.
+        logging.error("Telegram proxy configuration invalid; using direct connection")
+        return AiohttpSession()
+    logging.info("Telegram proxy enabled")
+    return session
+
+
 async def main() -> None:
     database.init_db()  # создаём таблицу и стартовые цвета при запуске
     bot = Bot(
         token=BOT_TOKEN,
+        session=telegram_session(),
         # Чтобы <b>жирный</b> и <i>курсив</i> в текстах работали автоматически
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
