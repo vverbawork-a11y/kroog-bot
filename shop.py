@@ -29,7 +29,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-33"
+RELEASE = "2026-12-12-34"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -73,6 +73,14 @@ def setup():
                                   ("personal_erased_at", "INTEGER"), ("privacy_hold", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
+        db.execute("""CREATE TABLE IF NOT EXISTS shop_delivery (
+            order_id INTEGER PRIMARY KEY, requested_at INTEGER NOT NULL,
+            request_rev INTEGER NOT NULL DEFAULT 1, request_sent INTEGER NOT NULL DEFAULT 0,
+            request_attempt INTEGER NOT NULL DEFAULT 0, fields TEXT,
+            consent_version TEXT, submitted_at INTEGER,
+            revision INTEGER NOT NULL DEFAULT 0, notice_sent INTEGER NOT NULL DEFAULT 0,
+            notice_attempt INTEGER NOT NULL DEFAULT 0
+        )""")
         # Old cancellations had no timestamp. Use known expiry or start a fresh grace period.
         db.execute("UPDATE shop_orders SET cancelled_at=CASE WHEN cancel_reason='expired' AND expires_at IS NOT NULL "
                    "THEN expires_at ELSE ? END WHERE cancelled=1 AND cancelled_at IS NULL", (int(time.time()),))
@@ -151,6 +159,7 @@ def erase_order_personal(db, row, now, reason):
     if row["personal_erased_at"] is not None:
         return
     erase_materials(db,row,now,reason)
+    erase_delivery(db,row,now,reason)
     details = json.loads(row["details"])
     financial = {k:v for k,v in details.items() if k in FINANCIAL_FIELDS}
     # Negative, per-order identifiers preserve unique constraints and promo use totals,
@@ -197,6 +206,11 @@ def sweep_privacy(now=None):
                 erase_order_personal(db,row,now,"order_retention_expired")
             elif ended <= now-30*DAY:
                 erase_materials(db,row,now,"materials_30_days")
+        delivery_rows = db.execute("SELECT o.* FROM shop_orders o JOIN shop_delivery d ON d.order_id=o.id "
+                                   "WHERE o.privacy_hold=0 AND (o.personal_erased_at IS NOT NULL OR o.cancelled=1 "
+                                   "OR o.completed_at<=?)", (now-30*DAY,)).fetchall()
+        for row in delivery_rows:
+            erase_delivery(db,row,now,"delivery_retention")
         # Remove recipient IDs from expired/deleted personal promo codes without
         # ever turning a personal promo into an active public promo.
         targets = db.execute("SELECT id,user_id FROM promotions WHERE user_id IS NOT NULL AND "
@@ -744,6 +758,81 @@ async def complete_order(request):
     return web.json_response({"ok":True})
 
 
+DELIVERY_CONSENT = "2026-12-12-delivery"
+DELIVERY_FIELDS = {"name": 150, "phone": 32, "city": 100, "pickup": 250}
+
+
+def erase_delivery(db, row, now, reason):
+    d = db.execute("SELECT fields FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
+    if d:
+        db.execute("DELETE FROM shop_delivery WHERE order_id=?", (row["id"],))
+        if d["fields"] is not None:
+            privacy_event(db,now,"order",row["id"],row["user_id"],"delivery_contact",reason)
+
+
+def delivery_state(d):
+    if not d:
+        return {"requested": False, "fields": None}
+    return {"requested": True, "fields": json.loads(d["fields"]) if d["fields"] else None,
+            "sent": d["request_sent"] == d["request_rev"], "submitted_at": d["submitted_at"]}
+
+
+async def manager_delivery(request):
+    admin(request)
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        if not row:
+            raise web.HTTPNotFound()
+        d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
+        if row["cancelled"] or row["personal_erased_at"] is not None:
+            return web.json_response({"requested": False, "fields": None})
+        if request.method == "POST":
+            if not row["paid_at"] or row["completed_at"] or row["user_id"] <= 0:
+                raise web.HTTPConflict(text="Доставку можно запросить только для оплаченного активного заказа.")
+            if not d:
+                db.execute("INSERT INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
+                           (row["id"],int(time.time())))
+            elif not d["fields"]:
+                db.execute("UPDATE shop_delivery SET requested_at=?,request_rev=request_rev+1,request_attempt=0 WHERE order_id=?",
+                           (int(time.time()),row["id"]))
+            d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
+        return web.json_response(delivery_state(d))
+
+
+async def customer_delivery(request):
+    user = identity(request)
+    data = await payload(request) if request.method == "POST" else None
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM shop_orders WHERE id=? AND user_id=?",
+                         (request.match_info["id"],user["id"])).fetchone()
+        if not row or row["cancelled"] or row["personal_erased_at"] is not None:
+            raise web.HTTPNotFound(text="Форма доставки недоступна.")
+        d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
+        if not d or not row["paid_at"]:
+            raise web.HTTPNotFound(text="Менеджер ещё не запросил данные доставки.")
+        if request.method == "POST":
+            if row["completed_at"]:
+                raise web.HTTPConflict(text="Заказ уже выполнен. Обратитесь к менеджеру.")
+            if data.get("consent_version") != DELIVERY_CONSENT:
+                raise web.HTTPBadRequest(text="Подтвердите согласие на обработку данных доставки.")
+            fields = {}
+            for key, maximum in DELIVERY_FIELDS.items():
+                value = data.get(key)
+                if not isinstance(value,str) or not 1 <= len(value.strip()) <= maximum or any(ord(c)<32 for c in value):
+                    raise web.HTTPBadRequest(text="Проверьте все поля доставки.")
+                fields[key] = value.strip()
+            if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\\D","",fields["phone"])) <= 15:
+                raise web.HTTPBadRequest(text="Проверьте номер телефона.")
+            encoded = json.dumps(fields,ensure_ascii=False)
+            if encoded != d["fields"]:
+                db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
+                           (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
+            d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
+        return web.json_response(dict(delivery_state(d),readonly=bool(row["completed_at"]),id=row["id"]))
+
+
 async def order_privacy(request):
     admin(request)
     data=await payload(request)
@@ -831,6 +920,39 @@ async def notify_once(bot):
         except Exception as exc:
             # Do not expose order contents or Telegram API payloads in logs.
             logging.warning("Manager notification %s pending (%s)", ref, type(exc).__name__)
+    # Retry delivery messages independently. Never include recipient details in Telegram.
+    now = int(time.time())
+    with closing(database.get_connection()) as db:
+        deliveries = db.execute("SELECT d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+                                "FROM shop_delivery d JOIN shop_orders o ON o.id=d.order_id "
+                                "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
+                                "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
+                                "(d.fields IS NOT NULL AND d.notice_sent<d.revision AND d.notice_attempt<=?)) LIMIT 20",
+                                (now-300,now-300)).fetchall()
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+    for d in deliveries:
+        ref=d["order_id"]
+        customer=d["fields"] is None
+        col="request" if customer else "notice"
+        rev=d["request_rev"] if customer else d["revision"]
+        try:
+            with closing(database.get_connection()) as db, db:
+                db.execute(f"UPDATE shop_delivery SET {col}_attempt=? WHERE order_id=?", (now,ref))
+            parts=urlsplit(config.MINIAPP_URL)
+            query=dict(parse_qsl(parts.query,keep_blank_values=True))
+            query.pop("order",None)
+            query.pop("delivery",None)
+            query["delivery" if customer else "order"]=str(ref)
+            link=WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
+            title="Заполнить данные доставки" if customer else "Открыть заказ"
+            message=(f"Ваш заказ №{ref} готовится к отправке! Заполните данные для доставки СДЭК в приложении."
+                     if customer else f"Клиент заполнил или обновил данные доставки для заказа №{ref}.")
+            await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
+            with closing(database.get_connection()) as db, db:
+                db.execute(f"UPDATE shop_delivery SET {col}_sent=MAX({col}_sent,?) WHERE order_id=?", (rev,ref))
+        except Exception as exc:
+            logging.warning("Delivery notification %s pending (%s)",ref,type(exc).__name__)
     with closing(database.get_connection()) as db:
         requests = db.execute(
             "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
@@ -897,6 +1019,10 @@ def application():
 
     app.router.add_get("/", home)
     app.router.add_get("/privacy", privacy)
+    app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
+    app.router.add_post(r"/api/delivery/{id:\d+}", customer_delivery)
+    app.router.add_get(r"/api/orders/{id:\d+}/delivery", manager_delivery)
+    app.router.add_post(r"/api/orders/{id:\d+}/delivery", manager_delivery)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
     app.router.add_get("/api/orders", manager_orders)
