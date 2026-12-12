@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-11-28-28">
+<meta name="kroog-release" content="2026-12-12-30">
 <link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=27">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=29"></script>
+<script defer src="/assets/shop.js?v=30"></script>
 </head>
 <body>
 <div id="ambientBg" aria-hidden="true">
@@ -142,6 +142,14 @@
 <section id="about" hidden>
 <h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p><b>«Круг» — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней (в зависимости от загруженности производства). Точную дату уточним при подтверждении заказа.</p><h2>Макеты</h2><div class="links"><a href="/templates/envelope/Макет_конверт.pdf" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2>Исполнитель и контакты</h2><p>Верба Владимир Максимович, самозанятый. ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div></div></section>
 <section id="inventory" hidden><h1>Склад</h1><p>Укажите фактический остаток. Цвет с нулём останется в каталоге с отметкой «Под заказ» и кнопкой запроса.</p>
+<details id="ordersManager" class="promo-manager" open hidden>
+<summary>Заказы</summary>
+<p class="help">Все заявки, включая неоплаченные и отменённые. Уведомления в Telegram не влияют на сохранение заказа.</p>
+<button type="button" id="ordersRefresh">Обновить заказы</button>
+<p id="ordersStatus" class="help" role="status" aria-live="polite"></p>
+<div id="ordersList"></div>
+<button type="button" id="ordersMore" hidden>Показать ещё</button>
+</details>
 <details id="promoManager" class="promo-manager" hidden>
 <summary>Промокоды</summary>
 <p class="help">Один промокод на заказ и одно использование на человека. Со скидкой за тираж применяется большая из двух скидок.</p>
@@ -158,6 +166,6 @@
 <div id="promoList"></div>
 </details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><button id="back" class="action">Вернуться к цветам</button><button id="markPaid" class="action" hidden>Отметить оплату</button><button id="cancelOrder" hidden>Отменить и вернуть на склад</button></section>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><button id="back" class="action">Вернуться к цветам</button><button id="ordersBack" class="action" hidden>К списку заказов</button><button id="markPaid" class="action" hidden>Отметить оплату</button><button id="cancelOrder" hidden>Отменить и вернуть на склад</button></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
 </main></body></html>

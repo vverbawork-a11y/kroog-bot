@@ -27,7 +27,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-11-28-28"
+RELEASE = "2026-12-12-30"
 
 
 CONSENT_VERSION = "2026-12-11"
@@ -462,6 +462,38 @@ async def stock(request):
     return web.json_response({"ok": True})
 
 
+async def manager_orders(request):
+    """Private order journal, independent of Telegram notification delivery."""
+    admin(request)
+    try:
+        before = int(request.query.get("before", "0"))
+        if before < 0 or before > 9223372036854775807:
+            raise ValueError
+    except ValueError:
+        raise web.HTTPBadRequest(text="Некорректный номер заказа.")
+    sweep_expired_orders()
+    with closing(database.get_connection()) as db:
+        rows = db.execute(
+            "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason "
+            "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 51",
+            (before, before)).fetchall()
+    orders = []
+    for row in rows[:50]:
+        try:
+            details = json.loads(row["details"])
+            if not isinstance(details, dict):
+                details = {}
+        except (ValueError, TypeError):
+            details = {}
+        orders.append(dict(id=row["id"], quantity=row["quantity"],
+                           color=details.get("color", "Цвет не указан"),
+                           total=details.get("total"), created_at=row["created_at"],
+                           cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
+                           notified=bool(row["notified"]), cancel_reason=row["cancel_reason"]))
+    return web.json_response({"orders": orders,
+                              "next_before": orders[-1]["id"] if len(rows) > 50 else None})
+
+
 async def manager_order(request):
     admin(request)
     with closing(database.get_connection()) as db, db:
@@ -515,61 +547,79 @@ async def download_artwork(request):
     })
 
 
-async def notify_orders(bot):
+async def notify_once(bot):
+    """Try each pending notification independently; never mark failed sends as sent."""
+    from aiogram.exceptions import TelegramBadRequest
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
-    while True:
-        with closing(database.get_connection()) as db:
-            orders = db.execute("SELECT id,details,expires_at FROM shop_orders WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 20").fetchall()
-        for order in orders:
+    with closing(database.get_connection()) as db:
+        orders = db.execute(
+            "SELECT id,details,expires_at,quantity FROM shop_orders "
+            "WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
+    for order in orders:
+        ref = order["id"]
+        try:
             o = json.loads(order["details"])
-            ref = order["id"]
-            options = ", ".join(title for k,title in (("sleeve","конверт с дизайном заказчика"),("label","яблоко с дизайном заказчика"),("rush","вне очереди")) if o[k]) or "без доплат"
-            message = (f"Заказ №{ref}\n{o['color']} × {o['quantity']}\n{options}\n"
-                       f"Итого {o['total']} ₽\n{o['name']} · {o['contact']}")
-            message += f"\nМакеты прикреплены: {len(o.get('files', {}))}" if o["sleeve"] or o["label"] else ""
+            options = ", ".join(title for k,title in (
+                ("sleeve","конверт с дизайном заказчика"),
+                ("label","яблоко с дизайном заказчика"),
+                ("rush","вне очереди")) if o.get(k)) or "без доплат"
+            message = (f"Заказ №{ref}\n{o.get('color', 'Цвет не указан')} × {order['quantity']}\n{options}\n"
+                       f"Итого {o.get('total', '—')} ₽\n{o.get('name', '')} · {o.get('contact', '')}")
+            if o.get("sleeve") or o.get("label"):
+                message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
             if o.get("promo_applied"):
-                message += f"\nПромокод: {o['promo_code']} ({o['promo_percent']}%)"
+                message += f"\nПромокод: {o.get('promo_code', '')} ({o.get('promo_percent', '')}%)"
             message += f"\nСкорость: {o.get('rpm', 33)} RPM"
             for side in ("a", "b"):
                 tracks = o.get("tracklist_" + side) or []
                 if tracks:
-                    message += "\n" + side.upper() + ": " + "; ".join(tracks)[:600]
+                    message += "\n" + side.upper() + ": " + "; ".join(map(str, tracks))[:600]
             if o.get("audio_link"):
-                message += "\nАудио: " + o["audio_link"][:800]
+                message += "\nАудио: " + str(o["audio_link"])[:800]
             if order["expires_at"]:
                 message += "\nРезерв на 24 часа. После получения оплаты отметьте её в карточке заказа."
-            link = WebAppInfo(url=f"{config.MINIAPP_URL}/?order={ref}")
+            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+            parts = urlsplit(config.MINIAPP_URL)
+            query = dict(parse_qsl(parts.query, keep_blank_values=True))
+            query["order"] = str(ref)
+            link = WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
             try:
                 await bot.send_message(config.ADMIN_ID, message, parse_mode=None,
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Открыть заказ",web_app=link)]]))
-            except Exception as exc:
-                logging.warning("Manager notification %s pending (%s)",ref,type(exc).__name__)
-                break
+            except TelegramBadRequest:
+                # Invalid WebApp button must not prevent delivery of the order itself.
+                await bot.send_message(config.ADMIN_ID,
+                    message + "\nКарточка: приложение → Склад → Заказы.", parse_mode=None)
             with closing(database.get_connection()) as db, db:
                 db.execute("UPDATE shop_orders SET notified=1 WHERE id=?", (ref,))
-        with closing(database.get_connection()) as db:
-            requests = db.execute(
-                "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
-                "JOIN colors c ON c.id=q.color_id "
-                "WHERE q.notified=0 ORDER BY q.id LIMIT 20"
-            ).fetchall()
-        for inquiry_row in requests:
-            try:
-                await bot.send_message(
-                    config.ADMIN_ID,
-                    f"Запрос цвета №{inquiry_row['id']}\n"
-                    f"Хочу: {inquiry_row['name']} ({'в пути' if inquiry_row['incoming'] else 'под заказ'})\n"
-                    f"Telegram ID: {inquiry_row['user_id']}\n"
-                    f"Контакт: {inquiry_row['contact']}",
-                    parse_mode=None
-                )
-            except Exception as exc:
-                logging.warning("Colour inquiry %s pending (%s)",
-                                inquiry_row["id"], type(exc).__name__)
-                break
+        except Exception as exc:
+            # Do not expose order contents or Telegram API payloads in logs.
+            logging.warning("Manager notification %s pending (%s)", ref, type(exc).__name__)
+    with closing(database.get_connection()) as db:
+        requests = db.execute(
+            "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
+            "JOIN colors c ON c.id=q.color_id "
+            "WHERE q.notified=0 ORDER BY q.id LIMIT 20").fetchall()
+    for inquiry_row in requests:
+        try:
+            await bot.send_message(
+                config.ADMIN_ID,
+                f"Запрос цвета №{inquiry_row['id']}\n"
+                f"Хочу: {inquiry_row['name']} ({'в пути' if inquiry_row['incoming'] else 'под заказ'})\n"
+                f"Telegram ID: {inquiry_row['user_id']}\n"
+                f"Контакт: {inquiry_row['contact']}", parse_mode=None)
             with closing(database.get_connection()) as db, db:
-                db.execute("UPDATE shop_inquiries SET notified=1 WHERE id=?",
-                           (inquiry_row["id"],))
+                db.execute("UPDATE shop_inquiries SET notified=1 WHERE id=?", (inquiry_row["id"],))
+        except Exception as exc:
+            logging.warning("Colour inquiry %s pending (%s)", inquiry_row["id"], type(exc).__name__)
+
+
+async def notify_orders(bot):
+    while True:
+        try:
+            await notify_once(bot)
+        except Exception as exc:
+            logging.warning("Notification worker will retry (%s)", type(exc).__name__)
         await asyncio.sleep(5)
 
 
@@ -608,6 +658,7 @@ def application():
     app.router.add_get("/", home)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
+    app.router.add_get("/api/orders", manager_orders)
     app.router.add_post("/api/orders", place)
     app.router.add_post("/api/quote", quote_order)
     app.router.add_get("/api/promos", manage_promos)

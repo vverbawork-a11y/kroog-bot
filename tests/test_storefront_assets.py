@@ -108,7 +108,11 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('id="faqNav"', HTML)
         self.assertIn('id="faq"', HTML)
         self.assertIn('id="faqManagerLink"', HTML)
-        self.assertEqual(HTML.count('class="faq-item"'), 8)
+        self.assertEqual(HTML.count('class="faq-item"'), 9)
+        faq = HTML.split('<section id="faq"', 1)[1].split('</section>', 1)[0]
+        self.assertIn('9. Как мастерская использует данные?', faq)
+        self.assertNotIn('Как мастерская использует данные', HTML.split('<section id="faq"', 1)[0])
+        self.assertIn('id="orderConsent"', HTML)
         self.assertIn('id="faqProduction"', HTML)
         self.assertIn('id="faqSpeed"', HTML)
         self.assertIn('Заказ вне очереди» (+25%)', HTML)

@@ -8,6 +8,7 @@ let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
   $("markPaid").hidden=true;
+  $("ordersBack").hidden=true;
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
   for (const [id,name] of [["shopNav","shop"],["aboutNav","about"],["worksNav","works"],["faqNav","faq"],["stockNav","inventory"]]) {
@@ -72,6 +73,7 @@ async function load() {
   catalog = await api("catalog");
   $("stockNav").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
+  $("ordersManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
   if (catalog.manager_url) managerLink.href = catalog.manager_url;
@@ -347,9 +349,39 @@ $("form").onsubmit=async e=>{
   }
   finally {busy=false;$("submit").disabled=false;}
 };
+let ordersCursor = null, ordersLoading = false;
+async function loadOrders(reset=true) {
+  if (!catalog?.admin || ordersLoading) return;
+  ordersLoading=true;
+  $("ordersRefresh").disabled=true;$("ordersMore").disabled=true;
+  try {
+    const result=await api("orders"+(!reset && ordersCursor ? "?before="+ordersCursor : ""));
+    if (reset) $("ordersList").replaceChildren();
+    for (const o of result.orders) {
+      const status=o.cancelled ? "Отменён" : o.paid ? "Оплачен" : "Ожидает оплаты";
+      const row=button("№"+o.id+" · "+o.color+" × "+o.quantity+" · "+(typeof o.total==="number"?money(o.total):"—")+" · "+status+
+        (o.notified ? "" : " · уведомление не отправлено"),async()=>{
+          try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
+        });
+      row.style.display="block";row.style.width="100%";row.style.marginBlock="8px";
+      $("ordersList").append(row);
+    }
+    ordersCursor=result.next_before;
+    $("ordersMore").hidden=!ordersCursor;
+    $("ordersStatus").textContent=$("ordersList").children.length ? "Нажмите на заказ, чтобы открыть карточку." : "Заказов пока нет.";
+  } catch(e) {
+    $("ordersStatus").textContent=e.message;
+  } finally {
+    ordersLoading=false;$("ordersRefresh").disabled=false;$("ordersMore").disabled=false;
+  }
+}
+$("ordersRefresh").onclick=()=>loadOrders();
+$("ordersMore").onclick=()=>loadOrders(false);
+$("ordersBack").onclick=()=>$("stockNav").click();
 async function detail(id) {
   const o=await api("orders/"+id);
   display("receipt");$("receiptTitle").textContent="Заказ №"+o.id;
+  $("ordersBack").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
   $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):o.paid?"Оплачен":"Ожидает оплаты",o.color+" × "+o.quantity,opts||"Без доплат",
     "Итого "+money(o.total),
@@ -405,7 +437,7 @@ $("faqManagerLink").onclick=(event)=>{
     tg.openTelegramLink(address);
   }
 };
-$("stockNav").onclick=async()=>{display("inventory");try{await load();await loadPromos();}catch(e){$("status").textContent=e.message;}};
+$("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos()]);}catch(e){$("status").textContent=e.message;}};
 async function start(){
   tg?.ready();tg?.expand();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}

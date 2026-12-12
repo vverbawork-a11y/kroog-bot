@@ -68,6 +68,47 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
                                filename=key + ".jpg", content_type="image/jpeg")
         return await self.client.post("/api/orders", data=form, headers=self.headers(43))
 
+    async def test_manager_journal_is_private_and_independent_of_notifications(self):
+        first = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
+        second = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
+        self.assertEqual(first.status, 201, await first.text())
+        self.assertEqual(second.status, 201, await second.text())
+        ids = [(await first.json())["id"], (await second.json())["id"]]
+        for headers, status in (({}, 401), (self.headers(43), 403)):
+            result = await self.client.get("/api/orders", headers=headers)
+            self.assertEqual(result.status, status)
+        result = await self.client.get("/api/orders", headers=self.headers(42))
+        self.assertEqual(result.status, 200)
+        entries = (await result.json())["orders"]
+        self.assertEqual([e["id"] for e in entries], ids[::-1])
+        self.assertTrue(all(not e["notified"] for e in entries))
+        self.assertNotIn("contact", entries[0])
+        self.assertEqual(database.get_color(1)["stock"], 1)
+        self.assertEqual((await self.client.get(f"/api/orders/{ids[0]}", headers=self.headers(42))).status, 200)
+
+    async def test_notification_failure_does_not_block_other_orders_and_retries(self):
+        from unittest.mock import AsyncMock
+        from aiogram.exceptions import TelegramBadRequest
+        from aiogram.methods import SendMessage
+        first = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
+        second = await self.client.post("/api/orders", json=self.params(), headers=self.headers(43))
+        self.assertEqual(first.status, 201)
+        self.assertEqual(second.status, 201)
+        bot = AsyncMock()
+        bot.send_message.side_effect = [RuntimeError("offline"), None]
+        with patch.object(config, "MINIAPP_URL", "https://example.com/?version=1"):
+            await shop.notify_once(bot)
+            with database.get_connection() as db:
+                self.assertEqual([r[0] for r in db.execute("SELECT notified FROM shop_orders ORDER BY id")], [0, 1])
+            bot.send_message.reset_mock()
+            bot.send_message.side_effect = [TelegramBadRequest(method=SendMessage(chat_id=42, text="test"), message="bad button"), None]
+            await shop.notify_once(bot)
+            self.assertEqual(bot.send_message.await_count, 2)
+            self.assertNotIn("reply_markup", bot.send_message.await_args.kwargs)
+            with database.get_connection() as db:
+                self.assertEqual([r[0] for r in db.execute("SELECT notified FROM shop_orders ORDER BY id")], [1, 1])
+            self.assertEqual(database.get_color(1)["stock"], 1)
+
     async def test_live_version_endpoint_and_uncached_index(self):
         response = await self.client.get("/")
         self.assertEqual(response.status, 200)
