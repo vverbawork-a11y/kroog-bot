@@ -105,11 +105,8 @@ class SecurityTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(r.status for r in responses),[201,409])
         self.assertEqual(database.get_color(1)['stock'],2)
 
-    async def test_script_and_sql_text_are_stored_as_text(self):
+    async def test_non_username_contacts_are_rejected(self):
         contact="<script>alert(1)</script>'; DROP TABLE colors;--"
         response=await self.client.post('/api/orders',json=self.params()|{'contact':contact},headers=self.headers(43))
-        self.assertEqual(response.status,201)
-        self.assertEqual(database.get_color(1)['stock'],3)
-        response=await self.client.get('/api/orders/'+str((await response.json())['id']),headers=self.headers(42))
-        self.assertEqual((await response.json())['contact'],contact)
-        self.assertEqual(response.headers['X-Content-Type-Options'],'nosniff')
+        self.assertEqual(response.status,400)
+        self.assertEqual(database.get_color(1)['stock'],5)

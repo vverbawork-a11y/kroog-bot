@@ -105,9 +105,24 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             await shop.notify_once(bot)
             self.assertEqual(bot.send_message.await_count, 2)
             self.assertNotIn("reply_markup", bot.send_message.await_args.kwargs)
+            self.assertNotIn("@client", str(bot.send_message.call_args_list))
+            self.assertNotIn("Тест", str(bot.send_message.call_args_list))
             with database.get_connection() as db:
                 self.assertEqual([r[0] for r in db.execute("SELECT notified FROM shop_orders ORDER BY id")], [1, 1])
             self.assertEqual(database.get_color(1)["stock"], 1)
+
+    async def test_new_order_keeps_only_username_and_technical_id(self):
+        for invalid in ("+79991234567", "Иван Иванов", "me@example.com"):
+            response = await self.client.post("/api/orders", json=self.params()|{"contact":invalid}, headers=self.headers(43))
+            self.assertEqual(response.status, 400)
+        response = await self.client.post("/api/orders", json=self.params()|{"contact":"client"}, headers=self.headers(43))
+        self.assertEqual(response.status, 201)
+        oid=(await response.json())["id"]
+        result=await self.client.get(f"/api/orders/{oid}",headers=self.headers(42))
+        data=await result.json()
+        self.assertEqual(data["contact"],"@client")
+        self.assertEqual(data["user_id"],43)
+        self.assertNotIn("name",data)
 
     async def test_live_version_endpoint_and_uncached_index(self):
         response = await self.client.get("/")
@@ -258,6 +273,12 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             ).fetchone()[0]
         self.assertEqual(count, 1)
         self.assertEqual(database.get_color(orange["id"])["stock"], 0)
+        self.assertEqual((await self.client.get("/api/inquiries",headers=self.headers(43))).status,403)
+        result=await self.client.get("/api/inquiries",headers=self.headers(42))
+        self.assertEqual(result.status,200)
+        entries=(await result.json())["inquiries"]
+        self.assertEqual(entries[0]["contact"],"@client")
+        self.assertNotIn("user_id",entries[0])
 
     async def test_inquiry_rejects_available_colour(self):
         request = {"color": 1, "contact": "@client", "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4())}

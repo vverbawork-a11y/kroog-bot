@@ -32,7 +32,11 @@ from keyboards import back_to_menu
 logging.basicConfig(level=logging.INFO)
 dp = Dispatcher()
 dp.include_router(admin.router)  # админ-команды склада (только для владельца)
-dp.include_router(order.router)  # подключаем сценарий заказа
+# Legacy chat checkout bypasses the Mini App's durable orders and consent.
+# Use the Mini App exclusively; old inline buttons direct users to its menu.
+@dp.callback_query(F.data == "menu_order")
+async def legacy_order_disabled(callback: CallbackQuery) -> None:
+    await callback.answer("Откройте приложение кнопкой «Заказать» в меню бота.", show_alert=True)
 
 
 # ---------- ГЛАВНОЕ МЕНЮ ----------

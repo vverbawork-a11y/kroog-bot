@@ -55,7 +55,7 @@
 <label class="line"><span>Цветная печать конверта с вашим дизайном<small id="sleevePrice"></small></span><input type="checkbox" id="sleeve"></label>
 <label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
-<label class="contact">Контакт для связи<input id="contact" required minlength="2" maxlength="120" placeholder="@username или телефон" autocomplete="off"></label>
+<label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z0-9_]{5,32}"></label>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
 <label for="promoCode" class="visually-hidden">Промокод</label>
@@ -65,7 +65,7 @@
 </details>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление — от 3 рабочих дней (в зависимости от загруженности производства).</p>
-<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы оформить заказ, связаться со мной и выполнить заказ.</span><input type="checkbox" id="orderConsent" value="2026-12-11" required></label>
+<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы оформить заказ, связаться со мной и выполнить заказ.</span><input type="checkbox" id="orderConsent" value="2026-12-12" required></label>
 <button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
 <p class="checkout-note">Неоплаченный заказ автоматически отменяется через 24 часа после оформления. Пластинки возвращаются в свободную продажу.</p>
@@ -77,8 +77,8 @@
   <p id="inquiryColor" class="inquiry-preview"></p>
   <p>Сейчас заготовок этого цвета нет. Оставьте контакт, чтобы мы уточнили возможность заказа и связались с вами. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
-    <label class="contact">Как с вами связаться?<input id="inquiryContact" required minlength="2" maxlength="120" placeholder="@username или телефон"></label>
-<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы ответить на мой запрос о наличии выбранного цвета.</span><input type="checkbox" id="inquiryConsent" value="2026-12-11" required></label>
+    <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z0-9_]{5,32}"></label>
+<label class="line"><span>Даю мастерской «Круг» согласие на обработку указанных данных, чтобы ответить на мой запрос о наличии выбранного цвета.</span><input type="checkbox" id="inquiryConsent" value="2026-12-12" required></label>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -130,7 +130,7 @@
 </article>
 <article class="faq-item">
 <h2>9. Как мастерская использует данные?</h2>
-<p>«Круг» сохраняет Telegram ID, контакт и сведения из формы. В заказе также сохраняется имя из Telegram. Менеджер получает уведомление в Telegram. При подключённом учёте в Google Таблицы передаются номер заказа и финансовые показатели. Контакт и Telegram ID остаются вне этой выгрузки.</p>
+<p>Для оформления заказа и ответа на запрос о цвете «Круг» использует Telegram username, технический Telegram ID, сведения о заказе, его оплате и выбранных опциях. Telegram ID нужен для проверки подлинности запроса, защиты от повторного списания остатков и применения промокодов. Имя из профиля и телефон в новых заявках не собираются. Данные заявок хранятся в базе на российском сервере BotHost. Уведомления менеджеру в Telegram не содержат username, имени, телефона или ID клиента. При подключённом учёте Google Таблицы получают номер заказа и бухгалтерские показатели без контактных данных клиента.</p>
 <p>По вопросам доступа, исправления, удаления данных или отзыва согласия <a href="https://t.me/othawords" target="_blank" rel="noopener">напишите исполнителю в Telegram</a>. Реквизиты указаны в разделе «О нас».</p>
 </article>
 </div>
@@ -149,6 +149,13 @@
 <p id="ordersStatus" class="help" role="status" aria-live="polite"></p>
 <div id="ordersList"></div>
 <button type="button" id="ordersMore" hidden>Показать ещё</button>
+</details>
+<details id="inquiriesManager" class="promo-manager" hidden>
+<summary>Запросы цветов</summary>
+<button type="button" id="inquiriesRefresh">Обновить запросы</button>
+<p id="inquiriesStatus" class="help" role="status" aria-live="polite"></p>
+<div id="inquiriesList"></div>
+<button type="button" id="inquiriesMore" hidden>Показать ещё</button>
 </details>
 <details id="promoManager" class="promo-manager" hidden>
 <summary>Промокоды</summary>

@@ -74,6 +74,7 @@ async function load() {
   $("stockNav").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
+  $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
   if (catalog.manager_url) managerLink.href = catalog.manager_url;
@@ -349,6 +350,27 @@ $("form").onsubmit=async e=>{
   }
   finally {busy=false;$("submit").disabled=false;}
 };
+let inquiriesCursor = null, inquiriesLoading = false;
+async function loadInquiries(reset=true) {
+  if (!catalog?.admin || inquiriesLoading) return;
+  inquiriesLoading=true;
+  $("inquiriesRefresh").disabled=true;$("inquiriesMore").disabled=true;
+  try {
+    const result=await api("inquiries"+(!reset && inquiriesCursor ? "?before="+inquiriesCursor : ""));
+    if (reset) $("inquiriesList").replaceChildren();
+    for (const q of result.inquiries) {
+      const row=document.createElement("p");
+      row.textContent="№"+q.id+" · "+q.color+" · "+q.contact+" · "+q.created_at;
+      $("inquiriesList").append(row);
+    }
+    inquiriesCursor=result.next_before;
+    $("inquiriesMore").hidden=!inquiriesCursor;
+    $("inquiriesStatus").textContent=$("inquiriesList").children.length ? "" : "Запросов пока нет.";
+  } catch(e) { $("inquiriesStatus").textContent=e.message; }
+  finally {inquiriesLoading=false;$("inquiriesRefresh").disabled=false;$("inquiriesMore").disabled=false;}
+}
+$("inquiriesRefresh").onclick=()=>loadInquiries();
+$("inquiriesMore").onclick=()=>loadInquiries(false);
 let ordersCursor = null, ordersLoading = false;
 async function loadOrders(reset=true) {
   if (!catalog?.admin || ordersLoading) return;
@@ -391,7 +413,7 @@ async function detail(id) {
     (o.tracklist_a?.length ? "A: "+o.tracklist_a.join("; ") : "A: треклист позже"),
     (o.tracklist_b?.length ? "B: "+o.tracklist_b.join("; ") : "B: треклист позже"),
     ...(o.audio_link ? ["Аудио: "+o.audio_link] : []),
-    o.name,o.contact,"Telegram ID "+o.user_id].join("\n");
+    o.contact || "Контакт не указан"].join("\n");
   $("receiptFiles").replaceChildren();
   for (const [key,entry] of Object.entries(o.files || {})) {
     if (!ARTWORK_NAMES[key] || !entry?.name) continue;
@@ -437,7 +459,7 @@ $("faqManagerLink").onclick=(event)=>{
     tg.openTelegramLink(address);
   }
 };
-$("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos()]);}catch(e){$("status").textContent=e.message;}};
+$("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);}catch(e){$("status").textContent=e.message;}};
 async function start(){
   tg?.ready();tg?.expand();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}

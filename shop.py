@@ -30,12 +30,19 @@ PHOTOS = ROOT / "photos"
 RELEASE = "2026-12-12-30"
 
 
-CONSENT_VERSION = "2026-12-11"
+CONSENT_VERSION = "2026-12-12"
 
 
 def require_consent(data):
     if data.get("consent_version") != CONSENT_VERSION:
         raise web.HTTPBadRequest(text="Откройте актуальную форму и подтвердите согласие на обработку данных.")
+
+
+def username_contact(data):
+    contact = data.get("contact")
+    if not isinstance(contact, str) or not re.fullmatch(r"@?[A-Za-z0-9_]{5,32}", contact.strip()):
+        raise web.HTTPBadRequest(text="Укажите Telegram username (например, @username). Телефон не нужен.")
+    return "@" + contact.strip().lstrip("@")
 
 
 def setup():
@@ -329,9 +336,7 @@ async def place(request):
             raise web.HTTPBadRequest(text="Включите печать конверта для приложенных макетов.")
         if any(files.get(k) for k in ("label_a", "label_b")) and not data["label"]:
             raise web.HTTPBadRequest(text="Включите печать яблока для приложенных макетов.")
-        contact = data.get("contact")
-        if not isinstance(contact, str) or not 2 <= len(contact.strip()) <= 120:
-            raise web.HTTPBadRequest(text="Укажите контакт для менеджера.")
+        contact = username_contact(data)
         # Music plan is optional for compatibility with existing orders.
         rpm = data.get("rpm", 33)
         if type(rpm) is not int or rpm not in (33, 45):
@@ -373,7 +378,6 @@ async def place(request):
                 color, totals, promo = order_totals(db, data, user["id"])
                 details = dict(
                     consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
-                    name=" ".join(filter(None, (user.get("first_name"), user.get("last_name")))),
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     files=files, rpm=rpm, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
@@ -406,9 +410,7 @@ async def inquiry(request):
     data = await payload(request)
     require_consent(data)
     color_id = number(data, "color", 1)
-    contact = data.get("contact")
-    if not isinstance(contact, str) or not 2 <= len(contact.strip()) <= 120:
-        raise web.HTTPBadRequest(text="Оставьте контакт, чтобы ответить о наличии.")
+    contact = username_contact(data)
     try:
         request_id = str(uuid.UUID(str(data.get("request_id"))))
     except (ValueError, TypeError):
@@ -460,6 +462,23 @@ async def stock(request):
         if not result.rowcount:
             raise web.HTTPConflict(text="Остаток или статус уже изменился. Обновите страницу.")
     return web.json_response({"ok": True})
+
+
+async def manager_inquiries(request):
+    admin(request)
+    try:
+        before = int(request.query.get("before", "0"))
+        if before < 0 or before > 9223372036854775807:
+            raise ValueError
+    except ValueError:
+        raise web.HTTPBadRequest(text="Некорректный номер запроса.")
+    with closing(database.get_connection()) as db:
+        rows = db.execute(
+            "SELECT q.id,q.contact,q.created_at,q.notified,c.name AS color "
+            "FROM shop_inquiries q JOIN colors c ON c.id=q.color_id "
+            "WHERE (?=0 OR q.id<?) ORDER BY q.id DESC LIMIT 51", (before,before)).fetchall()
+    return web.json_response({"inquiries": [dict(row) for row in rows[:50]],
+                              "next_before": rows[49]["id"] if len(rows)>50 else None})
 
 
 async def manager_orders(request):
@@ -564,18 +583,12 @@ async def notify_once(bot):
                 ("label","яблоко с дизайном заказчика"),
                 ("rush","вне очереди")) if o.get(k)) or "без доплат"
             message = (f"Заказ №{ref}\n{o.get('color', 'Цвет не указан')} × {order['quantity']}\n{options}\n"
-                       f"Итого {o.get('total', '—')} ₽\n{o.get('name', '')} · {o.get('contact', '')}")
+                       f"Итого {o.get('total', '—')} ₽")
             if o.get("sleeve") or o.get("label"):
                 message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
             if o.get("promo_applied"):
                 message += f"\nПромокод: {o.get('promo_code', '')} ({o.get('promo_percent', '')}%)"
             message += f"\nСкорость: {o.get('rpm', 33)} RPM"
-            for side in ("a", "b"):
-                tracks = o.get("tracklist_" + side) or []
-                if tracks:
-                    message += "\n" + side.upper() + ": " + "; ".join(map(str, tracks))[:600]
-            if o.get("audio_link"):
-                message += "\nАудио: " + str(o["audio_link"])[:800]
             if order["expires_at"]:
                 message += "\nРезерв на 24 часа. После получения оплаты отметьте её в карточке заказа."
             from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -605,9 +618,8 @@ async def notify_once(bot):
             await bot.send_message(
                 config.ADMIN_ID,
                 f"Запрос цвета №{inquiry_row['id']}\n"
-                f"Хочу: {inquiry_row['name']} ({'в пути' if inquiry_row['incoming'] else 'под заказ'})\n"
-                f"Telegram ID: {inquiry_row['user_id']}\n"
-                f"Контакт: {inquiry_row['contact']}", parse_mode=None)
+                f"Цвет: {inquiry_row['name']} ({'в пути' if inquiry_row['incoming'] else 'под заказ'})\n"
+                "Карточка: приложение → Склад → Запросы цветов.", parse_mode=None)
             with closing(database.get_connection()) as db, db:
                 db.execute("UPDATE shop_inquiries SET notified=1 WHERE id=?", (inquiry_row["id"],))
         except Exception as exc:
@@ -664,6 +676,7 @@ def application():
     app.router.add_get("/api/promos", manage_promos)
     app.router.add_post("/api/promos", manage_promos)
     app.router.add_post(r"/api/promos/{id:\d+}", manage_promos)
+    app.router.add_get("/api/inquiries", manager_inquiries)
     app.router.add_post("/api/inquiries", inquiry)
     app.router.add_post("/api/stock", stock)
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
