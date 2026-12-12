@@ -48,11 +48,14 @@ $("legalClose").onclick=()=>{if(typeof legalDialog.close==="function")legalDialo
 legalDialog.addEventListener("close",()=>{legalFrame.src="about:blank";});
 for(const id of ["orderConsent","inquiryConsent","deliveryConsent"]){
   const input=$(id), error=$(id+"Error");
-  const clear=()=>{error.hidden=true;input.removeAttribute("aria-invalid");};
+  const block=input.closest(".consent-block");
+  const clear=()=>{error.hidden=true;input.removeAttribute("aria-invalid");block.classList.remove("needs-consent");};
   input.addEventListener("invalid",event=>{
     event.preventDefault();
     error.hidden=false;input.setAttribute("aria-invalid","true");
+    block.classList.remove("needs-consent");void block.offsetWidth;block.classList.add("needs-consent");
     input.focus({preventScroll:true});
+    block.scrollIntoView({block:"center",behavior:window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"});
   });
   input.addEventListener("change",clear);
   input.form.addEventListener("reset",clear);
@@ -372,7 +375,7 @@ $("form").onsubmit=async e=>{
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;
-    $("receiptText").textContent="Заказ оформлен! Менеджер свяжется с вами, чтобы получить музыку и макеты, обсудить детали и оплату. После подтверждения оплаты вы получите отдельный запрос данных доставки. Неоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты вы получите отдельный запрос данных доставки.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {

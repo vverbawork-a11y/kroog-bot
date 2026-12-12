@@ -148,7 +148,6 @@ form{margin:var(--kroog-space-6) 0 0}
 .counter input,.stockrow input{width:58px;text-align:center}
 .counter button{min-width:38px}
 input,textarea{background:white;border:1px solid #4a151344;padding:var(--kroog-space-3);border-radius:var(--kroog-radius)}
-input[type=checkbox]{width:23px;height:23px;accent-color:var(--kroog-burgundy);flex-shrink:0}
 input[type=number]{padding:var(--kroog-space-2);min-width:0}
 .contact{display:grid;gap:var(--kroog-space-2);margin:var(--kroog-space-6) 0;min-width:0}
 .contact input{width:100%;min-width:0}
@@ -172,7 +171,6 @@ input[type=number]{padding:var(--kroog-space-2);min-width:0}
 #receiptFiles:empty{display:none}
 #receiptFiles{margin:var(--kroog-space-6) 0}
 #receiptFiles button{display:block;width:100%;text-align:left;margin:var(--kroog-space-2) 0;padding:var(--kroog-space-3);word-break:break-word}
-#cancelOrder{margin-top:var(--kroog-space-3)}
 #status{margin:0}
 #status:not(:empty){margin-top:var(--kroog-space-6);background:var(--kroog-lilac);border-radius:var(--kroog-radius);padding:var(--kroog-space-4)}
 
@@ -307,14 +305,8 @@ h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-
 .legal-info{border-top:1px solid #4a151334;padding-top:16px;margin-top:32px;font-size:14px;line-height:1.45}
 .legal-info h2{font-size:16px;margin:0 0 8px}
 .legal-info p{margin:0 0 8px}
-.order-actions{display:grid;gap:12px;margin:16px 0}
-.order-actions>button,.order-actions details button,#receipt #ordersBack,#requestDelivery{width:100%;margin:0;min-height:44px;white-space:normal;overflow-wrap:anywhere}
-.order-actions details{border-top:1px solid #4a151334;padding-top:16px;margin-top:4px}
-.order-actions details button{margin-top:8px}
 .order-actions summary{cursor:pointer;font-size:14px}
-#receipt #ordersBack{margin-top:16px;background:transparent;color:inherit;border:1px solid #4a151344}
 #deliveryManager{margin:24px 0}
-#requestDelivery{margin-top:12px}
 #orderStatus:empty{display:none}
 #orderStatus{font-weight:500;overflow-wrap:anywhere}
 .legal-dialog{position:fixed;inset:0;width:100%;max-width:680px;height:100%;max-height:100%;padding:0;border:0;margin:auto;background:var(--kroog-cream);color:var(--kroog-burgundy);overflow:hidden}
@@ -324,20 +316,37 @@ h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-
 .legal-dialog iframe{display:block;flex:1;min-height:0;width:100%;border:0}
 
 /* Optical alignment: the circular letters occupy the upper 200 of 265 SVG units. */
-.about-intro .inline-logo{display:inline-block;width:62px;height:auto;vertical-align:-0.36em;border-radius:0}
+.about-intro .inline-logo{display:inline-block;width:62px;height:auto;vertical-align:-0.60em;border-radius:0}
 .consent-block{--consent-indent:32px}
 .consent-row{display:grid;grid-template-columns:20px minmax(0,1fr);column-gap:12px;align-items:start}
-.consent-row input[type=checkbox]{appearance:auto;margin:0;padding:0;width:20px;height:20px;align-self:start;justify-self:start}
 .consent-row span{min-width:0}
 .consent-links,.consent-error{padding:0;margin:6px 0 0 var(--consent-indent)}
 .consent-error{font-size:14px;line-height:1.45;color:var(--kroog-burgundy);font-weight:500;opacity:1}
-.consent-row input[aria-invalid=true]{outline:1px solid var(--kroog-burgundy);outline-offset:2px}
-#receipt .order-actions{display:grid;gap:12px;margin:24px 0 0}
-#receipt .order-actions>button{width:100%;margin:0;min-height:48px;padding:12px 16px;line-height:1.35;font-size:16px;font-weight:500;white-space:normal;overflow-wrap:anywhere}
-#receipt .order-actions>button:not(.action){background:transparent;color:inherit;border:1px solid #4a151344}
-#receipt .order-actions details{margin:0;padding-top:12px}
 #receipt .delivery-manager{margin:24px 0 0;padding-top:16px}
 #deliveryReceiptOrder{margin-bottom:16px}
 .delivery-contact{border-top:1px solid #4a151334;margin-top:24px;padding-top:24px}
 .delivery-contact p{font-size:22px;font-weight:500;text-align:center;margin:0 0 16px}
 body[data-panel="deliveryReceipt"]{background:#f4eff9}
+
+/* Single spacing owner for every order action. No per-button offsets. */
+#receipt .order-actions{display:flex;flex-direction:column;gap:12px;margin:24px 0 0}
+#receipt .order-actions > button{display:block;width:100%;margin:0;padding:12px 16px;min-height:48px;line-height:1.35;font-size:16px;font-weight:500;white-space:normal;overflow-wrap:normal}
+#receipt .order-actions > button:not(.action){background:transparent;color:inherit;border:1px solid #4a151344}
+#receipt .order-actions details{border-top:1px solid #4a151334;padding-top:12px;margin:0}
+#receipt .order-actions details button{display:block;width:100%;margin:8px 0 0;min-height:44px;white-space:normal}
+#receiptText{white-space:pre-line}
+#receipt .delivery-manager{margin-bottom:0}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;display:inline-grid;place-items:center;flex:none;width:23px;height:23px;margin:0;padding:0;border:0;border-radius:50%;background:#fff;cursor:pointer;vertical-align:middle}
+input[type=checkbox]::after{content:"";width:6px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px);opacity:0}
+input[type=checkbox]:checked{background:var(--kroog-burgundy)}
+input[type=checkbox]:checked::after{opacity:1}
+input[type=checkbox]:disabled{cursor:default;opacity:.5}
+input[type=checkbox]:focus-visible{outline:2px solid var(--kroog-orange);outline-offset:3px}
+.consent-row input[type=checkbox]{width:20px;height:20px;align-self:start;justify-self:start}
+.consent-block.needs-consent .consent-row input{outline:2px solid #a32d20;outline-offset:3px;animation:consent-pulse .48s ease-in-out 2}
+.consent-block.needs-consent .consent-row span{color:#a32d20}
+.consent-block .consent-error{color:#a32d20;font-weight:500;opacity:1;margin-top:8px}
+@keyframes consent-pulse{50%{box-shadow:0 0 0 5px #a32d2033}}
+@media(prefers-reduced-motion:reduce){.consent-block.needs-consent .consent-row input{animation:none}}
+/* Keep paragraph ragged edges natural on narrow screens; NBSP controls short words. */
+@media(min-width:540px){.about-copy>p:not(.about-intro),.faq-item p:not(:has(>a:only-child)){text-align:justify;text-justify:inter-word}}

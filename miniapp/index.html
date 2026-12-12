@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-12-36">
-<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=36">
+<meta name="kroog-release" content="2026-12-12-37">
+<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=37">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=36"></script>
+<script defer src="/assets/shop.js?v=37"></script>
+<script defer src="/assets/typography.js?v=37"></script>
 </head>
 <body>
 <div id="ambientBg" aria-hidden="true">
@@ -66,7 +67,7 @@
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
 <p class="checkout-note">После подтверждения оплаты мы отдельно запросим данные доставки.</p>
@@ -80,7 +81,7 @@
   <p>Сейчас заготовок этого цвета нет. Оставьте контакт, чтобы мы уточнили возможность заказа и связались с вами. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -183,7 +184,7 @@
 <label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" value="+7" placeholder="+7"></label>
 <label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>
 <label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
-<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>Подтвердите согласие на обработку данных.</p></div>
+<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button type="submit" class="action" id="deliverySubmit">Оформить доставку</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
 <section id="deliveryReceipt" hidden><h1>Доставка оформлена</h1><p id="deliveryReceiptOrder"></p><p>Данные сохранены. Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать менеджеру</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>

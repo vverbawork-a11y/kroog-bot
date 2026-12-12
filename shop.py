@@ -29,7 +29,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-36"
+RELEASE = "2026-12-12-37"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -905,8 +905,6 @@ async def notify_once(bot):
             if o.get("promo_applied"):
                 message += f"\nПромокод: {o.get('promo_code', '')} ({o.get('promo_percent', '')}%)"
             message += f"\nСкорость: {o.get('rpm', 33)} RPM"
-            if order["expires_at"]:
-                message += "\nРезерв на 24 часа. После получения оплаты отметьте её в карточке заказа."
             from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
             parts = urlsplit(config.MINIAPP_URL)
             query = dict(parse_qsl(parts.query, keep_blank_values=True))
