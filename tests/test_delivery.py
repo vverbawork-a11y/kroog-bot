@@ -1,0 +1,67 @@
+"""Delivery access, consent and data minimization tests (isolated SQLite)."""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch, AsyncMock
+from contextlib import closing
+from aiohttp import web
+import database
+import shop
+
+
+class DeliveryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dbpatch = patch.object(database, "DB_PATH", str(Path(self.temp.name) / "test.db"))
+        self.dbpatch.start()
+        self.addCleanup(self.dbpatch.stop)
+        database.init_db()
+        shop.setup()
+        with closing(database.get_connection()) as db, db:
+            db.execute("INSERT INTO shop_orders(id,user_id,request_id,color_id,quantity,details,paid_at) VALUES(1,111,'test',1,1,'{}',1)")
+        self.fields = {"name":"Тестовый Получатель", "phone":"+7 (999) 000-00-00", "city":"Москва", "pickup":"Тестовая улица, 1"}
+
+    def request(self, method="GET", data=None):
+        return SimpleNamespace(match_info={"id":"1"}, method=method, json=AsyncMock(return_value=data))
+
+    async def manager(self, method="GET"):
+        with patch.object(shop,"admin"):
+            return json.loads((await shop.manager_delivery(self.request(method))).text)
+
+    async def customer(self, uid=111, method="GET", data=None):
+        with patch.object(shop,"identity",return_value={"id":uid}):
+            return json.loads((await shop.customer_delivery(self.request(method,data))).text)
+
+    async def test_access_and_save(self):
+        with self.assertRaises(web.HTTPNotFound):
+            await self.customer()
+        self.assertTrue((await self.manager("POST"))["requested"])
+        with self.assertRaises(web.HTTPNotFound):
+            await self.customer(uid=222)
+        with self.assertRaises(web.HTTPBadRequest):
+            await self.customer(method="POST",data=self.fields)
+        bad = dict(self.fields,phone="123",consent_version=shop.DELIVERY_CONSENT)
+        with self.assertRaises(web.HTTPBadRequest):
+            await self.customer(method="POST",data=bad)
+        valid = dict(self.fields,consent_version=shop.DELIVERY_CONSENT)
+        self.assertEqual((await self.customer(method="POST",data=valid))["fields"],self.fields)
+        self.assertEqual((await self.manager())["fields"],self.fields)
+        with closing(database.get_connection()) as db, db:
+            self.assertEqual(db.execute("SELECT details FROM shop_orders WHERE id=1").fetchone()[0],"{}")
+            db.execute("UPDATE shop_orders SET completed_at=1 WHERE id=1")
+        with self.assertRaises(web.HTTPConflict):
+            await self.customer(method="POST",data=valid)
+        self.assertTrue((await self.customer())["readonly"])
+        with closing(database.get_connection()) as db, db:
+            row=db.execute("SELECT * FROM shop_orders WHERE id=1").fetchone()
+            shop.erase_delivery(db,row,2,"test")
+            self.assertIsNone(db.execute("SELECT * FROM shop_delivery WHERE order_id=1").fetchone())
+
+    async def test_unpaid_cannot_request(self):
+        with closing(database.get_connection()) as db, db:
+            db.execute("UPDATE shop_orders SET paid_at=NULL WHERE id=1")
+        with self.assertRaises(web.HTTPConflict):
+            await self.manager("POST")
