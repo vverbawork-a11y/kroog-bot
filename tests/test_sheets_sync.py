@@ -2,7 +2,7 @@ import json
 import unittest
 from datetime import datetime, timezone
 
-from sheets_sync import order_values, plan_updates, promo_values, sheet_date, validate_unit_costs
+from sheets_sync import order_values, plan_updates, promo_values, sheet_date, validate_unit_costs, sync_once, SyncValidationError
 
 
 def order(**changes):
@@ -11,6 +11,13 @@ def order(**changes):
 
 
 class SheetsSyncTests(unittest.TestCase):
+    def test_invalid_credentials_report_fixed_reason_without_secret(self):
+        from unittest.mock import patch
+        with patch.dict("os.environ", {"GOOGLE_SHEETS_ID": "x"*30,
+                                       "GOOGLE_SERVICE_ACCOUNT_JSON": "PRIVATE-INVALID-JSON"}):
+            with self.assertRaisesRegex(SyncValidationError, "^invalid_service_account_json$"):
+                sync_once()
+
     def test_retry_is_idempotent_and_writes_only_machine_columns(self):
         data = order()
         update = plan_updates([data], [])[0]

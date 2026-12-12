@@ -31,6 +31,11 @@ MOSCOW = ZoneInfo('Europe/Moscow')
 LOG = logging.getLogger(__name__)
 
 
+class SyncValidationError(ValueError):
+    """Only fixed, non-sensitive diagnostic codes may be logged."""
+    pass
+
+
 def sheet_date(value):
     if value is None:
         return ''
@@ -61,9 +66,9 @@ def validate_unit_costs(values):
     """Only numeric, finite, nonnegative model values are accepted."""
     if len(values) != 3 or any(type(v) not in (int, float)
                               or not math.isfinite(v) or v < 0 for v in values):
-        raise ValueError('Invalid unit-cost assumptions')
+        raise SyncValidationError('invalid_unit_costs')
     if values[0] <= 0:
-        raise ValueError('Base cost must be positive')
+        raise SyncValidationError('nonpositive_base_cost')
     return values
 
 
@@ -71,7 +76,7 @@ def cost_values(row, unit_costs, previous):
     details = json.loads(row['details'])
     quantity = row['quantity']
     if type(quantity) is not int or quantity < 1:
-        raise ValueError('Invalid order quantity')
+        raise SyncValidationError('invalid_order_quantity')
     sleeve = int(bool(details.get('sleeve', False)))
     label = int(bool(details.get('label', False)))
     snapshot = previous[3]
@@ -79,7 +84,7 @@ def cost_values(row, unit_costs, previous):
         base, sleeve_extra, label_extra = unit_costs
         snapshot = round(quantity * (base + sleeve * sleeve_extra + label * label_extra), 2)
     elif type(snapshot) not in (int, float) or not math.isfinite(snapshot) or snapshot < 0:
-        raise ValueError('Invalid existing cost snapshot')
+        raise SyncValidationError('invalid_cost_snapshot')
     # Preserve the estimate captured when this order first reached the sheet.
     return [quantity, sleeve, label, snapshot]
 
@@ -113,7 +118,7 @@ def plan_updates(orders, existing, unit_costs=None):
         if cells and cells[0] != '':
             key = str(cells[0])
             if key in occupied:
-                raise ValueError('Duplicate order IDs in sheet')
+                raise SyncValidationError('duplicate_sheet_order_ids')
             occupied[key] = FIRST_ROW + offset
         elif any(value != '' for value in cells[1:]):
             # Do not place an order into a blank-ID row with manual inputs.
@@ -127,7 +132,7 @@ def plan_updates(orders, existing, unit_costs=None):
         if target is None:
             target = next(free, None)
             if target is None:
-                raise ValueError('Order sheet capacity exceeded')
+                raise SyncValidationError('sheet_capacity_exceeded')
             occupied[values[0]] = target
         old = list(existing[target - FIRST_ROW]) if target - FIRST_ROW < len(existing) else []
         padded = old + [''] * 33
@@ -148,15 +153,21 @@ def sync_once():
     # Lazy imports keep the bot usable without optional credentials.
     from google.oauth2.service_account import Credentials
     from google.auth.transport.requests import AuthorizedSession
-    spreadsheet = os.environ['GOOGLE_SHEETS_ID']
+    spreadsheet = os.environ['GOOGLE_SHEETS_ID'].strip()
     if not re.fullmatch(r'[A-Za-z0-9_-]{20,}', spreadsheet):
-        raise ValueError('Invalid spreadsheet ID')
-    info = json.loads(os.environ['GOOGLE_SERVICE_ACCOUNT_JSON'])
-    if (info.get('type') != 'service_account'
+        raise SyncValidationError('invalid_spreadsheet_id')
+    try:
+        info = json.loads(os.environ['GOOGLE_SERVICE_ACCOUNT_JSON'].strip())
+    except (ValueError, TypeError):
+        raise SyncValidationError('invalid_service_account_json') from None
+    if (not isinstance(info, dict) or info.get('type') != 'service_account'
             or info.get('token_uri') != 'https://oauth2.googleapis.com/token'):
-        raise ValueError('Expected a Google service-account key')
-    credentials = Credentials.from_service_account_info(
-        info, scopes=['https://www.googleapis.com/auth/spreadsheets'])
+        raise SyncValidationError('invalid_service_account_type')
+    try:
+        credentials = Credentials.from_service_account_info(
+            info, scopes=['https://www.googleapis.com/auth/spreadsheets'])
+    except (ValueError, TypeError, KeyError):
+        raise SyncValidationError('invalid_service_account_credentials') from None
     base = f'https://sheets.googleapis.com/v4/spreadsheets/{spreadsheet}/values'
     with AuthorizedSession(credentials, refresh_timeout=20) as session:
         response = session.get(base + '/' + quote("'Заказы'!B7:AH1007", safe=''),
@@ -166,7 +177,7 @@ def sync_once():
         if (not existing or existing[0][:7] != HEADERS
                 or existing[0][COST_START:COST_START+4] != COST_HEADERS
                 or existing[0][PROMO_START:PROMO_START+5] != PROMO_HEADERS):
-            raise ValueError('Unexpected sheet headers')
+            raise SyncValidationError('unexpected_sheet_headers')
         response = session.get(base + '/' + quote("'Себестоимость'!C26:C28", safe=''),
                                params={'valueRenderOption': 'UNFORMATTED_VALUE'}, timeout=25)
         response.raise_for_status()
@@ -196,7 +207,8 @@ async def worker(app):
             except Exception as error:
                 failures += 1
                 # Do not log response bodies, credentials or customer details.
-                LOG.warning('Google Sheets sync pending; retrying (%s)', type(error).__name__)
+                reason = str(error) if isinstance(error, SyncValidationError) else type(error).__name__
+                LOG.warning('Google Sheets sync pending; retrying (%s)', reason)
             await asyncio.sleep(min(30 * 2 ** min(failures, 4), 300))
     task = asyncio.create_task(run())
     yield

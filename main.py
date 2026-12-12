@@ -17,6 +17,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from aiogram import Bot, Dispatcher, F
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramNetworkError, TelegramServerError
 from aiogram.filters import Command, CommandStart
 from aiogram.types import BotCommand, CallbackQuery, Message
 
@@ -93,6 +94,31 @@ async def setup_bot_profile(bot: Bot) -> None:
     )
 
 
+async def telegram_profile_worker(bot: Bot, fresh_url: str | None) -> None:
+    """Optional Telegram profile changes must never take down the shop."""
+    while True:
+        try:
+            if fresh_url:
+                await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
+                    text="Заказать", web_app=WebAppInfo(url=fresh_url)), request_timeout=15)
+            await setup_bot_profile(bot)
+            return
+        except Exception as exc:
+            logging.warning("Telegram profile setup pending (%s); retrying", type(exc).__name__)
+            await asyncio.sleep(30)
+
+
+async def poll_with_retry(bot: Bot) -> None:
+    """aiogram retries getUpdates itself, but initial getMe may fail."""
+    while True:
+        try:
+            await dp.start_polling(bot, close_bot_session=False)
+            return
+        except (TelegramNetworkError, TelegramServerError, TimeoutError) as exc:
+            logging.warning("Telegram polling unavailable (%s); retrying", type(exc).__name__)
+            await asyncio.sleep(15)
+
+
 async def main() -> None:
     database.init_db()  # создаём таблицу и стартовые цвета при запуске
     bot = Bot(
@@ -102,6 +128,8 @@ async def main() -> None:
     )
     runner = None
     notifier = None
+    profile = None
+    fresh_url = None
     try:
         if MINIAPP_URL:
             try:
@@ -121,23 +149,22 @@ async def main() -> None:
             commit = os.getenv("KROOG_COMMIT", "image")
             query["kroog_version"] = commit if commit != "image" else shop.RELEASE
             fresh_url = urlunsplit(url_parts._replace(query=urlencode(query)))
-            await bot.set_chat_menu_button(menu_button=MenuButtonWebApp(
-                text="Заказать", web_app=WebAppInfo(url=fresh_url)))
             notifier = asyncio.create_task(shop.notify_orders(bot))
-        await setup_bot_profile(bot)
-        # The supervisor promotes a release only after Telegram setup and the
-        # Mini App server have started successfully.
+        profile = asyncio.create_task(telegram_profile_worker(bot, fresh_url))
+        # The local shop must stay available even when Telegram is unreachable.
+        # Web server and database initialization have already succeeded.
         ready_file = os.getenv("KROOG_READY_FILE")
         if ready_file:
             Path(ready_file).write_text("ready", encoding="utf-8")
-        await dp.start_polling(bot, close_bot_session=False)
+        await poll_with_retry(bot)
     finally:
         if os.getenv("KROOG_READY_FILE"):
             Path(os.environ["KROOG_READY_FILE"]).unlink(missing_ok=True)
-        if notifier:
-            notifier.cancel()
-            with suppress(asyncio.CancelledError):
-                await notifier
+        for task in (profile, notifier):
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
         if runner:
             await runner.cleanup()
         await bot.session.close()
