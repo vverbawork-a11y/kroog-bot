@@ -2,13 +2,13 @@
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
 const money = n => n.toLocaleString("ru-RU") + " ₽";
-const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt"];
+const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review"];
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
   $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
-  $("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
+  $("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
@@ -105,7 +105,7 @@ function choose(c, fromClick=false) {
 }
 async function load() {
   catalog = await api("catalog");
-  $("stockNav").hidden = !catalog.admin;
+  $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
   $("privacyManager").hidden = !catalog.admin;
@@ -375,7 +375,7 @@ $("form").onsubmit=async e=>{
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;
-    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты вы получите отдельный запрос данных доставки.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. Если нужна доставка, после подтверждения оплаты вы получите запрос данных для отправки.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
@@ -494,7 +494,18 @@ async function detail(id) {
     });
     $("receiptFiles").append(b);
   }
-  if(o.paid && !o.cancelled && !o.personal_erased_at){
+  const pickup=$("togglePickup");
+  pickup.hidden=!!(o.cancelled||o.completed_at||o.personal_erased_at);
+  pickup.textContent=o.pickup?"Вернуть доставку СДЭК":"Выбрать самовывоз";
+  if(o.pickup)$("receiptText").textContent+="\nСамовывоз";
+  pickup.onclick=async()=>{
+    if(!confirm(o.pickup?"Вернуть доставку СДЭК? После оплаты клиент получит форму.":"Выбрать самовывоз? Сохранённые данные доставки будут удалены."))return;
+    pickup.disabled=true;
+    try{await api("orders/"+id+"/pickup",{pickup:!o.pickup});await detail(id);}
+    catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
+  };
+  $("markPaid").textContent=o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
+  if(!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
     $("deliverySummary").textContent="Загружаем данные доставки…";
     $("requestDelivery").hidden=true;
@@ -512,14 +523,14 @@ async function detail(id) {
   }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
-    if(!confirm("Вы получили оплату за заказ №"+o.id+"? Резерв сохранится, клиенту будет отправлена форма доставки."))return;
+    if(!confirm("Вы получили оплату за заказ №"+o.id+(o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
   };
   $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
   $("markComplete").onclick=async()=>{
-    if(!confirm("Отметить заказ №"+o.id+" выполненным?"))return;
+    if(!confirm("Отметить заказ №"+o.id+" выполненным? Клиент получит приглашение оставить отзыв."))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -544,7 +555,7 @@ async function detail(id) {
 async function openShop(){choosing=true;display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
 $("changeColor").onclick=openShop;$("shopNav").onclick=openShop;$("back").onclick=openShop;
 $("aboutNav").onclick=()=>display("about");
-$("worksNav").onclick=()=>display("works");
+$("worksNav").onclick=()=>{display("works");loadReviews();};
 $("faqNav").onclick=()=>display("faq");
 for(const id of ["faqManagerLink","deliveryManagerLink"]) $(id).onclick=(event)=>{
   const address=$(id).getAttribute("href");
@@ -587,13 +598,131 @@ async function openDelivery(id){
     finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Оформить доставку";}
   };
 }
+function mascot(){
+  const img=document.createElement("img");
+  img.src="/assets/mascot-lilac.svg";img.alt="";return img;
+}
+async function encodeReviewPhoto(file){
+  const image=new Image(), url=URL.createObjectURL(file);
+  try{
+    image.src=url;await image.decode();
+    const scale=Math.min(1,1440/Math.max(image.naturalWidth,image.naturalHeight));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.round(image.naturalWidth*scale);canvas.height=Math.round(image.naturalHeight*scale);
+    canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
+    const data=canvas.toDataURL("image/jpeg",0.82).split(",")[1];
+    if(!data || data.length>2800000)throw Error();
+    return data;
+  }catch{throw Error("Не удалось подготовить фото. Попробуйте другое изображение.");}
+  finally{URL.revokeObjectURL(url);}
+}
+async function openReview(id){
+  display("review");
+  const form=$("reviewForm"), note=$("reviewNote"), stars=$("reviewStars");
+  const order=await api("reviews/"+id);
+  $("reviewOrder").textContent="Заказ №"+order.id+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
+  function show(state){
+    form.hidden=state!=="invited";
+    note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации пришлём личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
+  }
+  show(order.state);
+  if(form.hidden)return;
+  for(let i=1;i<=5;i++){
+    const label=document.createElement("label"), input=document.createElement("input");
+    input.type="radio";input.name="rating";input.value=i;input.required=true;
+    input.setAttribute("aria-label",i+" из 5");
+    input.onchange=()=>Array.from(stars.children).forEach((el,j)=>el.classList.toggle("lit",j<i));
+    label.append(input,mascot());stars.append(label);
+  }
+  $("reviewFiles").onchange=e=>{
+    const n=e.target.files.length;
+    $("reviewFileLabel").textContent=n?"Выбрано фото · "+n+" из 3":"＋ Добавить фото · до 3";
+  };
+  $("reviewBody").oninput=e=>$("reviewCount").textContent=e.target.value.length+" / 200";
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    const submit=$("reviewSubmit");submit.disabled=true;
+    try{
+      const files=Array.from($("reviewFiles").files);
+      if(files.length>3)throw Error("Выберите до трёх фото.");
+      note.textContent="Отправляем отзыв…";
+      const photos=[];
+      for(const file of files)photos.push(await encodeReviewPhoto(file));
+      const result=await api("reviews/"+id,{name:$("reviewName").value,body:$("reviewBody").value,
+        rating:Number(form.elements.rating.value),publish:$("reviewConsent").checked,photos});
+      show(result.state);form.reset();
+    }catch(error){note.textContent=error.message;}
+    finally{submit.disabled=false;}
+  };
+}
+async function loadReviews(pending=false,before="",focus=""){
+  const list=$(pending?"pendingReviews":"publicReviews");
+  if(!before)list.textContent="Загружаем отзывы…";
+  try{
+    const page=await api("reviews?pending="+Number(pending)+"&before="+(before||"9223372036854775807")+(focus?"&focus="+focus:""));
+    if(!before)list.replaceChildren();
+    list.querySelector(".moreReviews")?.remove();
+    for(const item of page.items){
+      const card=document.createElement("article"),title=document.createElement("strong");
+      card.className="reviewCard";
+      title.textContent=(pending?"№"+item.order_id+" · ":"")+item.name;
+      const score=document.createElement("div"),body=document.createElement("p");
+      score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
+      for(let i=0;i<item.rating;i++)score.append(mascot());
+      body.textContent=item.body;card.append(title,score,body);list.append(card);
+      for(const photo of item.photos){
+        const image=document.createElement("img");image.className="reviewPhoto";image.alt="Фото к отзыву";
+        card.append(image);
+        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg.initData}})
+          .then(r=>{if(!r.ok)throw Error();return r.blob();}).then(blob=>{
+            const url=URL.createObjectURL(blob);
+            image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
+          }).catch(()=>image.alt="Фото не загрузилось");
+      }
+      if(pending)for(const decision of ["published","rejected"]){
+        const b=document.createElement("button");b.type="button";
+        b.textContent=decision==="published"?"Опубликовать и выдать 5%":"Отклонить";
+        b.onclick=async()=>{
+          if(!confirm(b.textContent+"?"))return;
+          b.disabled=true;
+          try{
+            await api("reviews/"+item.order_id+"/moderate",{decision});
+            card.textContent=decision==="published"?"Опубликовано. Промокод создан.":"Отзыв отклонён.";
+            await loadPromos();
+          }catch(e){$("status").textContent=e.message;b.disabled=false;}
+        };
+        card.append(b);
+      }
+    }
+    if(!list.children.length)list.textContent=pending?"Нет отзывов на проверке.":"Здесь появятся первые отзывы о пластинках.";
+    if(focus){
+      if(!page.items.length)list.textContent="Этот отзыв уже обработан или недоступен.";
+      const all=document.createElement("button");all.textContent="Все отзывы на проверке";
+      all.onclick=()=>loadReviews(true);list.append(all);
+    }
+    if(page.next){
+      const more=document.createElement("button");more.className="moreReviews";more.textContent="Показать ещё";
+      more.onclick=()=>loadReviews(pending,page.next);list.append(more);
+    }
+  }catch(e){list.textContent=e.message;}
+}
+
+$("reviewManager").ontoggle=()=>{const manager=$("reviewManager");
+  if(manager.open)loadReviews(true,"",manager.dataset.focus||"");
+  delete manager.dataset.focus;};
 async function start(){
   tg?.ready();tg?.expand();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}
   try {
     const params=new URLSearchParams(location.search),delivery=params.get("delivery");
+    if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
-    await load();const id=params.get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);
+    await load();
+    if(catalog.admin && /^[0-9]+$/.test(params.get("moderate"))){
+      display("inventory");$("reviewManager").dataset.focus=params.get("moderate");$("reviewManager").open=true;
+      await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);return;
+    }
+    const id=params.get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);
   }
   catch(e){$("status").textContent=e.message;}
 }

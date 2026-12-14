@@ -78,3 +78,44 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         with closing(database.get_connection()) as db:
             row=db.execute("SELECT request_rev FROM shop_delivery WHERE order_id=1").fetchone()
             self.assertEqual(row["request_rev"],1)
+
+    async def test_pickup_and_review_reward(self):
+        import base64, io
+        from PIL import Image
+        image=io.BytesIO()
+        Image.new("RGB",(30,30)).save(image,"JPEG")
+        bot=AsyncMock()
+        with patch.object(shop.config,"MINIAPP_URL","https://example.org/"), patch.object(shop.config,"ADMIN_ID",999), patch.object(shop,"admin"):
+            await self.manager("POST")
+            await shop.set_pickup(self.request("POST",{"pickup":True}))
+            with closing(database.get_connection()) as db:
+                self.assertFalse(db.execute("SELECT * FROM shop_delivery").fetchall())
+            await shop.complete_order(self.request("POST"))
+            await shop.complete_order(self.request("POST"))
+            await shop.review_notifications(bot)
+            self.assertEqual(bot.send_message.call_args.args[0],111)
+            with patch.object(shop,"identity",return_value={"id":222}), self.assertRaises(web.HTTPNotFound):
+                await shop.review_form(self.request())
+            data=dict(name="Тест",body="Хорошо",rating=4,publish=True,photos=[base64.b64encode(image.getvalue()).decode()])
+            with patch.object(shop,"identity",return_value={"id":111}):
+                with self.assertRaises(web.HTTPBadRequest):
+                    await shop.review_form(self.request("POST",dict(data,body="x"*201)))
+                for _ in range(2):
+                    await shop.review_form(self.request("POST",data))
+            public=SimpleNamespace(query={})
+            self.assertFalse(json.loads((await shop.review_list(public)).text)["items"])
+            await shop.review_notifications(bot)
+            self.assertEqual(bot.send_message.call_args.args[0],999)
+            for _ in range(2):
+                await shop.moderate_review(self.request("POST",{"decision":"published"}))
+                await shop.review_notifications(bot)
+            self.assertEqual(bot.send_message.await_count,3)
+            self.assertEqual(bot.send_message.call_args.args[0],111)
+            item=json.loads((await shop.review_list(public)).text)["items"][0]
+            self.assertNotIn("order_id",item)
+            self.assertEqual(len(item["photos"]),1)
+            with closing(database.get_connection()) as db:
+                rows=db.execute("SELECT user_id,percent,max_uses,code FROM promotions").fetchall()
+                self.assertEqual(len(rows),1)
+                self.assertEqual(tuple(rows[0][:3]),(111,5,1))
+                self.assertIn(rows[0][3],bot.send_message.call_args.args[1])

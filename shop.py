@@ -29,7 +29,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-12-37"
+RELEASE = "2026-12-15-38"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -67,12 +67,19 @@ def setup():
         if "deleted_at" not in inquiry_columns:
             db.execute("ALTER TABLE shop_inquiries ADD COLUMN deleted_at INTEGER")
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
-        for name, declaration in (("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
+        for name, declaration in (("pickup","INTEGER NOT NULL DEFAULT 0"), ("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
                                   ("cancel_reason", "TEXT"), ("cancelled_at", "INTEGER"),
                                   ("completed_at", "INTEGER"), ("materials_erased_at", "INTEGER"),
                                   ("personal_erased_at", "INTEGER"), ("privacy_hold", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
+        db.execute("""CREATE TABLE IF NOT EXISTS reviews (
+            order_id INTEGER PRIMARY KEY, state TEXT NOT NULL, name TEXT, body TEXT,
+            rating INTEGER, submitted INTEGER, promo_id INTEGER, sent INTEGER DEFAULT 0,
+            attempt INTEGER DEFAULT 0)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS review_photos (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, image BLOB NOT NULL)""")
+        db.execute("CREATE INDEX IF NOT EXISTS photos_by_review ON review_photos(order_id)")
         db.execute("""CREATE TABLE IF NOT EXISTS shop_delivery (
             order_id INTEGER PRIMARY KEY, requested_at INTEGER NOT NULL,
             request_rev INTEGER NOT NULL DEFAULT 1, request_sent INTEGER NOT NULL DEFAULT 0,
@@ -160,6 +167,8 @@ def erase_order_personal(db, row, now, reason):
         return
     erase_materials(db,row,now,reason)
     erase_delivery(db,row,now,reason)
+    db.execute("DELETE FROM review_photos WHERE order_id=?", (row["id"],))
+    db.execute("DELETE FROM reviews WHERE order_id=?", (row["id"],))
     details = json.loads(row["details"])
     financial = {k:v for k,v in details.items() if k in FINANCIAL_FIELDS}
     # Negative, per-order identifiers preserve unique constraints and promo use totals,
@@ -317,7 +326,8 @@ async def api_security(request, handler):
                             raise web.HTTPUnsupportedMediaType()
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
-                        request = request.clone(client_max_size=artwork.MAX_PAYLOAD)
+                        limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
+                        request = request.clone(client_max_size=limit)
                         await request.read()
             response = await handler(request)
         except web.HTTPException as error:
@@ -721,7 +731,7 @@ async def manager_order(request):
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled,
-                                      paid=bool(row["paid_at"]), paid_at=row["paid_at"],
+                                      pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
                                       expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
                                       materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
@@ -742,7 +752,7 @@ async def mark_paid(request):
         if row["paid_at"] is None:
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
         # Atomic with payment confirmation: retries must not enqueue duplicate requests.
-        if row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
+        if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
             db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
                        (row["id"], int(time.time())))
     return web.json_response({"ok": True})
@@ -758,6 +768,8 @@ async def complete_order(request):
         if row["cancelled"] or row["paid_at"] is None:
             raise web.HTTPConflict(text="Выполненным можно отметить только оплаченный и неотменённый заказ.")
         if row["completed_at"] is None:
+            if row["user_id"] > 0:
+                db.execute("INSERT OR IGNORE INTO reviews(order_id,state) VALUES(?,'invited')", (row["id"],))
             db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
     return web.json_response({"ok":True})
 
@@ -792,7 +804,7 @@ async def manager_delivery(request):
         if row["cancelled"] or row["personal_erased_at"] is not None:
             return web.json_response({"requested": False, "fields": None})
         if request.method == "POST":
-            if not row["paid_at"] or row["completed_at"] or row["user_id"] <= 0:
+            if row["pickup"] or not row["paid_at"] or row["completed_at"] or row["user_id"] <= 0:
                 raise web.HTTPConflict(text="Доставку можно запросить только для оплаченного активного заказа.")
             if not d:
                 db.execute("INSERT INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
@@ -925,7 +937,7 @@ async def notify_once(bot):
     # Retry delivery messages independently. Never include recipient details in Telegram.
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        deliveries = db.execute("SELECT d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+        deliveries = db.execute("SELECT d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
                                 "FROM shop_delivery d JOIN shop_orders o ON o.id=d.order_id "
                                 "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
                                 "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
@@ -939,7 +951,9 @@ async def notify_once(bot):
         rev=d["request_rev"] if customer else d["revision"]
         try:
             with closing(database.get_connection()) as db, db:
-                db.execute(f"UPDATE shop_delivery SET {col}_attempt=? WHERE order_id=?", (now,ref))
+                if not db.execute(f"UPDATE shop_delivery SET {col}_attempt=? WHERE order_id=? AND requested_at=?",
+                                  (now,ref,d["requested_at"])).rowcount:
+                    continue
             parts=urlsplit(config.MINIAPP_URL)
             query=dict(parse_qsl(parts.query,keep_blank_values=True))
             query.pop("order",None)
@@ -973,10 +987,183 @@ async def notify_once(bot):
             logging.warning("Colour inquiry %s pending (%s)", inquiry_row["id"], type(exc).__name__)
 
 
+async def set_pickup(request):
+    admin(request)
+    pickup = (await payload(request)).get("pickup")
+    if type(pickup) is not bool:
+        raise web.HTTPBadRequest()
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        if not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
+            raise web.HTTPConflict(text="Заказ закрыт.")
+        if bool(row["pickup"]) != pickup:
+            if pickup:
+                erase_delivery(db, row, int(time.time()), "pickup")
+            elif row["paid_at"]:
+                db.execute("INSERT INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
+                           (row["id"], int(time.time())))
+            db.execute("UPDATE shop_orders SET pickup=? WHERE id=?", (pickup, row["id"]))
+    return web.json_response({"ok": True})
+
+
+def review_images(images):
+    import base64
+    import io
+    from PIL import Image, ImageOps
+    if not isinstance(images, list) or len(images) > 3:
+        raise web.HTTPBadRequest(text="Прикрепите до трёх фотографий.")
+    result = []
+    for encoded in images:
+        try:
+            if not isinstance(encoded, str) or len(encoded) > 2800000:
+                raise ValueError()
+            with Image.open(io.BytesIO(base64.b64decode(encoded, validate=True)), formats=["JPEG"]) as photo:
+                if max(photo.size) > 1920:
+                    raise ValueError()
+                clean = ImageOps.exif_transpose(photo).convert("RGB")
+                output = io.BytesIO()
+                clean.save(output, "JPEG", quality=88)
+                result.append(output.getvalue())
+        except (OSError, ValueError, Image.DecompressionBombError):
+            raise web.HTTPBadRequest(text="Не удалось обработать фото. Попробуйте другой снимок.")
+    return result
+
+
+def review_order(db, request):
+    row = db.execute("""SELECT o.id, o.created_at, r.state FROM shop_orders o
+        JOIN reviews r ON r.order_id=o.id WHERE o.id=? AND o.user_id=?
+        AND o.completed_at IS NOT NULL AND o.cancelled=0 AND o.personal_erased_at IS NULL""",
+        (request.match_info["id"], identity(request)["id"])).fetchone()
+    if not row:
+        raise web.HTTPNotFound(text="Отзыв доступен автору выполненного заказа.")
+    return row
+
+
+async def review_form(request):
+    with closing(database.get_connection()) as db:
+        row = review_order(db, request)
+    if request.method == "GET" or row["state"] != "invited":
+        return web.json_response(dict(row))
+    data = await payload(request)
+    name, body, rating = data.get("name"), data.get("body"), data.get("rating")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not isinstance(body, str) or not 1 <= len(body.strip()) <= 200:
+        raise web.HTTPBadRequest(text="Укажите имя и отзыв до 200 символов.")
+    if type(rating) is not int or rating not in range(1, 6) or data.get("publish") is not True:
+        raise web.HTTPBadRequest(text="Выберите оценку и подтвердите согласие на публикацию.")
+    photos = await asyncio.to_thread(review_images, data.get("photos", []))
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = review_order(db, request)
+        if row["state"] == "invited":
+            db.execute("""UPDATE reviews SET name=?,body=?,rating=?,submitted=?,state='pending',
+                sent=0,attempt=0 WHERE order_id=?""", (name.strip(), body.strip(), rating, int(time.time()), row["id"]))
+            db.executemany("INSERT INTO review_photos(order_id,image) VALUES(?,?)",
+                           [(row["id"], photo) for photo in photos])
+        return web.json_response(dict(review_order(db, request)))
+
+
+async def review_list(request):
+    pending = request.query.get("pending") == "1"
+    if pending:
+        admin(request)
+    state = "pending" if pending else "published"
+    focus = request.query.get("focus") if pending else None
+    before = request.query.get("before", "9223372036854775807")
+    if not re.fullmatch("[0-9]{1,19}", before):
+        raise web.HTTPBadRequest()
+    with closing(database.get_connection()) as db:
+        rows = db.execute("""SELECT order_id,name,body,rating,submitted FROM reviews
+            WHERE state=? AND order_id<? AND (? IS NULL OR order_id=?)
+            ORDER BY order_id DESC LIMIT 20""", (state, before, focus, focus)).fetchall()
+        items = []
+        for row in rows:
+            ids = [x[0] for x in db.execute("SELECT id FROM review_photos WHERE order_id=? ORDER BY id", (row["order_id"],))]
+            item = dict(row, photos=ids)
+            if not pending:
+                item.pop("order_id")
+            items.append(item)
+    return web.json_response({"items": items, "next": rows[-1]["order_id"] if len(rows)==20 else None})
+
+
+async def review_photo(request):
+    with closing(database.get_connection()) as db:
+        row = db.execute("""SELECT image,state FROM review_photos JOIN reviews USING(order_id)
+            WHERE id=?""", (request.match_info["id"],)).fetchone()
+        if not row or (row["state"] != "published" and identity(request)["id"] != config.ADMIN_ID):
+            raise web.HTTPNotFound()
+        return web.Response(body=row["image"], content_type="image/jpeg")
+
+
+async def moderate_review(request):
+    admin(request)
+    decision = (await payload(request)).get("decision")
+    if decision not in ("published", "rejected"):
+        raise web.HTTPBadRequest()
+    ref = request.match_info["id"]
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("""SELECT r.state,o.user_id FROM reviews r JOIN shop_orders o
+            ON o.id=r.order_id WHERE r.order_id=? AND o.user_id>0""", (ref,)).fetchone()
+        if not row or row["state"] not in ("pending", decision):
+            raise web.HTTPConflict(text="Отзыв недоступен.")
+        if row["state"] == "pending":
+            if decision == "published":
+                code = "KROOG-" + uuid.uuid4().hex[:14].upper()
+                promo = promotions.create(db, dict(code=code, percent=5, user_id=row["user_id"], max_uses=1))
+                db.execute("UPDATE reviews SET state='published',promo_id=?,sent=0,attempt=0 WHERE order_id=?", (promo, ref))
+            else:
+                db.execute("DELETE FROM review_photos WHERE order_id=?", (ref,))
+                db.execute("UPDATE reviews SET state='rejected',name=NULL,body=NULL,sent=1 WHERE order_id=?", (ref,))
+    return web.json_response({"ok": True})
+
+
+async def review_notifications(bot):
+    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+    from urllib.parse import urlencode, urlunsplit
+    now = int(time.time())
+    with closing(database.get_connection()) as db:
+        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code FROM reviews r
+            JOIN shop_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
+            WHERE r.sent=0 AND r.attempt<=? AND o.user_id>0 AND o.cancelled=0
+            AND (r.state!='published' OR (p.active=1 AND p.expires_at>?))
+            ORDER BY r.attempt,r.order_id LIMIT 20""", (now-300,now)).fetchall()
+    for row in rows:
+        ref, state, target, code = row
+        with closing(database.get_connection()) as db, db:
+            if not db.execute("UPDATE reviews SET attempt=? WHERE order_id=? AND state=? AND sent=0 AND attempt<=?",
+                              (now,ref,state,now-300)).rowcount:
+                continue
+        markup = None
+        if state == "published":
+            message = f"Спасибо! Отзыв опубликован. Ваш личный промокод на скидку 5% на следующий заказ — {code}. Действует один раз в течение 90 дней с публикации."
+        else:
+            if state == "pending":
+                target = config.ADMIN_ID
+                message = f"Новый отзыв о заказе №{ref} ждёт проверки."
+                title, key = "Проверить отзыв", "moderate"
+            else:
+                message = f"Спасибо, что выбрали «Круг»! Заказ №{ref} выполнен. Поделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
+                title, key = "Оставить отзыв", "review"
+            parts = urlsplit(config.MINIAPP_URL)
+            query = dict(parse_qsl(parts.query))
+            query[key] = ref
+            url = urlunsplit(parts._replace(query=urlencode(query)))
+            markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title, web_app=WebAppInfo(url=url))]])
+        try:
+            await bot.send_message(target, message, parse_mode=None, reply_markup=markup)
+        except Exception as exc:
+            logging.warning("Review notice %s %s pending (%s)", ref, state, type(exc).__name__)
+            continue
+        with closing(database.get_connection()) as db, db:
+            db.execute("UPDATE reviews SET sent=1 WHERE order_id=? AND state=?", (ref,state))
+
+
 async def notify_orders(bot):
     while True:
         try:
             await notify_once(bot)
+            await review_notifications(bot)
         except Exception as exc:
             logging.warning("Notification worker will retry (%s)", type(exc).__name__)
         await asyncio.sleep(5)
@@ -1019,6 +1206,12 @@ def application():
         return web.FileResponse(APP / "privacy.html", headers={"Cache-Control": "no-store",
                                 "X-Content-Type-Options": "nosniff"})
 
+    app.router.add_post(r"/api/orders/{id:\d+}/pickup", set_pickup)
+    app.router.add_get("/api/reviews", review_list)
+    app.router.add_get(r"/api/reviews/{id:\d+}", review_form)
+    app.router.add_post(r"/api/reviews/{id:\d+}", review_form)
+    app.router.add_post(r"/api/reviews/{id:\d+}/moderate", moderate_review)
+    app.router.add_get(r"/api/review-photo/{id:\d+}", review_photo)
     app.router.add_get("/", home)
     app.router.add_get("/privacy", privacy)
     app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
