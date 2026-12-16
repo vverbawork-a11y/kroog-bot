@@ -33,7 +33,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-47"
+RELEASE = "2026-12-17-48"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1353,7 +1353,7 @@ def application(bot=None):
             async with asyncio.timeout(9):
                 photos = await bot.get_user_profile_photos(user_id=uid, limit=1)
                 if photos.photos and photos.photos[0]:
-                    stream = await bot.download(photos.photos[0][0])
+                    stream = await bot.download(photos.photos[0][-1])
                     return web.Response(body=stream.getvalue(), content_type="image/jpeg")
         except Exception as exc:
             logging.info("Avatar unavailable (%s)", type(exc).__name__)

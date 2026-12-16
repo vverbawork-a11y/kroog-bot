@@ -846,7 +846,14 @@ async function loadAvatar(){
   const target=$("avatar");
   target.src="/assets/mascot-lilac.svg";
   if(!tg?.initData)return;
-  const url=tg.initDataUnsafe?.user?.photo_url;
+  const url=window.Telegram?.WebApp?.initDataUnsafe?.user?.photo_url;
+  try{
+    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
+    if(!response.ok)throw Error("avatar unavailable");
+    const src=URL.createObjectURL(await response.blob());
+    try{const photo=new Image();photo.src=src;await photo.decode();target.src=src;return;}
+    catch{URL.revokeObjectURL(src);}
+  }catch{}
   if(url && /^https:\/\/(?:[a-z0-9-]+\.)*(?:t\.me|telegram\.org|telegram-cdn\.org|telesco\.pe|telegram-cdn\.net)\//i.test(url)){
     const photo=new Image();photo.referrerPolicy="no-referrer";photo.src=url;
     try{
@@ -854,13 +861,6 @@ async function loadAvatar(){
       target.referrerPolicy="no-referrer";target.src=url;return;
     }catch{}
   }
-  try{
-    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
-    if(!response.ok)return;
-    const src=URL.createObjectURL(await response.blob());
-    try{const photo=new Image();photo.src=src;await photo.decode();target.src=src;}
-    catch{URL.revokeObjectURL(src);}
-  }catch{}
 }
 function offers(codes=[]){
   const area=$("personalOffers");area.replaceChildren();area.hidden=!codes.length;
@@ -893,7 +893,7 @@ async function start(){
   }
   catch(e){throw e;}
 }
-Promise.all([start(),window.kroogStyles]).then(([,styled])=>{
+Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTimeout(()=>resolve(true),3500))])]).then(([,styled])=>{
   if(styled===false)throw Error("Не удалось загрузить оформление. Попробуйте ещё раз.");
   clearTimeout(window.kroogTimer);
   $("boot").remove();

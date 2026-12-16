@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-16-47">
+<meta name="kroog-release" content="2026-12-17-48">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -41,18 +41,18 @@ window.kroogTimer=setTimeout(()=>{
 <strong>KROOG</strong><p id="bootText">Открываем магазин…</p>
 <button id="bootRetry" hidden type="button" onclick="kroogRetry()" style="background:#e2ddfe;border:0;border-radius:12px;padding:14px">Повторить загрузку</button></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
-<script async src="https://telegram.org/js/telegram-web-app.js" onload="kroogReady()"></script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=47">
+<script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=48">
 
 
-<script defer src="/assets/shop.js?v=47"></script>
+<script defer src="/assets/shop.js?v=48"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
   <video id="ambientVideo" data-src="/assets/white-violet-lines-hq.mp4" muted loop playsinline preload="none" tabindex="-1" disablepictureinpicture></video>
 </div>
-<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button id="profileNav" aria-label="Мой профиль"><img id="avatar" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
+<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
 <section id="shop">
 <div class="rule" id="colorHeading"><h2>Цвет винила</h2><span>12″</span></div><div id="stockHint" class="stock-intro"><p class="help">Цена указана за пластинку с базовой комплектацией.</p>
