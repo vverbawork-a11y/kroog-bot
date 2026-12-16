@@ -165,7 +165,7 @@ async def main() -> None:
                 # Keep the shop running even if optional photo preparation fails.
                 logging.exception("KROOG vinyl preview preparation failed")
             shop.setup()
-            runner = web.AppRunner(shop.application())
+            runner = web.AppRunner(shop.application(bot))
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "3000"))).start()
             # Versioned Telegram menu URL invalidates WebView navigation cache.

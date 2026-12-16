@@ -288,4 +288,16 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.place()).status,201)
 
 
+
+    async def test_private_offer_checkout(self):
+        await self.create(user_id=44,percent=50)
+        for endpoint in ('profile','catalog'):
+            for uid in (43,44):
+                result=await self.client.get('/api/'+endpoint,headers=self.headers(uid))
+                codes=(await result.json())['codes']
+                self.assertEqual([x['percent'] for x in codes],[50] if uid==44 else [])
+        self.assertEqual((await self.place(user=43)).status,400)
+        self.assertEqual((await self.place(user=44)).status,201)
+        result=await self.client.get('/api/profile',headers=self.headers(44))
+        self.assertFalse((await result.json())['codes'])
 if __name__=='__main__':unittest.main()

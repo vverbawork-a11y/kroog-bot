@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-16-39">
-<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=39">
+<meta name="kroog-release" content="2026-12-16-40">
+<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=40">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=39"></script>
+<script defer src="/assets/shop.js?v=40"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 </head>
 <body>
@@ -60,6 +60,7 @@
 <label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
+<div id="personalOffers" hidden></div>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
 <label for="promoCode" class="visually-hidden">Промокод</label>
@@ -91,16 +92,14 @@
 <section id="profile" hidden>
 <h1>Мой профиль</h1>
 <p id="profileSummary"></p>
-<form id="preferences">
-<label class="contact">Имя<input id="profileName" maxlength="60" autocomplete="given-name"></label>
-<button id="saveName">Сохранить имя</button>
-<small>Очистите поле и сохраните, чтобы вернуть имя из Telegram.</small>
+<div id="preferences" hidden>
 <label class="line"><span>Уведомления о статусе заказа<small>Запрос адреса, приглашение оставить отзыв и промокод придут отдельно.</small></span><input id="updates" type="checkbox" checked></label>
 <small role="status" id="savedProfile"></small>
-</form>
+</div>
 <h2>Мои промокоды</h2><div id="myCodes"></div>
 <h2>Мои заказы</h2><div id="myOrders"></div>
-<button id="older" hidden>Показать ещё</button>
+<details id="archive" hidden><summary>Предыдущие заказы</summary>
+<div id="pastOrders"></div><button id="older" hidden>Показать ещё</button></details>
 </section>
 <section id="review" hidden>
 <h1>Как вам пластинка?</h1>
@@ -199,6 +198,7 @@
 <label>Лимит использований<input id="newPromoLimit" type="number" min="1" step="1" placeholder="Без общего лимита"></label>
 <label>Действует до<input id="newPromoExpiry" type="datetime-local"></label>
 <label>Telegram ID получателя<input id="newPromoUser" type="number" min="1" step="1" placeholder="Для всех, у кого есть код"></label>
+<small>С указанным ID код появится только у получателя в профиле и при оформлении заказа. Без даты окончания личный код действует 90 дней.</small>
 <label class="promo-returning"><input id="newPromoReturning" type="checkbox">Только для повторного заказа</label>
 <button type="submit" id="createPromo">Создать промокод</button>
 <p class="help" id="promoAdminStatus" role="status" aria-live="polite"></p>

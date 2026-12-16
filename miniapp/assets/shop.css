@@ -383,7 +383,7 @@ header nav{width:100%;justify-content:space-between}
 #avatar[src*="mascot"]{padding:4px;object-fit:contain}
 #profile h2{margin:28px 0 12px}
 #profileSummary{white-space:pre-line}
-#profile article,#preferences,#sideTimes[open]{margin:12px 0;padding:16px;border-radius:18px;background:#fffbf5ed;overflow-wrap:anywhere}
+#profile article,#sideTimes[open]{margin:12px 0;padding:16px;border-radius:18px;background:#fffbf5ed;overflow-wrap:anywhere}
 #profile article img{float:right;width:60px;height:60px;margin-left:10px;border-radius:50%}
 #profile article strong,#profile small{display:block}
 #profile small,#sideTimes small{font-size:14px;line-height:1.35;margin:6px 0}
@@ -392,7 +392,23 @@ header nav{width:100%;justify-content:space-between}
 #profile button,#advance{padding:12px 16px;border-radius:14px;background:#e2ddfe;color:#4a1513;margin-top:8px}
 #preferences .line{margin:16px 0 0}
 #updates{flex:none}
-#profileName,#sideTimes input{font-size:16px;padding:10px;width:100%;background:#fff;border:1px solid #4a151338;border-radius:10px}
+#sideTimes input{font-size:16px;padding:10px;width:100%;background:#fff;border:1px solid #4a151338;border-radius:10px}
 #sideTimes{margin:14px 0}
 #sideTimes div{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
 #sideTimes label{min-width:0}
+
+#profile h1{margin:0 0 12px}
+#profileSummary{margin:0;line-height:1.4}
+#preferences{margin:16px 0 0}
+#preferences .line{margin:0;padding:14px 0;align-items:center;gap:12px;border-block:1px solid #4a151321;line-height:1.35}
+#preferences small{margin:5px 0 0;line-height:1.4}
+#savedProfile:empty{display:none}
+#profile h2{margin:24px 0 10px}
+#myCodes,#myOrders,#pastOrders{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;line-height:1.4}
+#profile article{margin:0;padding:16px;line-height:1.35}
+#profile article small{margin:0 0 6px}
+#profile article p{margin:6px 0}
+#profile article summary{padding-top:4px}
+#profile article details[open] summary{margin-bottom:8px}
+#archive>summary{font-size:15px;line-height:20px;padding:14px 0}
+#personalOffers button{display:block;width:100%;margin:8px 0;padding:12px;background:#e2ddfe;border-radius:12px;overflow-wrap:anywhere}

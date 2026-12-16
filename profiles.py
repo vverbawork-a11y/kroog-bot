@@ -84,12 +84,7 @@ def save(db, uid, data):
                 (SELECT id FROM shop_orders WHERE user_id=?)""",(uid,))
 
 
-def read(db, user, before):
-    uid = user["id"]
-    saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
-    name = saved[0] if saved and saved[0] else user.get("first_name","")[:60]
-    count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
-        FROM shop_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
+def active_codes(db, uid):
     codes = []
     for p in db.execute("SELECT * FROM promotions WHERE user_id=? AND active=1 ORDER BY id DESC",(uid,)):
         try:
@@ -97,6 +92,16 @@ def read(db, user, before):
         except promotions.PromoError:
             continue
         codes.append({k:p[k] for k in ("code","percent","expires_at")})
+    return sorted(codes, key=lambda p: -p["percent"])
+
+
+def read(db, user, before):
+    uid = user["id"]
+    saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
+    name = saved[0] if saved and saved[0] else user.get("first_name","")[:60]
+    count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
+        FROM shop_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
+    codes = active_codes(db, uid)
     orders = []
     rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM shop_orders o
         LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id=? AND o.id<?

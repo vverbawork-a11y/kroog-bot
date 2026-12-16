@@ -30,7 +30,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-39"
+RELEASE = "2026-12-16-40"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -385,8 +385,10 @@ async def catalog(request):
         0 if row["stock"] > 0 else 1 if row["incoming"] else 2,
         row["id"]
     ))
+    with closing(database.get_connection()) as db:
+        codes = profiles.active_codes(db, user["id"])
     return web.json_response({
-        "admin": owner, "channel": config.CHANNEL_URL,
+        "codes": codes, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -1004,6 +1006,8 @@ async def my_profile(request):
         db.execute("BEGIN IMMEDIATE")
         expire_orders(db)
         if data is not None:
+            if set(data) != {"updates"}:
+                raise web.HTTPBadRequest(text="Доступно только изменение уведомлений.")
             profiles.save(db,user["id"],data)
         return web.json_response(profiles.read(db,user,int(before)))
 
@@ -1212,7 +1216,7 @@ async def notify_orders(bot):
         await asyncio.sleep(5)
 
 
-def application():
+def application(bot=None):
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[api_security])
     app.cleanup_ctx.append(reservation_worker)
     app.cleanup_ctx.append(privacy_worker)
@@ -1263,6 +1267,22 @@ def application():
     app.router.add_post(r"/api/orders/{id:\d+}/delivery", manager_delivery)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
+    async def avatar(request):
+        uid = identity(request)["id"]
+        limit_requests(uid, "avatar", 12)
+        if bot is None:
+            raise web.HTTPNotFound()
+        try:
+            async with asyncio.timeout(9):
+                photos = await bot.get_user_profile_photos(user_id=uid, limit=1)
+                if photos.photos and photos.photos[0]:
+                    stream = await bot.download(photos.photos[0][0])
+                    return web.Response(body=stream.getvalue(), content_type="image/jpeg")
+        except Exception as exc:
+            logging.info("Avatar unavailable (%s)", type(exc).__name__)
+        raise web.HTTPNotFound()
+
+    app.router.add_get("/api/avatar", avatar)
     app.router.add_get("/api/profile", my_profile)
     app.router.add_post("/api/profile", my_profile)
     app.router.add_post(r"/api/orders/{id:\d+}/stage", advance_order)

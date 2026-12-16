@@ -105,6 +105,7 @@ function choose(c, fromClick=false) {
 }
 async function load() {
   catalog = await api("catalog");
+  offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
@@ -337,6 +338,7 @@ $("promoAdminForm").onsubmit=async event=>{
   event.preventDefault();$("createPromo").disabled=true;
   const expiry=$("newPromoExpiry").value;
   try {
+    const recipient=$("newPromoUser").value;
     const result=await api("promos",{
       code:$("newPromoCode").value,percent:$("newPromoPercent").valueAsNumber,
       max_uses:$("newPromoLimit").value ? $("newPromoLimit").valueAsNumber : null,
@@ -345,7 +347,7 @@ $("promoAdminForm").onsubmit=async event=>{
       returning_only:$("newPromoReturning").checked
     });
     renderPromos(result.promos);$("promoAdminForm").reset();
-    $("promoAdminStatus").textContent="Промокод создан. Его можно передать получателям.";
+    $("promoAdminStatus").textContent=recipient?"Код закреплён за Telegram ID "+recipient+". Он появится в профиле, когда выполнены условия скидки.":"Промокод создан. Его можно передать получателям.";
   }catch(error){$("promoAdminStatus").textContent=error.message;}
   finally{$("createPromo").disabled=false;}
 };
@@ -743,7 +745,8 @@ function part(parent,tag,text){
 function profileOrders(page){
   const list=$("myOrders");
   for(const order of page.orders){
-    const card=part(list,"article",""),item=catalog?.colors.find(c=>c.id===order.color_id);
+    const target=list.children.length<5?list:$("pastOrders");
+    const card=part(target,"article",""),item=catalog?.colors.find(c=>c.id===order.color_id);
     if(item && (Number.isInteger(item.atlas)||item.photo)){
       const img=part(card,"img","");img.alt="";img.loading="lazy";
       img.src=item.photo||"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg";
@@ -768,6 +771,7 @@ function profileOrders(page){
     }
   }
   if(!list.children.length)list.textContent="Здесь появятся ваши заказы.";
+  $("archive").hidden=!$("pastOrders").children.length&&!page.before;
   $("older").hidden=!page.before;
   $("older").onclick=async()=>{
     $("older").disabled=true;
@@ -777,29 +781,28 @@ function profileOrders(page){
   };
 }
 async function preferences(data){
-  const field=data.updates===undefined?$("saveName"):$("updates");
+  const field=$("updates");
   field.disabled=true;
   try{
-    const saved=await api("profile",data);
-    if(data.name!==undefined)$("profileName").value=saved.name;
+    await api("profile",data);
     $("savedProfile").textContent="Сохранено";
   }catch(e){
     if(data.updates!==undefined)$("updates").checked=!data.updates;
     $("savedProfile").textContent=e.message;
   }finally{field.disabled=false;}
 }
-$("preferences").onsubmit=e=>{e.preventDefault();preferences({name:$("profileName").value});};
 $("updates").onchange=()=>preferences({updates:$("updates").checked});
 $("profileNav").onclick=async()=>{
   if(!tg?.initData)return;
   display("profile");
+  $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
   $("profileSummary").textContent="Загружаем профиль…";
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent="Заказано пластинок · "+page.count+(page.first?"\nПервый заказ · "+dateRU(page.first):"");
-    $("preferences").hidden=false;$("profileName").value=page.name;$("updates").checked=page.updates;
+    $("profileSummary").textContent="Заказано пластинок: "+page.count;
+    $("preferences").hidden=false;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
     for(const code of page.codes){
@@ -818,16 +821,37 @@ $("profileNav").onclick=async()=>{
     if(!page.codes.length)$("myCodes").textContent="Действующих промокодов пока нет.";
   }catch(e){$("profileSummary").textContent=e.message;}
 };
-$("avatar").src="/assets/mascot-lilac.svg";
-const avatar=tg?.initDataUnsafe?.user?.photo_url;
-if(avatar && /^https:\/\/(?:[a-z0-9-]+\.)*(?:t\.me|telegram\.org|telegram-cdn\.org)\//i.test(avatar)){
-  $("avatar").referrerPolicy="no-referrer";
-  $("avatar").onerror=()=>{$("avatar").onerror=null;$("avatar").src="/assets/mascot-lilac.svg";};
-  $("avatar").src=avatar;
+async function loadAvatar(){
+  const target=$("avatar");
+  target.src="/assets/mascot-lilac.svg";
+  if(!tg?.initData)return;
+  const url=tg.initDataUnsafe?.user?.photo_url;
+  if(url && /^https:\/\/(?:[a-z0-9-]+\.)*(?:t\.me|telegram\.org|telegram-cdn\.org|telesco\.pe|telegram-cdn\.net)\//i.test(url)){
+    const photo=new Image();photo.referrerPolicy="no-referrer";photo.src=url;
+    try{
+      await Promise.race([photo.decode(),new Promise((_,reject)=>setTimeout(reject,3000))]);
+      target.referrerPolicy="no-referrer";target.src=url;return;
+    }catch{}
+  }
+  try{
+    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
+    if(!response.ok)return;
+    const src=URL.createObjectURL(await response.blob());
+    try{const photo=new Image();photo.src=src;await photo.decode();target.src=src;}
+    catch{URL.revokeObjectURL(src);}
+  }catch{}
 }
-
+function offers(codes=[]){
+  const area=$("personalOffers");area.replaceChildren();area.hidden=!codes.length;
+  for(const code of codes){
+    area.append(button("Применить −"+code.percent+"% · "+code.code,async()=>{
+      resetPromo();$("promoEntry").open=true;$("promoCode").value=code.code;
+      requestId=null;await applyPromo();
+    }));
+  }
+}
 async function start(){
-  tg?.ready();tg?.expand();display("shop");startBackground();
+  tg?.ready();tg?.expand();loadAvatar();display("shop");startBackground();
   if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}
   try {
     const params=new URLSearchParams(location.search),delivery=params.get("delivery");
