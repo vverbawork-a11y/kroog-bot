@@ -210,9 +210,9 @@ def sync_once():
         unit_costs = validate_unit_costs([r[0] for r in cost_rows if r])
         with closing(database.get_connection()) as db:
             import numbering
-            base = numbering.offset(db)
+            series_offset = numbering.offset(db)
             orders = [dict(r,id=r['display_no']) for r in db.execute('SELECT * FROM live_orders ORDER BY id')]
-        updates = reconcile(orders, existing[1:], unit_costs, base)
+        updates = reconcile(orders, existing[1:], unit_costs, series_offset)
         # RAW prevents promotion codes from becoming spreadsheet formulas.
         updates += [{'range': "'Настройки'!C12:C13", 'values': [
             ['Подключена'], [datetime.now(MOSCOW).strftime('%d.%m.%Y %H:%M:%S')]]}]
