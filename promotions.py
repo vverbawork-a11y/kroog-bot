@@ -90,7 +90,7 @@ def validate(db, value, user_id, now=None):
     if row["user_id"] is not None and row["user_id"] != user_id:
         raise PromoError("Этот промокод предназначен другому получателю.")
     if row["returning_only"] and not db.execute(
-            "SELECT 1 FROM shop_orders WHERE user_id=? AND cancelled=0 LIMIT 1", (user_id,)).fetchone():
+            "SELECT 1 FROM live_orders WHERE user_id=? AND cancelled=0 LIMIT 1", (user_id,)).fetchone():
         raise PromoError("Этот промокод доступен после первого оформленного заказа.")
     if db.execute("SELECT 1 FROM promotion_uses WHERE promo_id=? AND user_id=? AND released=0",
                   (row["id"], user_id)).fetchone():

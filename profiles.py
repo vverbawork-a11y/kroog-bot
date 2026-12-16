@@ -81,7 +81,7 @@ def save(db, uid, data):
             ON CONFLICT(user_id) DO UPDATE SET updates=excluded.updates""",(uid,data["updates"]))
         if not data["updates"]:
             db.execute("""UPDATE order_progress SET sent=1 WHERE sent=0 AND order_id IN
-                (SELECT id FROM shop_orders WHERE user_id=?)""",(uid,))
+                (SELECT id FROM live_orders WHERE user_id=?)""",(uid,))
 
 
 def active_codes(db, uid):
@@ -100,10 +100,10 @@ def read(db, user, before):
     saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
     name = saved[0] if saved and saved[0] else user.get("first_name","")[:60]
     count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
-        FROM shop_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
+        FROM live_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
     codes = active_codes(db, uid)
     orders = []
-    rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM shop_orders o
+    rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM live_orders o
         LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id=? AND o.id<?
         AND o.personal_erased_at IS NULL ORDER BY o.id DESC LIMIT 21""",(uid,before)).fetchall()
     for row in rows[:20]:
@@ -126,7 +126,7 @@ async def notify(bot):
     for ref, key in pending:
         with closing(database.get_connection()) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT * FROM shop_orders WHERE id=?",(ref,)).fetchone()
+            row = db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
             if (not row or row["user_id"]<=0 or not enabled(db,row["user_id"])
                     or stage(db,row)!=key or (key=="paid" and not row["pickup"])):
                 db.execute("UPDATE order_progress SET sent=1 WHERE order_id=? AND stage=?", (ref,key))
@@ -135,7 +135,7 @@ async def notify(bot):
                 AND sent=0 AND attempt<=?""",(now,ref,key,now-300)).rowcount:
                 continue
         try:
-            await bot.send_message(row["user_id"], f"Заказ №{ref} · {labels[key]}", parse_mode=None)
+            await bot.send_message(row["user_id"], f"Заказ №{row['display_no']} · {labels[key]}", parse_mode=None)
         except Exception:
             continue
         with closing(database.get_connection()) as db, db:

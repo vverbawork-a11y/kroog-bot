@@ -158,3 +158,38 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual([p["code"] for p in profiles.read(db,{"id":111},20)["codes"]],["TEST111"])
             db.execute("UPDATE promotions SET active=0")
             self.assertFalse(profiles.read(db,{"id":111},20)["codes"])
+
+    async def test_real_pickup(self):
+        import sheets_sync as sync
+        from profiles import stage
+        with closing(database.get_connection()) as db, db:
+            for i in range(2,13):
+                db.execute("INSERT INTO shop_orders(id,user_id,request_id,color_id,quantity,details) VALUES(?,111,?,1,1,?)",
+                           (i,str(i),json.dumps(dict(total=3000,subtotal=6000))))
+            db.execute("UPDATE shop_orders SET created_at='2026-12-14 19:45:20',cancelled=1,cancel_reason='expired' WHERE id=12")
+            db.execute("UPDATE colors SET stock=5 WHERE id=1")
+        shop.setup()
+        shop.setup()
+        with closing(database.get_connection()) as db, db:
+            row,=db.execute("SELECT * FROM live_orders")
+            self.assertEqual((row['display_no'],stage(db,row),row['pickup']),(1,'ready',1))
+            self.assertEqual(db.execute('SELECT stock FROM colors WHERE id=1').fetchone()[0],4)
+            legacy=[[str(i),1] for i in range(1,13)]
+            legacy[-1][1]=sync.sheet_date(row['created_at'])
+            orders=[dict(row,id=1)]
+            updates=sync.reconcile(orders,legacy,[1,2,3],11)
+            self.assertEqual(updates[0]['values'][0][5],'Оплачен')
+            self.assertEqual(updates[0]['values'][11][0],'')
+            db.execute("INSERT INTO shop_orders(user_id,request_id,color_id,quantity,details) VALUES(111,'next',1,1,'{}')")
+            self.assertEqual(db.execute('SELECT display_no FROM live_orders WHERE id=13').fetchone()[0],2)
+        req=self.request("POST")
+        req.match_info['id']='12'
+        bot=AsyncMock()
+        with patch.object(shop,"admin"), patch.object(shop.config,'MINIAPP_URL','https://example.org'):
+            await shop.review_notifications(bot)
+            bot.send_message.assert_not_called()
+            for _ in range(2):
+                await shop.complete_order(req)
+                await shop.review_notifications(bot)
+            bot.send_message.assert_awaited_once()
+            self.assertIn('№1 выполнен',bot.send_message.call_args.args[1])

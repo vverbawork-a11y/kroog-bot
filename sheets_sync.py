@@ -149,6 +149,31 @@ def plan_updates(orders, existing, unit_costs=None):
     return updates
 
 
+def reconcile(orders, rows, costs, base):
+    if not base or not rows or not rows[0] or rows[0][0] == '':
+        return plan_updates(orders, rows, costs)
+    if str(rows[0][0]) == '1' and abs(float(rows[0][1])-sheet_date(orders[0]['created_at'])) < .00001:
+        return plan_updates(orders, rows, costs)
+    n = max(i+1 for i,r in enumerate(rows) if r and r[0] != '')
+    legacy = [(list(r)+['']*33)[:33] for r in rows[:n]]
+    if (n <= base or n > base+len(orders)
+            or any(str(r[0]) != str(i+1) for i,r in enumerate(legacy))
+            or any(abs(float(r[1])-sheet_date(o['created_at'])) > .00001
+                   for r,o in zip(legacy[base:],orders))
+            or any(v != '' and not (i == 10 and v == 'Отменён')
+                   for r in legacy[:base] for i,v in enumerate(r[:16]) if i >= 7)):
+        raise SyncValidationError('unexpected_legacy_sheet')
+    # Move real rows with their manual fields and cost snapshots. Leave formulas intact.
+    shifted = legacy[base:] + [['']*33 for _ in range(base)]
+    for r,o in zip(shifted[:n-base],orders):
+        r[:7] = order_values(o)
+        r[23:27] = cost_values(o,costs,r[23:27])
+        r[28:33] = promo_values(o)
+    updates = [{'range': f"'Заказы'!{a}8:{b}{7+n}", 'values': [r[i:j] for r in shifted]}
+               for a,b,i,j in [('B','Q',0,16),('Y','AB',23,27),('AD','AH',28,33)]]
+    return updates + plan_updates(orders, shifted+rows[n:], costs)
+
+
 def sync_once():
     # Lazy imports keep the bot usable without optional credentials.
     from google.oauth2.service_account import Credentials
@@ -184,8 +209,10 @@ def sync_once():
         cost_rows = response.json().get('values', [])
         unit_costs = validate_unit_costs([r[0] for r in cost_rows if r])
         with closing(database.get_connection()) as db:
-            orders = db.execute('SELECT * FROM shop_orders ORDER BY id').fetchall()
-        updates = plan_updates(orders, existing[1:], unit_costs)
+            import numbering
+            base = numbering.offset(db)
+            orders = [dict(r,id=r['display_no']) for r in db.execute('SELECT * FROM live_orders ORDER BY id')]
+        updates = reconcile(orders, existing[1:], unit_costs, base)
         # RAW prevents promotion codes from becoming spreadsheet formulas.
         updates += [{'range': "'Настройки'!C12:C13", 'values': [
             ['Подключена'], [datetime.now(MOSCOW).strftime('%d.%m.%Y %H:%M:%S')]]}]

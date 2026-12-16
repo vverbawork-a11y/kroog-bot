@@ -1,6 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
+const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
 const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
 let catalog, color, requestId, busy = false, choosing = true;
@@ -386,7 +387,7 @@ $("form").onsubmit=async e=>{
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       duration_a:$("timeA").value.trim(),duration_b:$("timeB").value.trim(),rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
-    display("receipt");$("receiptTitle").textContent="Заказ №"+result.id;
+    display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. Если нужна доставка, после подтверждения оплаты вы получите запрос данных для отправки.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
@@ -443,7 +444,7 @@ async function loadOrders(reset=true) {
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
       row.className="journal-order";
-      const title=document.createElement("strong");title.textContent="№"+o.id+" · "+o.color+" × "+o.quantity;
+      const title=document.createElement("strong");title.textContent="№"+orderNumber(o.id)+" · "+o.color+" × "+o.quantity;
       const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.notified&&!o.cancelled?" · без уведомления":"");
       row.append(title,sub);$("ordersList").append(row);
     }
@@ -472,7 +473,7 @@ $("ordersMore").onclick=()=>loadOrders(false);
 $("ordersBack").onclick=()=>{$("ordersManager").open=true;$("stockNav").click();};
 async function detail(id) {
   const o=await api("orders/"+id);
-  display("receipt");$("receiptTitle").textContent="Заказ №"+o.id;
+  display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
   $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):stageNames[o.stage],o.color+" × "+o.quantity,opts||"Без доплат",
@@ -512,7 +513,7 @@ async function detail(id) {
     const advance=$("advance");advance.hidden=false;
     advance.textContent=next==="production"?"Взять в производство":"Отметить «"+stageNames[next]+"»";
     advance.onclick=async()=>{
-      if(!confirm("Заказ №"+id+" · "+stageNames[next]+"?"))return;
+      if(!confirm("Заказ №"+orderNumber(id)+" · "+stageNames[next]+"?"))return;
       advance.disabled=true;
       try{await api("orders/"+id+"/stage",{stage:next});await detail(id);}
       catch(e){$("status").textContent=e.message;}finally{advance.disabled=false;}
@@ -547,14 +548,15 @@ async function detail(id) {
   }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
-    if(!confirm("Вы получили оплату за заказ №"+o.id+(o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
+    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
   };
+  $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
   $("markComplete").onclick=async()=>{
-    if(!confirm("Отметить заказ №"+o.id+" выполненным? Клиент получит приглашение оставить отзыв."))return;
+    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным? Клиент получит приглашение оставить отзыв."))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -598,7 +600,7 @@ $("privacyExport").onclick=async()=>{
   }catch(e){$("privacyStatus").textContent=e.message;}
 };
 async function openDelivery(id){
-  display("delivery");$("deliveryOrder").textContent="Заказ №"+id;
+  display("delivery");$("deliveryOrder").textContent="Заказ №"+orderNumber(id);
   $("deliveryForm").hidden=true;
   const d=await api("delivery/"+id);
   const fields={name:"deliveryName",phone:"deliveryPhone",city:"deliveryCity",pickup:"deliveryPickup"};
@@ -616,7 +618,7 @@ async function openDelivery(id){
       const data=Object.fromEntries(Object.entries(fields).map(([key,element])=>[key,$(element).value]));
       data.consent_version=$("deliveryConsent").checked?"2026-12-12-delivery":null;
       await api("delivery/"+id,data);
-      $("deliveryReceiptOrder").textContent="Заказ №"+id;
+      $("deliveryReceiptOrder").textContent="Заказ №"+orderNumber(id);
       display("deliveryReceipt");
     }catch(e){$("deliverySaved").textContent=e.message;}
     finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Оформить доставку";}
@@ -647,7 +649,7 @@ async function openReview(id){
   $("reviewFileLabel").textContent="＋ Добавить фото · до 3";form.hidden=true;note.textContent="";
   const order=await api("reviews/"+id);
   $("reviewName").value=order.default_name||"";
-  $("reviewOrder").textContent="Заказ №"+order.id+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
+  $("reviewOrder").textContent="Заказ №"+orderNumber(order.id)+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
   function show(state){
     form.hidden=state!=="invited";
     note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации пришлём личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
@@ -692,7 +694,7 @@ async function loadReviews(pending=false,before="",focus=""){
     for(const item of page.items){
       const card=document.createElement("article"),title=document.createElement("strong");
       card.className="reviewCard";
-      title.textContent=(pending?"№"+item.order_id+" · ":"")+item.name;
+      title.textContent=(pending?"№"+orderNumber(item.order_id)+" · ":"")+item.name;
       const score=document.createElement("div"),body=document.createElement("p");
       score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
       for(let i=0;i<item.rating;i++)score.append(mascot());
@@ -751,7 +753,7 @@ function profileOrders(page){
       const img=part(card,"img","");img.alt="";img.loading="lazy";
       img.src=item.photo||"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg";
     }
-    part(card,"small","№"+order.id+" · "+dateRU(order.created_at));
+    part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at));
     part(card,"strong",stageNames[order.stage]);
     part(card,"p",[order.color+" × "+order.quantity,order.total!=null?money(order.total):""].join(" · "));
     const more=part(card,"details","");part(more,"summary","Состав и история");

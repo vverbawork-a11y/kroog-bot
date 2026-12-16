@@ -25,12 +25,13 @@ import config
 import database
 import promotions
 import profiles
+import numbering
 import sheets_sync
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-40"
+RELEASE = "2026-12-16-41"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -107,13 +108,13 @@ def setup():
         db.execute("""CREATE TABLE IF NOT EXISTS api_limits (
             user_id INTEGER NOT NULL, bucket TEXT NOT NULL, started INTEGER NOT NULL,
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
-
+        numbering.setup(db)
 
 
 def expire_orders(db, now=None):
     """Caller owns BEGIN IMMEDIATE; stock/promo release is exactly once."""
     now = int(time.time()) if now is None else now
-    rows = db.execute("SELECT id,color_id,quantity FROM shop_orders "
+    rows = db.execute("SELECT id,color_id,quantity FROM live_orders "
                       "WHERE cancelled=0 AND paid_at IS NULL AND expires_at <= ?", (now,)).fetchall()
     for row in rows:
         db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
@@ -532,7 +533,7 @@ async def place(request):
                 db.execute("BEGIN IMMEDIATE")
                 expire_orders(db)
                 old = db.execute(
-                    "SELECT id FROM shop_orders WHERE user_id=? AND request_id=?",
+                    "SELECT id FROM live_orders WHERE user_id=? AND request_id=?",
                     (user["id"], request_id)
                 ).fetchone()
                 if old:
@@ -666,7 +667,7 @@ async def cancel_test_orders(request):
         raise web.HTTPBadRequest(text="Подтвердите отмену тестовых заказов №1–7.")
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        rows = db.execute("SELECT * FROM shop_orders WHERE id BETWEEN 1 AND 7 ORDER BY id").fetchall()
+        rows = db.execute("SELECT * FROM live_orders WHERE id BETWEEN 1 AND 7 ORDER BY id").fetchall()
         if len(rows) != 7:
             raise web.HTTPConflict(text="Не найдены все семь тестовых заказов. Отмените их по отдельности.")
         if any(row["paid_at"] is not None and not row["cancelled"] for row in rows):
@@ -695,13 +696,13 @@ async def manager_orders(request):
     with closing(database.get_connection()) as db:
         rows = db.execute(
             "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason,completed_at "
-            "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
+            "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
-        count = db.execute("SELECT COUNT(*) FROM shop_orders").fetchone()[0]
-        active = db.execute("SELECT COUNT(*) FROM shop_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
-        test_count = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
-        test_pending = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7 AND cancelled=0").fetchone()[0]
+        count = db.execute("SELECT COUNT(*) FROM live_orders").fetchone()[0]
+        active = db.execute("SELECT COUNT(*) FROM live_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
+        test_count = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
+        test_pending = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7 AND cancelled=0").fetchone()[0]
     orders = []
     for row in rows[:5]:
         try:
@@ -726,7 +727,7 @@ async def manager_order(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         expire_orders(db)
-        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row:
             raise web.HTTPNotFound(text="Заказ не найден.")
         cancelled = bool(row["cancelled"])
@@ -749,7 +750,7 @@ async def mark_paid(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         expire_orders(db)
-        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row:
             raise web.HTTPNotFound(text="Заказ не найден.")
         if row["cancelled"]:
@@ -771,7 +772,7 @@ async def complete_order(request):
     admin(request)
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row=db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row=db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row:
             raise web.HTTPNotFound()
         if row["cancelled"] or row["paid_at"] is None:
@@ -806,7 +807,7 @@ async def manager_delivery(request):
     admin(request)
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row:
             raise web.HTTPNotFound()
         d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
@@ -830,7 +831,7 @@ async def customer_delivery(request):
     data = await payload(request) if request.method == "POST" else None
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT * FROM shop_orders WHERE id=? AND user_id=?",
+        row = db.execute("SELECT * FROM live_orders WHERE id=? AND user_id=?",
                          (request.match_info["id"],user["id"])).fetchone()
         if not row or row["cancelled"] or row["personal_erased_at"] is not None:
             raise web.HTTPNotFound(text="Форма доставки недоступна.")
@@ -864,7 +865,7 @@ async def order_privacy(request):
     with closing(database.get_connection()) as db, db:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
-        row=db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row=db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row:
             raise web.HTTPNotFound()
         if data.get("action") in ("hold","unhold"):
@@ -891,7 +892,7 @@ async def download_artwork(request):
     order_id = int(request.match_info["id"])
     field = request.match_info["field"]
     with closing(database.get_connection()) as db:
-        row = db.execute("SELECT details FROM shop_orders WHERE id=?", (order_id,)).fetchone()
+        row = db.execute("SELECT details FROM live_orders WHERE id=?", (order_id,)).fetchone()
     if not row:
         raise web.HTTPNotFound(text="Заказ не найден.")
     details = json.loads(row["details"])
@@ -909,17 +910,18 @@ async def notify_once(bot):
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
     with closing(database.get_connection()) as db:
         orders = db.execute(
-            "SELECT id,details,expires_at,quantity FROM shop_orders "
+            "SELECT id,display_no,details,expires_at,quantity FROM live_orders "
             "WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
     for order in orders:
         ref = order["id"]
+        number = order["display_no"]
         try:
             o = json.loads(order["details"])
             options = ", ".join(title for k,title in (
                 ("sleeve","конверт с дизайном заказчика"),
                 ("label","яблоко с дизайном заказчика"),
                 ("rush","вне очереди")) if o.get(k)) or "без доплат"
-            message = (f"Заказ №{ref}\n{o.get('color', 'Цвет не указан')} × {order['quantity']}\n{options}\n"
+            message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} × {order['quantity']}\n{options}\n"
                        f"Итого {o.get('total', '—')} ₽")
             if o.get("sleeve") or o.get("label"):
                 message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
@@ -946,8 +948,8 @@ async def notify_once(bot):
     # Retry delivery messages independently. Never include recipient details in Telegram.
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        deliveries = db.execute("SELECT d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
-                                "FROM shop_delivery d JOIN shop_orders o ON o.id=d.order_id "
+        deliveries = db.execute("SELECT o.display_no,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+                                "FROM shop_delivery d JOIN live_orders o ON o.id=d.order_id "
                                 "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
                                 "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
                                 "(d.fields IS NOT NULL AND d.notice_sent<d.revision AND d.notice_attempt<=?)) LIMIT 20",
@@ -955,6 +957,7 @@ async def notify_once(bot):
     from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
     for d in deliveries:
         ref=d["order_id"]
+        number=d["display_no"]
         customer=d["fields"] is None
         col="request" if customer else "notice"
         rev=d["request_rev"] if customer else d["revision"]
@@ -970,8 +973,8 @@ async def notify_once(bot):
             query["delivery" if customer else "order"]=str(ref)
             link=WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
             title="Заполнить данные доставки" if customer else "Открыть заказ"
-            message=(f"Оплата заказа №{ref} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
-                     if customer else f"Клиент заполнил или обновил данные доставки для заказа №{ref}.")
+            message=(f"Оплата заказа №{number} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
+                     if customer else f"Клиент заполнил или обновил данные доставки для заказа №{number}.")
             await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
             with closing(database.get_connection()) as db, db:
@@ -1017,7 +1020,7 @@ async def advance_order(request):
     target = (await payload(request)).get("stage")
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or row["user_id"]<=0:
             raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
         current = profiles.stage(db,row)
@@ -1035,7 +1038,7 @@ async def set_pickup(request):
         raise web.HTTPBadRequest()
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPConflict(text="Заказ закрыт.")
         if bool(row["pickup"]) != pickup:
@@ -1074,7 +1077,7 @@ def review_images(images):
 
 
 def review_order(db, request):
-    row = db.execute("""SELECT o.id, o.created_at, r.state FROM shop_orders o
+    row = db.execute("""SELECT o.id, o.created_at, r.state FROM live_orders o
         JOIN reviews r ON r.order_id=o.id WHERE o.id=? AND o.user_id=?
         AND o.completed_at IS NOT NULL AND o.cancelled=0 AND o.personal_erased_at IS NULL""",
         (request.match_info["id"], identity(request)["id"])).fetchone()
@@ -1120,7 +1123,7 @@ async def review_list(request):
         raise web.HTTPBadRequest()
     with closing(database.get_connection()) as db:
         rows = db.execute("""SELECT order_id,name,body,rating,submitted FROM reviews
-            WHERE state=? AND order_id<? AND (? IS NULL OR order_id=?)
+            WHERE order_id IN (SELECT id FROM live_orders) AND state=? AND order_id<? AND (? IS NULL OR order_id=?)
             ORDER BY order_id DESC LIMIT 20""", (state, before, focus, focus)).fetchall()
         items = []
         for row in rows:
@@ -1135,7 +1138,7 @@ async def review_list(request):
 async def review_photo(request):
     with closing(database.get_connection()) as db:
         row = db.execute("""SELECT image,state FROM review_photos JOIN reviews USING(order_id)
-            WHERE id=?""", (request.match_info["id"],)).fetchone()
+            WHERE order_id IN (SELECT id FROM live_orders) AND id=?""", (request.match_info["id"],)).fetchone()
         if not row or (row["state"] != "published" and identity(request)["id"] != config.ADMIN_ID):
             raise web.HTTPNotFound()
         return web.Response(body=row["image"], content_type="image/jpeg")
@@ -1149,7 +1152,7 @@ async def moderate_review(request):
     ref = request.match_info["id"]
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute("""SELECT r.state,o.user_id FROM reviews r JOIN shop_orders o
+        row = db.execute("""SELECT r.state,o.user_id FROM reviews r JOIN live_orders o
             ON o.id=r.order_id WHERE r.order_id=? AND o.user_id>0""", (ref,)).fetchone()
         if not row or row["state"] not in ("pending", decision):
             raise web.HTTPConflict(text="Отзыв недоступен.")
@@ -1169,13 +1172,13 @@ async def review_notifications(bot):
     from urllib.parse import urlencode, urlunsplit
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code FROM reviews r
-            JOIN shop_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
+        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code,o.display_no FROM reviews r
+            JOIN live_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
             WHERE r.sent=0 AND r.attempt<=? AND o.user_id>0 AND o.cancelled=0
             AND (r.state!='published' OR (p.active=1 AND p.expires_at>?))
             ORDER BY r.attempt,r.order_id LIMIT 20""", (now-300,now)).fetchall()
     for row in rows:
-        ref, state, target, code = row
+        ref, state, target, code, number = row
         with closing(database.get_connection()) as db, db:
             if not db.execute("UPDATE reviews SET attempt=? WHERE order_id=? AND state=? AND sent=0 AND attempt<=?",
                               (now,ref,state,now-300)).rowcount:
@@ -1186,10 +1189,10 @@ async def review_notifications(bot):
         else:
             if state == "pending":
                 target = config.ADMIN_ID
-                message = f"Новый отзыв о заказе №{ref} ждёт проверки."
+                message = f"Новый отзыв о заказе №{number} ждёт проверки."
                 title, key = "Проверить отзыв", "moderate"
             else:
-                message = f"Спасибо, что выбрали «Круг»! Заказ №{ref} выполнен. Поделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
+                message = f"Спасибо, что выбрали «Круг»! Заказ №{number} выполнен. Поделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
                 title, key = "Оставить отзыв", "review"
             parts = urlsplit(config.MINIAPP_URL)
             query = dict(parse_qsl(parts.query))
@@ -1224,6 +1227,8 @@ def application(bot=None):
     async def home(request):
         # Telegram WebView and proxy caches must not keep obsolete app HTML.
         html = (APP / "index.html").read_text(encoding="utf-8")
+        with closing(database.get_connection()) as db:
+            html = html.replace('data-order-base="0"', f'data-order-base="{numbering.offset(db)}"')
         commit = os.getenv("KROOG_COMMIT", "")
         if re.fullmatch(r"[0-9a-f]{40}", commit):
             html = re.sub(r'(/assets/[^"<>?]+\.(?:css|js))(?:\?v=[^"<>]*)?',
