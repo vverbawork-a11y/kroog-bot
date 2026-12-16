@@ -31,7 +31,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-43"
+RELEASE = "2026-12-16-44"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1192,7 +1192,7 @@ async def review_notifications(bot):
                 message = f"Новый отзыв о заказе №{number} ждёт проверки."
                 title, key = "Проверить отзыв", "moderate"
             else:
-                message = f"Спасибо, что выбрали «Круг»! Заказ №{number} выполнен. Поделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
+                message = f"Спасибо, что выбрали KROOG!\n\nПоделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ.\n\nЗаказ №{number} выполнен."
                 title, key = "Оставить отзыв", "review"
             parts = urlsplit(config.MINIAPP_URL)
             query = dict(parse_qsl(parts.query))

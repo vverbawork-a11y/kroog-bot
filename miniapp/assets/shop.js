@@ -370,22 +370,12 @@ $("form").onsubmit=async e=>{
   e.preventDefault();if (!color || busy) return;busy=true;$("submit").disabled=true;
   $("submit").textContent="Оформляем…";$("orderStatus").textContent="Отправляем заказ…";
   try {
-    const limit=document.querySelector('input[name="rpm"]:checked').value==="45"?11:16;
-    for(const side of ["A","B"]){
-      const time=$("time"+side).value.trim();
-      if(!time)continue;
-      const [m,sec=0]=time.split(":").map(Number);
-      if(!/^[0-9]{1,2}(:[0-5][0-9])?$/.test(time)||m*60+sec>limit*60){
-        $("sideTimes").open=true;$("time"+side).focus();
-        throw Error("Сторона "+side+" · укажите время до "+limit+":00 в формате ММ:СС.");
-      }
-    }
     requestId ||= crypto.randomUUID();
     if ($("promoCode").value.trim() && activePromo?.code !== $("promoCode").value.trim().toUpperCase()) {
       if(!await applyPromo()) {$("promoEntry").open=true;return;}
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
-      duration_a:$("timeA").value.trim(),duration_b:$("timeB").value.trim(),rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
+      rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты бот пришлёт форму для доставки через СДЭК.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
@@ -624,9 +614,9 @@ async function openDelivery(id){
     finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Оформить доставку";}
   };
 }
-function mascot(){
+function reviewStar(){
   const img=document.createElement("img");
-  img.src="/assets/mascot-lilac.svg";img.alt="";return img;
+  img.src="/assets/review-star.svg";img.alt="";return img;
 }
 async function encodeReviewPhoto(file){
   const image=new Image(), url=URL.createObjectURL(file);
@@ -661,7 +651,7 @@ async function openReview(id){
     input.type="radio";input.name="rating";input.value=i;input.required=true;
     input.setAttribute("aria-label",i+" из 5");
     input.onchange=()=>Array.from(stars.children).forEach((el,j)=>el.classList.toggle("lit",j<i));
-    label.append(input,mascot());stars.append(label);
+    label.append(input,reviewStar());stars.append(label);
   }
   $("reviewFiles").onchange=e=>{
     const n=e.target.files.length;
@@ -697,7 +687,7 @@ async function loadReviews(pending=false,before="",focus=""){
       title.textContent=(pending?"№"+orderNumber(item.order_id)+" · ":"")+item.name;
       const score=document.createElement("div"),body=document.createElement("p");
       score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
-      for(let i=0;i<item.rating;i++)score.append(mascot());
+      for(let i=0;i<item.rating;i++)score.append(reviewStar());
       body.textContent=item.body;card.append(title,score,body);list.append(card);
       for(const photo of item.photos){
         const image=document.createElement("img");image.className="reviewPhoto";image.alt="Фото к отзыву";

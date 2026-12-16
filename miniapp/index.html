@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-16-43">
-<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=43">
+<meta name="kroog-release" content="2026-12-16-44">
+<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=44">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=43"></script>
+<script defer src="/assets/shop.js?v=44"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 </head>
 <body data-order-base="0">
@@ -47,12 +47,9 @@
 <fieldset class="audio-setup" id="audioSetup">
 <legend>Скорость записи</legend>
 <div class="rpm-switch" role="radiogroup" aria-label="Скорость записи">
-<label><input type="radio" name="rpm" value="33" checked><span><strong>33⅓ RPM</strong><small>До 16 минут на сторону<br>Подходит для альбомов</small></span></label>
-<label><input type="radio" name="rpm" value="45"><span><strong>45 RPM</strong><small>До 11 минут на сторону<br>Подходит для синглов и EP</small></span></label>
+<label><input type="radio" name="rpm" value="33" checked><span><strong>33⅓ RPM</strong><small>До 16 минут на сторону<br><b class="rpm-album">Подходит для <i>альбомов</i></b></small></span></label>
+<label><input type="radio" name="rpm" value="45"><span><strong>45 RPM</strong><small>До 11 минут на сторону<br><b>Подходит для</b><b>синглов и&nbsp;EP</b></small></span></label>
 </div>
-<details id="sideTimes"><summary>Указать длительность сторон</summary>
-<div><label>Сторона A<input id="timeA" maxlength="5" placeholder="ММ:СС"></label><label>Сторона B<input id="timeB" maxlength="5" placeholder="ММ:СС"></label></div>
-<small>Необязательно. Учитывайте паузы между треками.</small></details>
 <p class="rpm-time" id="rpmTime">Обе скорости обеспечивают качественное звучание.<br><button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о различиях — в FAQ</button></p>
 </fieldset>
 <div class="options-label">Дополнительно</div>

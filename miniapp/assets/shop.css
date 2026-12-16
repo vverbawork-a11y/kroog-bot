@@ -361,9 +361,10 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--kroog-orange);outline
 #reviewConsent{flex:none;width:20px;height:20px;accent-color:#4a1513}
 #reviewCount{text-align:right}
 #reviewStars,.reviewScore{display:flex;gap:4px}
-#reviewStars label{position:relative;flex:1;max-width:56px;cursor:pointer;padding:6px 0}
+#reviewStars{width:100%;justify-content:space-between;margin-top:8px}
+#reviewStars label{position:relative;flex:0 1 18%;max-width:58px;cursor:pointer;padding:6px 0}
 #reviewStars input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
-#reviewStars img{width:100%;opacity:.32;filter:grayscale(1);pointer-events:none}
+#reviewStars img{display:block;width:100%;height:auto;aspect-ratio:1;object-fit:contain;opacity:.32;filter:grayscale(1);pointer-events:none}
 #reviewStars .lit img{opacity:1;filter:none}
 #reviewStars label:focus-within{outline:2px solid #4a1513;border-radius:10px}
 .reviewScore img{width:26px}
@@ -383,19 +384,15 @@ header nav{width:100%;justify-content:space-between}
 #avatar[src*="mascot"]{padding:4px;object-fit:contain}
 #profile h2{margin:28px 0 12px}
 #profileSummary{white-space:pre-line}
-#profile article,#sideTimes[open]{margin:12px 0;padding:16px;border-radius:18px;background:#fffbf5ed;overflow-wrap:anywhere}
+#profile article{margin:12px 0;padding:16px;border-radius:18px;background:#fffbf5ed;overflow-wrap:anywhere}
 #profile article img{float:right;width:60px;height:60px;margin-left:10px;border-radius:50%}
 #profile article strong,#profile small{display:block}
-#profile small,#sideTimes small{font-size:14px;line-height:1.35;margin:6px 0}
+#profile small{font-size:14px;line-height:1.35;margin:6px 0}
 #profile article p{margin:8px 0}
-#profile summary,#sideTimes summary{cursor:pointer;font-weight:500}
+#profile summary{cursor:pointer;font-weight:500}
 #profile button,#advance{padding:12px 16px;border-radius:14px;background:#e2ddfe;color:#4a1513;margin-top:8px}
 #preferences .line{margin:16px 0 0}
 #updates{flex:none}
-#sideTimes input{font-size:16px;padding:10px;width:100%;background:#fff;border:1px solid #4a151338;border-radius:10px}
-#sideTimes{margin:14px 0}
-#sideTimes div{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
-#sideTimes label{min-width:0}
 
 #profile h1{margin:0 0 12px}
 #profileSummary{margin:0;line-height:1.4}
@@ -412,3 +409,8 @@ header nav{width:100%;justify-content:space-between}
 #profile article details[open] summary{margin-bottom:8px}
 #archive>summary{font-size:15px;line-height:20px;padding:14px 0}
 #personalOffers button{display:block;width:100%;margin:8px 0;padding:12px;background:#e2ddfe;border-radius:12px;overflow-wrap:anywhere}
+
+.rpm-switch span{padding-inline:4px}
+.rpm-switch small{font-size:clamp(12px,3.2vw,14px)}
+.rpm-switch small b{display:block;font-weight:inherit}
+.rpm-switch .rpm-album i{display:inline-block;font-style:normal}
