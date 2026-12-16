@@ -175,6 +175,14 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("token", data["autodeploy"])
         self.assertNotIn("private_path", data["autodeploy"])
 
+    async def test_first_paint_before_external_resources(self):
+        html=await (await self.client.get("/")).text()
+        ready=html.index("<script>kroogReady()")
+        self.assertLess(html.index('id="boot"'),ready)
+        self.assertLess(ready,html.index("https://telegram.org/"))
+        self.assertLess(ready,html.index('rel="stylesheet"'))
+        self.assertEqual(html.count('rel="stylesheet" media="print"'),2)
+
     async def test_lossless_startup(self):
         import gzip
         for path in ["/","/assets/shop.js","/assets/shop.css","/assets/brand.css","/assets/ambient.js","/assets/typography.js"]:

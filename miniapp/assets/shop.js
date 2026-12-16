@@ -893,7 +893,8 @@ async function start(){
   }
   catch(e){throw e;}
 }
-start().then(()=>{
+Promise.all([start(),window.kroogStyles]).then(([,styled])=>{
+  if(styled===false)throw Error("Не удалось загрузить оформление. Попробуйте ещё раз.");
   clearTimeout(window.kroogTimer);
   $("boot").remove();
   window.kroogStarted=true;
