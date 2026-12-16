@@ -156,7 +156,8 @@ class KROOGStorefrontTests(unittest.TestCase):
     def test_clean_navigation_and_no_unwanted_art(self):
         self.assertLess(HTML.index('id="aboutNav"'), HTML.index('id="worksNav"'))
         self.assertNotIn("Твоя пластинка", HTML)
-        self.assertNotIn('mascot-lilac.svg', HTML)
+        self.assertEqual(HTML.count('mascot-lilac.svg'), 1)
+        self.assertIn('id="avatar" src="/assets/mascot-lilac.svg"', HTML)
         self.assertIn('class="works-text"', HTML)
         self.assertNotIn("brand-mascot", HTML)
         self.assertNotIn('color-disc.mp4', HTML)
