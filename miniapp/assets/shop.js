@@ -8,7 +8,7 @@ let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
-  $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   document.body.dataset.panel=panel;
@@ -561,6 +561,18 @@ async function detail(id) {
     if(!confirm("Подтверждаете, что нет законных оснований сохранять персональные данные? Контакты и материалы будут удалены из рабочей базы и локальной папки без возможности отмены. Финансовая история сохранится."))return;
     try{await api("orders/"+id+"/privacy",{action:"erase",confirm:"no_remaining_legal_basis"});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
+  $("removeOrder").hidden=!!o.privacy_hold;
+  $("removeOrder").open=false;
+  $("restockDeleted").checked=!o.cancelled&&!o.paid;
+  $("restockDeleted").parentElement.hidden=!!o.cancelled;
+  $("deleteOrder").onclick=async()=>{
+    const number=orderNumber(id),restock=$("restockDeleted").checked;
+    if(!confirm("Убрать заказ №"+number+" из профиля, списка заказов и отчётов вместе с отзывом? "+(restock?"Вернём на склад "+o.quantity+" шт.":"Остатки не изменятся.")+" Деньги автоматически не возвращаются. В приложении отменить удаление нельзя."))return;
+    $("deleteOrder").disabled=true;
+    try{await api("orders/"+id+"/hide",{number,restock,stage:o.stage});$("ordersBack").click();}
+    catch(e){$("status").textContent=e.message;}
+    finally{$("deleteOrder").disabled=false;}
+  };
   $("cancelOrder").hidden=o.cancelled||!!o.completed_at;
   $("cancelOrder").textContent=o.paid?"Отменить оплаченный заказ":"Отменить заказ";
   $("cancelOrder").onclick=async()=>{
@@ -684,7 +696,9 @@ async function loadReviews(pending=false,before="",focus=""){
     for(const item of page.items){
       const card=document.createElement("article"),title=document.createElement("strong");
       card.className="reviewCard";
-      title.textContent=(pending?"№"+orderNumber(item.order_id)+" · ":"")+item.name;
+      title.className="reviewByline";
+      part(title,"span",item.name);
+      part(title,"small",dateRU(item.submitted)+" · №"+item.number);
       const score=document.createElement("div"),body=document.createElement("p");
       score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
       for(let i=0;i<item.rating;i++)score.append(reviewStar());
@@ -697,6 +711,18 @@ async function loadReviews(pending=false,before="",focus=""){
             const url=URL.createObjectURL(blob);
             image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
           }).catch(()=>image.alt="Фото не загрузилось");
+      }
+      if(!pending && catalog?.admin){
+        const remove=button("Удалить отзыв",async()=>{
+          if(!confirm("Удалить отзыв к заказу №"+item.number+" вместе с фото? Выданный промокод сохранится."))return;
+          remove.disabled=true;
+          try{
+            await api("reviews/"+(item.number+Number(document.body.dataset.orderBase||0))+"/moderate",{decision:"delete"});
+            card.remove();
+            if(!list.children.length)await loadReviews();
+          }catch(e){remove.disabled=false;part(card,"small",e.message);}
+        });
+        remove.className="reviewDelete";card.append(remove);
       }
       if(pending)for(const decision of ["published","rejected"]){
         const b=document.createElement("button");b.type="button";
@@ -757,7 +783,7 @@ function profileOrders(page){
       ["Выполнен",order.completed_at],["Отменён",order.cancelled_at]];
     for(const [label,at] of events)if(at)part(more,"small",dateRU(at)+" · "+label);
     if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
-    else if(order.review){
+    else if(order.review && order.review!=="deleted"){
       part(card,"small","Отзыв · "+({pending:"на проверке",published:"опубликован",rejected:"отклонён"})[order.review]);
       if(order.body)part(more,"p",order.rating+"/5 · "+order.body);
     }

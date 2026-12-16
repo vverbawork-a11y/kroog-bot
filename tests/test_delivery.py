@@ -192,4 +192,50 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                 await shop.complete_order(req)
                 await shop.review_notifications(bot)
             bot.send_message.assert_awaited_once()
-            self.assertIn('№1 выполнен',bot.send_message.call_args.args[1])
+            self.assertNotIn('выполнен',bot.send_message.call_args.args[1])
+
+    async def test_one_review_per_buyer_and_delete(self):
+        def req(i,data=None):
+            r=self.request("POST" if data else "GET",data)
+            r.match_info["id"]=str(i)
+            return r
+        with closing(database.get_connection()) as db, db:
+            for i in [2,3]:
+                db.execute("INSERT INTO shop_orders(id,user_id,request_id,color_id,quantity,details,paid_at) VALUES(?,111,?,1,1,'{}',1)",(i,str(i)))
+        with patch.object(shop,"admin"),patch.object(shop,"identity",return_value={"id":111}):
+            for i in [1,2]:
+                await shop.complete_order(req(i))
+            data=dict(name="Тест",body="Спасибо",rating=5,publish=True)
+            await shop.review_form(req(2,data))
+            with self.assertRaises(web.HTTPNotFound):
+                await shop.review_form(req(1,data))
+            await shop.moderate_review(req(2,dict(decision="published")))
+            public=SimpleNamespace(query={})
+            item=json.loads((await shop.review_list(public)).text)["items"][0]
+            self.assertEqual(item["number"],2)
+            self.assertGreater(item["submitted"],0)
+            await shop.moderate_review(req(2,dict(decision="delete")))
+            self.assertFalse(json.loads((await shop.review_list(public)).text)["items"])
+            await shop.complete_order(req(3))
+            with closing(database.get_connection()) as db:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM reviews").fetchone()[0],1)
+                self.assertEqual(db.execute("SELECT active FROM promotions").fetchone()[0],1)
+
+    async def test_hidden_order(self):
+        import sheets_sync as sync
+        with closing(database.get_connection()) as db, db:
+            db.execute("UPDATE colors SET stock=4 WHERE id=1")
+        req=self.request("POST",dict(number=1,restock=True,stage="paid"))
+        with patch.object(shop,"identity",return_value={"id":111}),patch.object(shop.config,"ADMIN_ID",222):
+            with self.assertRaises(web.HTTPForbidden):
+                await shop.hide_order(req)
+        with patch.object(shop,"admin"):
+            await shop.hide_order(req)
+            with self.assertRaises(web.HTTPNotFound):
+                await shop.hide_order(req)
+        shop.setup()
+        with closing(database.get_connection()) as db:
+            self.assertFalse(db.execute("SELECT id FROM live_orders").fetchall())
+            self.assertEqual(db.execute("SELECT stock FROM colors WHERE id=1").fetchone()[0],5)
+        self.assertEqual(len(sync.hide_updates([["1",10],["2",10]],{"1":10})),3)
+        self.assertFalse(sync.hide_updates([["1",11]],{"1":10}))

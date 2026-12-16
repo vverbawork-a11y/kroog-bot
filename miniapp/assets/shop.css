@@ -414,3 +414,11 @@ header nav{width:100%;justify-content:space-between}
 .rpm-switch small{font-size:clamp(12px,3.2vw,14px)}
 .rpm-switch small b{display:block;font-weight:inherit}
 .rpm-switch .rpm-album i{display:inline-block;font-style:normal}
+.reviewByline{display:flex;align-items:baseline;gap:4px 10px;flex-wrap:wrap;font-weight:500;min-width:0}
+.reviewByline span{min-width:0;overflow-wrap:anywhere}
+.reviewByline small{font-size:13px;font-weight:400;opacity:.72;white-space:nowrap}
+.reviewCard .reviewDelete{justify-self:start;background:transparent;color:#852d26;font-size:14px;padding:6px 0}
+#removeOrder{margin:16px 0}
+#removeOrder summary{cursor:pointer;color:#852d26}
+#removeOrder label{display:flex;align-items:center;gap:8px;margin:12px 0}
+#removeOrder input{width:20px;height:20px;accent-color:#4a1513}

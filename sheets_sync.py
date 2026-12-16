@@ -174,6 +174,18 @@ def reconcile(orders, rows, costs, base):
     return updates + plan_updates(orders, shifted+rows[n:], costs)
 
 
+def hide_updates(rows, hidden):
+    updates = []
+    for i, row in enumerate(rows, FIRST_ROW):
+        if len(row)<2 or str(row[0]) not in hidden:
+            continue
+        if not isinstance(row[1],(int,float)) or abs(row[1]-hidden[str(row[0])]) > .00001:
+            continue
+        for a,b,width in [('B','Q',16),('Y','AB',4),('AD','AH',5)]:
+            updates.append({'range': f"'Заказы'!{a}{i}:{b}{i}", 'values': [['']*width]})
+    return updates
+
+
 def sync_once():
     # Lazy imports keep the bot usable without optional credentials.
     from google.oauth2.service_account import Credentials
@@ -211,8 +223,14 @@ def sync_once():
         with closing(database.get_connection()) as db:
             import numbering
             series_offset = numbering.offset(db)
+            db.execute("BEGIN")
+            hidden = {str(r[0]-series_offset):sheet_date(r[1]) for r in db.execute(
+                "SELECT id, created_at FROM shop_orders JOIN hidden_orders ON order_id=id")}
             orders = [dict(r,id=r['display_no']) for r in db.execute('SELECT * FROM live_orders ORDER BY id')]
-        updates = reconcile(orders, existing[1:], unit_costs, series_offset)
+        if hidden:
+            updates = hide_updates(existing[1:], hidden) + plan_updates(orders, existing[1:], unit_costs)
+        else:
+            updates = reconcile(orders, existing[1:], unit_costs, series_offset)
         # RAW prevents promotion codes from becoming spreadsheet formulas.
         updates += [{'range': "'Настройки'!C12:C13", 'values': [
             ['Подключена'], [datetime.now(MOSCOW).strftime('%d.%m.%Y %H:%M:%S')]]}]

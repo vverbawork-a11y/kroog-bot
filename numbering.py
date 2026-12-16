@@ -6,9 +6,11 @@ import time
 def setup(db):
     db.execute("""CREATE TABLE IF NOT EXISTS order_series(
         singleton INTEGER PRIMARY KEY CHECK(singleton=1), test_through INTEGER, restored_at INTEGER)""")
+    db.execute("CREATE TABLE IF NOT EXISTS hidden_orders(order_id INTEGER PRIMARY KEY, hidden_at INTEGER)")
+    db.execute("DROP VIEW IF EXISTS live_orders")
     db.execute("""CREATE VIEW IF NOT EXISTS live_orders AS
         SELECT o.*,o.id-COALESCE((SELECT test_through FROM order_series),0) AS display_no
-        FROM shop_orders o WHERE o.id>COALESCE((SELECT test_through FROM order_series),0)""")
+        FROM shop_orders o WHERE o.id NOT IN (SELECT order_id FROM hidden_orders) AND o.id>COALESCE((SELECT test_through FROM order_series),0)""")
     if offset(db):
         return
     # Match the confirmed sale and test batch, never the latest order dynamically.

@@ -31,7 +31,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-44"
+RELEASE = "2026-12-16-45"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -109,6 +109,9 @@ def setup():
             user_id INTEGER NOT NULL, bucket TEXT NOT NULL, started INTEGER NOT NULL,
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
         numbering.setup(db)
+        db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
+            SELECT a.id FROM live_orders a JOIN live_orders b ON a.user_id=b.user_id
+            JOIN reviews r ON b.id=r.order_id WHERE r.submitted IS NOT NULL)""")
 
 
 def expire_orders(db, now=None):
@@ -768,6 +771,35 @@ async def mark_paid(request):
     return web.json_response({"ok": True})
 
 
+async def hide_order(request):
+    admin(request)
+    data = await payload(request)
+    ref = request.match_info["id"]
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (ref,)).fetchone()
+        if not row:
+            raise web.HTTPNotFound(text="Заказ уже удалён.")
+        if (row["privacy_hold"] or data.get("number") != row["display_no"]
+                or type(data.get("restock")) is not bool or data.get("stage") != profiles.stage(db,row)):
+            raise web.HTTPConflict(text="Проверьте статус заказа и наличие спора.")
+        db.execute("INSERT INTO hidden_orders VALUES(?,?)",(ref,int(time.time())))
+        if not row["cancelled"] and data["restock"]:
+            db.execute("UPDATE colors SET stock=stock+? WHERE id=?",(row["quantity"],row["color_id"]))
+        if not row["paid_at"]:
+            db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?",(ref,))
+        if not row["completed_at"] and not row["cancelled"]:
+            db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='hidden',cancelled_at=? WHERE id=?",
+                       (int(time.time()),ref))
+    return web.json_response({"ok": True})
+
+
+def reviewed(db, uid):
+    return db.execute("""SELECT 1 FROM reviews r JOIN shop_orders o ON o.id=r.order_id
+        WHERE o.user_id=? AND o.id>? AND r.submitted IS NOT NULL LIMIT 1""",
+        (uid,numbering.offset(db))).fetchone() is not None
+
+
 async def complete_order(request):
     admin(request)
     with closing(database.get_connection()) as db, db:
@@ -778,7 +810,7 @@ async def complete_order(request):
         if row["cancelled"] or row["paid_at"] is None:
             raise web.HTTPConflict(text="Выполненным можно отметить только оплаченный и неотменённый заказ.")
         if row["completed_at"] is None:
-            if row["user_id"] > 0:
+            if row["user_id"] > 0 and not reviewed(db,row["user_id"]):
                 db.execute("INSERT OR IGNORE INTO reviews(order_id,state) VALUES(?,'invited')", (row["id"],))
             db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
     return web.json_response({"ok":True})
@@ -1081,6 +1113,8 @@ def review_order(db, request):
         JOIN reviews r ON r.order_id=o.id WHERE o.id=? AND o.user_id=?
         AND o.completed_at IS NOT NULL AND o.cancelled=0 AND o.personal_erased_at IS NULL""",
         (request.match_info["id"], identity(request)["id"])).fetchone()
+    if row and row["state"]=="invited" and reviewed(db,identity(request)["id"]):
+        raise web.HTTPConflict(text="Вы уже оставили отзыв.")
     if not row:
         raise web.HTTPNotFound(text="Отзыв доступен автору выполненного заказа.")
     return row
@@ -1107,6 +1141,8 @@ async def review_form(request):
         if row["state"] == "invited":
             db.execute("""UPDATE reviews SET name=?,body=?,rating=?,submitted=?,state='pending',
                 sent=0,attempt=0 WHERE order_id=?""", (name.strip(), body.strip(), rating, int(time.time()), row["id"]))
+            db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN
+                (SELECT id FROM live_orders WHERE user_id=?)""",(user["id"],))
             db.executemany("INSERT INTO review_photos(order_id,image) VALUES(?,?)",
                            [(row["id"], photo) for photo in photos])
         return web.json_response(dict(review_order(db, request)))
@@ -1128,7 +1164,7 @@ async def review_list(request):
         items = []
         for row in rows:
             ids = [x[0] for x in db.execute("SELECT id FROM review_photos WHERE order_id=? ORDER BY id", (row["order_id"],))]
-            item = dict(row, photos=ids)
+            item = dict(row, photos=ids, number=row["order_id"]-numbering.offset(db))
             if not pending:
                 item.pop("order_id")
             items.append(item)
@@ -1147,6 +1183,15 @@ async def review_photo(request):
 async def moderate_review(request):
     admin(request)
     decision = (await payload(request)).get("decision")
+    if decision == "delete":
+        ref = request.match_info["id"]
+        with closing(database.get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("""UPDATE reviews SET state='deleted',name=NULL,body=NULL,rating=NULL,sent=1
+                WHERE order_id=? AND state='published' AND order_id IN (SELECT id FROM live_orders)""",(ref,)).rowcount:
+                raise web.HTTPConflict(text="Отзыв уже недоступен.")
+            db.execute("DELETE FROM review_photos WHERE order_id=?",(ref,))
+        return web.json_response({"ok": True})
     if decision not in ("published", "rejected"):
         raise web.HTTPBadRequest()
     ref = request.match_info["id"]
@@ -1192,7 +1237,7 @@ async def review_notifications(bot):
                 message = f"Новый отзыв о заказе №{number} ждёт проверки."
                 title, key = "Проверить отзыв", "moderate"
             else:
-                message = f"Спасибо, что выбрали KROOG!\n\nПоделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ.\n\nЗаказ №{number} выполнен."
+                message = f"Спасибо, что выбрали KROOG!\n\nПоделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
                 title, key = "Оставить отзыв", "review"
             parts = urlsplit(config.MINIAPP_URL)
             query = dict(parse_qsl(parts.query))
@@ -1259,6 +1304,7 @@ def application(bot=None):
                                 "X-Content-Type-Options": "nosniff"})
 
     app.router.add_post(r"/api/orders/{id:\d+}/pickup", set_pickup)
+    app.router.add_post(r"/api/orders/{id:\d+}/hide", hide_order)
     app.router.add_get("/api/reviews", review_list)
     app.router.add_get(r"/api/reviews/{id:\d+}", review_form)
     app.router.add_post(r"/api/reviews/{id:\d+}", review_form)
