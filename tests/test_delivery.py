@@ -119,3 +119,42 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(rows),1)
                 self.assertEqual(tuple(rows[0][:3]),(111,5,1))
                 self.assertIn(rows[0][3],bot.send_message.call_args.args[1])
+
+    async def test_profile_privacy_stages_and_notifications(self):
+        import profiles
+        bot=AsyncMock()
+        with closing(database.get_connection()) as db, db:
+            profiles.setup(db)
+            profiles.save(db,111,{"name":"Тест","updates":False})
+            self.assertEqual(profiles.read(db,{"id":111},100)["name"],"Тест")
+            self.assertFalse(profiles.read(db,{"id":222},100)["orders"])
+        with patch.object(shop,"admin"):
+            await shop.advance_order(self.request("POST",{"stage":"production"}))
+            await shop.set_pickup(self.request("POST",{"pickup":True}))
+            with self.assertRaises(web.HTTPConflict):
+                await shop.advance_order(self.request("POST",{"stage":"sent"}))
+            with closing(database.get_connection()) as db, db:
+                profiles.save(db,111,{"name":"","updates":True})
+            await shop.advance_order(self.request("POST",{"stage":"ready"}))
+            await profiles.notify(bot)
+            await profiles.notify(bot)
+            bot.send_message.assert_awaited_once()
+            self.assertIn("Готов к выдаче",bot.send_message.call_args.args[1])
+            with closing(database.get_connection()) as db:
+                view=profiles.read(db,{"id":111,"first_name":"Имя"},100)
+                self.assertEqual(view["name"],"Имя")
+                self.assertEqual(view["orders"][0]["stage"],"ready")
+                self.assertEqual(view["count"],1)
+
+    async def test_profile_active_codes_and_limits(self):
+        import profiles
+        for rpm,minutes in ((33,16),(45,11)):
+            self.assertEqual(profiles.durations({"duration_a":str(minutes)},rpm),[str(minutes),None])
+            with self.assertRaises(web.HTTPBadRequest):
+                profiles.durations({"duration_b":f"{minutes}:01"},rpm)
+        with closing(database.get_connection()) as db, db:
+            for uid in (111,222):
+                shop.promotions.create(db,dict(code=f"TEST{uid}",percent=5,user_id=uid,max_uses=1))
+            self.assertEqual([p["code"] for p in profiles.read(db,{"id":111},20)["codes"]],["TEST111"])
+            db.execute("UPDATE promotions SET active=0")
+            self.assertFalse(profiles.read(db,{"id":111},20)["codes"])

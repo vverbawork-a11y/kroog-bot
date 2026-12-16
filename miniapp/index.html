@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-15-38">
-<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=38">
+<meta name="kroog-release" content="2026-12-16-39">
+<link rel="stylesheet" href="/assets/brand.css?v=18"><link rel="stylesheet" href="/assets/shop.css?v=39">
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script defer src="/assets/ambient.js?v=15"></script>
-<script defer src="/assets/shop.js?v=38"></script>
+<script defer src="/assets/shop.js?v=39"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 </head>
 <body>
@@ -15,7 +15,7 @@
   <img class="ambient-still" src="/assets/white-violet-bg.png" alt="">
   <video id="ambientVideo" data-src="/assets/white-violet-lines-hq.mp4" muted loop playsinline preload="none" tabindex="-1" disablepictureinpicture></video>
 </div>
-<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
+<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button id="profileNav" aria-label="Мой профиль"><img id="avatar" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
 <section id="shop">
 <div class="rule" id="colorHeading"><h2>Цвет винила</h2><span>12″</span></div><div id="stockHint" class="stock-intro"><p class="help">Цена указана за пластинку с базовой комплектацией.</p>
@@ -47,9 +47,12 @@
 <fieldset class="audio-setup" id="audioSetup">
 <legend>Скорость записи</legend>
 <div class="rpm-switch" role="radiogroup" aria-label="Скорость записи">
-<label><input type="radio" name="rpm" value="33" checked><span><strong>33⅓ RPM</strong><small>До 21 минуты на сторону<br>Подходит для альбомов</small></span></label>
-<label><input type="radio" name="rpm" value="45"><span><strong>45 RPM</strong><small>До 15 минут на сторону<br>Подходит для синглов и EP</small></span></label>
+<label><input type="radio" name="rpm" value="33" checked><span><strong>33⅓ RPM</strong><small>До 16 минут на сторону<br>Подходит для альбомов</small></span></label>
+<label><input type="radio" name="rpm" value="45"><span><strong>45 RPM</strong><small>До 11 минут на сторону<br>Подходит для синглов и EP</small></span></label>
 </div>
+<details id="sideTimes"><summary>Указать длительность сторон</summary>
+<div><label>Сторона A<input id="timeA" maxlength="5" placeholder="ММ:СС"></label><label>Сторона B<input id="timeB" maxlength="5" placeholder="ММ:СС"></label></div>
+<small>Необязательно. Учитывайте паузы между треками.</small></details>
 <p class="rpm-time" id="rpmTime">Обе скорости обеспечивают качественное звучание.<br><button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о различиях — в FAQ</button></p>
 </fieldset>
 <div class="options-label">Дополнительно</div>
@@ -84,6 +87,20 @@
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
+</section>
+<section id="profile" hidden>
+<h1>Мой профиль</h1>
+<p id="profileSummary"></p>
+<form id="preferences">
+<label class="contact">Имя<input id="profileName" maxlength="60" autocomplete="given-name"></label>
+<button id="saveName">Сохранить имя</button>
+<small>Очистите поле и сохраните, чтобы вернуть имя из Telegram.</small>
+<label class="line"><span>Уведомления о статусе заказа<small>Запрос адреса, приглашение оставить отзыв и промокод придут отдельно.</small></span><input id="updates" type="checkbox" checked></label>
+<small role="status" id="savedProfile"></small>
+</form>
+<h2>Мои промокоды</h2><div id="myCodes"></div>
+<h2>Мои заказы</h2><div id="myOrders"></div>
+<button id="older" hidden>Показать ещё</button>
 </section>
 <section id="review" hidden>
 <h1>Как вам пластинка?</h1>
@@ -137,7 +154,7 @@
 </article>
 <article class="faq-item" id="faqSpeed">
 <h2>7. Чем отличаются скорости 33⅓ и 45 RPM?</h2>
-<p>На пластинке 12″ при 33⅓ RPM можно разместить до 21 минуты музыки на сторону — это удобно для альбомов. При 45 RPM — до 15 минут на сторону; такой вариант часто выбирают для синглов и EP.</p>
+<p>На пластинке 12″ при 33⅓ RPM можно разместить до 16 минут музыки на сторону — это удобно для альбомов. При 45 RPM — до 11 минут на сторону; такой вариант часто выбирают для синглов и EP.</p>
 <p>Главное техническое различие — в линейной скорости движения звуковой дорожки относительно иглы. При 45 RPM она выше, что позволяет точнее передавать высокие частоты, особенно ближе к центру пластинки. Насколько эта разница заметна при домашнем прослушивании — вопрос открытый: многое зависит от самой записи и аудиосистемы.</p>
 </article>
 <article class="faq-item">
@@ -190,7 +207,7 @@
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="togglePickup" hidden>Самовывоз</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden>Самовывоз</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <label class="contact">ФИО получателя<input id="deliveryName" maxlength="150" required autocomplete="off"></label>

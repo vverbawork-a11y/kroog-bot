@@ -24,12 +24,13 @@ import colours
 import config
 import database
 import promotions
+import profiles
 import sheets_sync
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-15-38"
+RELEASE = "2026-12-16-39"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -73,6 +74,7 @@ def setup():
                                   ("personal_erased_at", "INTEGER"), ("privacy_hold", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
+        profiles.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS reviews (
             order_id INTEGER PRIMARY KEY, state TEXT NOT NULL, name TEXT, body TEXT,
             rating INTEGER, submitted INTEGER, promo_id INTEGER, sent INTEGER DEFAULT 0,
@@ -168,6 +170,7 @@ def erase_order_personal(db, row, now, reason):
     erase_materials(db,row,now,reason)
     erase_delivery(db,row,now,reason)
     db.execute("DELETE FROM review_photos WHERE order_id=?", (row["id"],))
+    db.execute("DELETE FROM order_progress WHERE order_id=?", (row["id"],))
     db.execute("DELETE FROM reviews WHERE order_id=?", (row["id"],))
     details = json.loads(row["details"])
     financial = {k:v for k,v in details.items() if k in FINANCIAL_FIELDS}
@@ -498,6 +501,7 @@ async def place(request):
         rpm = data.get("rpm", 33)
         if type(rpm) is not int or rpm not in (33, 45):
             raise web.HTTPBadRequest(text="Выберите скорость 33⅓ или 45 RPM.")
+        durations = profiles.durations(data, rpm)
         tracklists = {}
         for side in ("a", "b"):
             raw = data.get("tracks_" + side, "")
@@ -536,7 +540,7 @@ async def place(request):
                 details = dict(
                     consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
-                    files=files, rpm=rpm, tracklist_a=tracklists["a"],
+                    files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
                 )
                 db.execute("UPDATE colors SET stock=stock-? WHERE id=?", (qty, color_id))
@@ -691,6 +695,7 @@ async def manager_orders(request):
             "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason,completed_at "
             "FROM shop_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
+        stages = {r["id"]:profiles.stage(db,r) for r in rows}
         count = db.execute("SELECT COUNT(*) FROM shop_orders").fetchone()[0]
         active = db.execute("SELECT COUNT(*) FROM shop_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
         test_count = db.execute("SELECT COUNT(*) FROM shop_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
@@ -707,7 +712,7 @@ async def manager_orders(request):
                            color=details.get("color", "Цвет не указан"),
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
-                           notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
+                           stage=stages[row["id"]], notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
                            completed_at=row["completed_at"]))
     return web.json_response({"orders": orders, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
@@ -731,7 +736,7 @@ async def manager_order(request):
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled,
-                                      pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
+                                      stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
                                       expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
                                       materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
@@ -751,6 +756,8 @@ async def mark_paid(request):
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
         if row["paid_at"] is None:
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
+            if row["pickup"]:
+                profiles.record(db,row,"paid")
         # Atomic with payment confirmation: retries must not enqueue duplicate requests.
         if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
             db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
@@ -987,6 +994,36 @@ async def notify_once(bot):
             logging.warning("Colour inquiry %s pending (%s)", inquiry_row["id"], type(exc).__name__)
 
 
+async def my_profile(request):
+    user = identity(request)
+    before = request.query.get("before","9223372036854775807")
+    if not re.fullmatch("[0-9]{1,19}",before) or int(before)>9223372036854775807:
+        raise web.HTTPBadRequest()
+    data = await payload(request) if request.method=="POST" else None
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_orders(db)
+        if data is not None:
+            profiles.save(db,user["id"],data)
+        return web.json_response(profiles.read(db,user,int(before)))
+
+
+async def advance_order(request):
+    admin(request)
+    target = (await payload(request)).get("stage")
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM shop_orders WHERE id=?", (request.match_info["id"],)).fetchone()
+        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or row["user_id"]<=0:
+            raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
+        current = profiles.stage(db,row)
+        transitions = {"paid":"production","production":"ready" if row["pickup"] else "sent"}
+        if target != transitions.get(current,"") or target not in profiles.STAGES:
+            raise web.HTTPConflict(text="Обновите карточку заказа.")
+        profiles.record(db,row,target)
+    return web.json_response({"ok":True})
+
+
 async def set_pickup(request):
     admin(request)
     pickup = (await payload(request)).get("pickup")
@@ -998,6 +1035,8 @@ async def set_pickup(request):
         if not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPConflict(text="Заказ закрыт.")
         if bool(row["pickup"]) != pickup:
+            if profiles.stage(db,row) in ("sent","ready"):
+                raise web.HTTPConflict(text="Способ получения уже зафиксирован.")
             if pickup:
                 erase_delivery(db, row, int(time.time()), "pickup")
             elif row["paid_at"]:
@@ -1043,6 +1082,9 @@ def review_order(db, request):
 async def review_form(request):
     with closing(database.get_connection()) as db:
         row = review_order(db, request)
+        user = identity(request)
+        saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (user["id"],)).fetchone()
+        row = dict(row, default_name=saved[0] if saved and saved[0] else user.get("first_name","")[:60])
     if request.method == "GET" or row["state"] != "invited":
         return web.json_response(dict(row))
     data = await payload(request)
@@ -1136,7 +1178,7 @@ async def review_notifications(bot):
                 continue
         markup = None
         if state == "published":
-            message = f"Спасибо! Отзыв опубликован. Ваш личный промокод на скидку 5% на следующий заказ — {code}. Действует один раз в течение 90 дней с публикации."
+            message = f"Спасибо за отзыв! Мы его опубликовали. Ваш личный промокод на скидку 5% на следующий заказ — {code}. Действует один раз в течение 90 дней с публикации. Промокод также можно найти в разделе «Мой профиль»."
         else:
             if state == "pending":
                 target = config.ADMIN_ID
@@ -1164,6 +1206,7 @@ async def notify_orders(bot):
         try:
             await notify_once(bot)
             await review_notifications(bot)
+            await profiles.notify(bot)
         except Exception as exc:
             logging.warning("Notification worker will retry (%s)", type(exc).__name__)
         await asyncio.sleep(5)
@@ -1220,6 +1263,9 @@ def application():
     app.router.add_post(r"/api/orders/{id:\d+}/delivery", manager_delivery)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
+    app.router.add_get("/api/profile", my_profile)
+    app.router.add_post("/api/profile", my_profile)
+    app.router.add_post(r"/api/orders/{id:\d+}/stage", advance_order)
     app.router.add_get("/api/orders", manager_orders)
     app.router.add_post("/api/orders", place)
     app.router.add_post("/api/quote", quote_order)

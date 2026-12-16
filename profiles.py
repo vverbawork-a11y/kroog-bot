@@ -1,0 +1,137 @@
+"""Private customer history, preferences and production progress."""
+import json
+import re
+import time
+from contextlib import closing
+
+from aiohttp import web
+
+import database
+import promotions
+
+STAGES = {"production": "В производстве", "ready": "Готов к выдаче", "sent": "Отправлен"}
+LIMITS = {33: 16, 45: 11}
+
+
+def durations(data, rpm):
+    result = []
+    for side in "ab":
+        value = data.get("duration_" + side, "")
+        if value == "":
+            result.append(None)
+            continue
+        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{1,2}(:[0-5][0-9])?", value):
+            raise web.HTTPBadRequest(text="Укажите время в формате ММ:СС.")
+        minutes, _, seconds = value.partition(":")
+        if int(minutes)*60 + int(seconds or 0) > LIMITS[rpm]*60:
+            raise web.HTTPBadRequest(text=f"Сторона {side.upper()} превышает лимит {LIMITS[rpm]} минут.")
+        result.append(value)
+    return result
+
+
+def setup(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS customer_profiles(
+        user_id INTEGER PRIMARY KEY, name TEXT, updates INTEGER NOT NULL DEFAULT 1)""")
+    db.execute("""CREATE TABLE IF NOT EXISTS order_progress(
+        order_id INTEGER, stage TEXT, changed INTEGER, sent INTEGER, attempt INTEGER DEFAULT 0,
+        PRIMARY KEY(order_id, stage))""")
+    db.execute("CREATE INDEX IF NOT EXISTS progress_pending ON order_progress(sent,attempt)")
+    db.execute("""CREATE TRIGGER IF NOT EXISTS record_cancellation AFTER UPDATE OF cancelled ON shop_orders
+        WHEN NEW.cancelled=1 AND OLD.cancelled=0 AND NEW.user_id>0
+        BEGIN INSERT OR IGNORE INTO order_progress(order_id,stage,changed,sent)
+        VALUES(NEW.id,'cancelled',strftime('%s','now'),COALESCE(
+        (SELECT 1-updates FROM customer_profiles WHERE user_id=NEW.user_id),0)); END""")
+
+
+def enabled(db, uid):
+    row = db.execute("SELECT updates FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
+    return not row or bool(row[0])
+
+
+def record(db, row, stage):
+    db.execute("""INSERT OR IGNORE INTO order_progress(order_id,stage,changed,sent)
+        VALUES(?,?,?,?)""", (row["id"], stage, int(time.time()), int(not enabled(db,row["user_id"]))))
+
+
+def progress(db, row):
+    return [dict(x) for x in db.execute("""SELECT stage,changed FROM order_progress
+        WHERE order_id=? ORDER BY changed,rowid""", (row["id"],))]
+
+
+def stage(db, row):
+    if row["cancelled"]:
+        return "cancelled"
+    if row["completed_at"]:
+        return "completed"
+    events = progress(db, row)
+    return events[-1]["stage"] if events else ("paid" if row["paid_at"] else "waiting")
+
+
+def save(db, uid, data):
+    if "name" in data:
+        name = data["name"]
+        if not isinstance(name, str) or len(name)>60 or any(ord(c)<32 for c in name):
+            raise web.HTTPBadRequest(text="Укажите имя до 60 символов.")
+        db.execute("""INSERT INTO customer_profiles(user_id,name) VALUES(?,?)
+            ON CONFLICT(user_id) DO UPDATE SET name=excluded.name""", (uid,name.strip() or None))
+    if "updates" in data:
+        if type(data["updates"]) is not bool:
+            raise web.HTTPBadRequest()
+        db.execute("""INSERT INTO customer_profiles(user_id,updates) VALUES(?,?)
+            ON CONFLICT(user_id) DO UPDATE SET updates=excluded.updates""",(uid,data["updates"]))
+        if not data["updates"]:
+            db.execute("""UPDATE order_progress SET sent=1 WHERE sent=0 AND order_id IN
+                (SELECT id FROM shop_orders WHERE user_id=?)""",(uid,))
+
+
+def read(db, user, before):
+    uid = user["id"]
+    saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
+    name = saved[0] if saved and saved[0] else user.get("first_name","")[:60]
+    count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
+        FROM shop_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
+    codes = []
+    for p in db.execute("SELECT * FROM promotions WHERE user_id=? AND active=1 ORDER BY id DESC",(uid,)):
+        try:
+            promotions.validate(db,p["code"],uid)
+        except promotions.PromoError:
+            continue
+        codes.append({k:p[k] for k in ("code","percent","expires_at")})
+    orders = []
+    rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM shop_orders o
+        LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id=? AND o.id<?
+        AND o.personal_erased_at IS NULL ORDER BY o.id DESC LIMIT 21""",(uid,before)).fetchall()
+    for row in rows[:20]:
+        details = json.loads(row["details"])
+        item = {key:row[key] for key in ("id","created_at","quantity","pickup","paid_at","completed_at",
+            "cancelled_at","review","rating","body","color_id")}
+        item.update({k:details.get(k) for k in ("color","rpm","total","label","rush","sleeve",
+                                                 "tracklist_a","tracklist_b","durations")})
+        orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))
+    return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes,
+                orders=orders, before=orders[-1]["id"] if len(rows)>20 else None)
+
+
+async def notify(bot):
+    labels = dict(STAGES,paid="Оплачен · самовывоз",cancelled="Отменён")
+    now = int(time.time())
+    with closing(database.get_connection()) as db:
+        pending = db.execute("""SELECT order_id,stage FROM order_progress
+            WHERE sent=0 AND attempt<=? ORDER BY attempt,changed LIMIT 25""",(now-300,)).fetchall()
+    for ref, key in pending:
+        with closing(database.get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM shop_orders WHERE id=?",(ref,)).fetchone()
+            if (not row or row["user_id"]<=0 or not enabled(db,row["user_id"])
+                    or stage(db,row)!=key or (key=="paid" and not row["pickup"])):
+                db.execute("UPDATE order_progress SET sent=1 WHERE order_id=? AND stage=?", (ref,key))
+                continue
+            if not db.execute("""UPDATE order_progress SET attempt=? WHERE order_id=? AND stage=?
+                AND sent=0 AND attempt<=?""",(now,ref,key,now-300)).rowcount:
+                continue
+        try:
+            await bot.send_message(row["user_id"], f"Заказ №{ref} · {labels[key]}", parse_mode=None)
+        except Exception:
+            continue
+        with closing(database.get_connection()) as db, db:
+            db.execute("UPDATE order_progress SET sent=1 WHERE order_id=? AND stage=?", (ref,key))
