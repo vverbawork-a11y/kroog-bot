@@ -1,5 +1,7 @@
 """Telegram Mini App: catalog, durable reservations and manager notifications."""
 import asyncio
+import gzip
+from functools import lru_cache
 import hashlib
 import hmac
 import json
@@ -31,7 +33,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-16-45"
+RELEASE = "2026-12-16-46"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1269,6 +1271,17 @@ def application(bot=None):
     app.cleanup_ctx.append(reservation_worker)
     app.cleanup_ctx.append(privacy_worker)
     app.cleanup_ctx.append(sheets_sync.worker)
+    @lru_cache(maxsize=10)
+    def packed(data):
+        return gzip.compress(data, compresslevel=6, mtime=0)
+
+    def startup_response(request, data, mime, cache):
+        headers = {"Vary":"Accept-Encoding", "Cache-Control":cache}
+        if re.search(r"(?:^|,)\s*gzip\s*(?:,|$)", request.headers.get("Accept-Encoding",""), re.I):
+            data = packed(data)
+            headers["Content-Encoding"] = "gzip"
+        return web.Response(body=data, content_type=mime, charset="utf-8", headers=headers)
+
     async def home(request):
         # Telegram WebView and proxy caches must not keep obsolete app HTML.
         html = (APP / "index.html").read_text(encoding="utf-8")
@@ -1278,11 +1291,24 @@ def application(bot=None):
         if re.fullmatch(r"[0-9a-f]{40}", commit):
             html = re.sub(r'(/assets/[^"<>?]+\.(?:css|js))(?:\?v=[^"<>]*)?',
                           lambda match: match[1] + "?v=" + commit, html)
-        return web.Response(text=html, content_type="text/html", headers={
-            "Cache-Control": "no-store, no-cache, must-revalidate",
+        page = startup_response(request,html.encode(),"text/html","no-store, no-cache, must-revalidate")
+        page.headers.update({
             "Pragma": "no-cache",
             "Expires": "0",
         })
+        return page
+
+    scripts = {name:(APP/"assets"/name).read_bytes() for name in
+               ("shop.js","shop.css","ambient.js","brand.css","typography.js")}
+
+    async def startup_asset(request):
+        name = request.path.rsplit("/",1)[1]
+        mime = "text/css" if name.endswith(".css") else "application/javascript"
+        return startup_response(request,scripts[name],mime,"public, max-age=86400")
+
+    for name in scripts:
+        app.router.add_get("/assets/"+name, startup_asset)
+
     async def release(request):
         status = {"enabled": False}
         status_path = os.getenv("KROOG_DEPLOY_STATUS")

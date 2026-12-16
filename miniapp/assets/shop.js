@@ -1,6 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const tg = window.Telegram?.WebApp;
+// Only forward the signed launch string to our own API. The server verifies it.
+const launchData=new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+let tg=window.Telegram?.WebApp;
+if(!tg?.initData && launchData)tg={initData:launchData};
 const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
 const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
@@ -869,8 +872,14 @@ function offers(codes=[]){
   }
 }
 async function start(){
-  tg?.ready();tg?.expand();loadAvatar();display("shop");startBackground();
-  if (!tg?.initData) {$("status").textContent="Откройте приложение из меню @kroog_vinyl_bot.";return;}
+  try{tg?.ready?.();tg?.expand?.();}catch{}
+  display("shop");
+  if(!tg?.initData && !window.Telegram?.WebApp){
+    for(let i=0;i<40&&!window.Telegram?.WebApp;i++)await new Promise(r=>setTimeout(r,100));
+    tg=window.Telegram?.WebApp;
+  }
+  if (!tg?.initData) throw Error("Откройте магазин кнопкой «Заказать» в @kroog_vinyl_bot.");
+  $("bootText").textContent="Загружаем данные…";
   try {
     const params=new URLSearchParams(location.search),delivery=params.get("delivery");
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
@@ -882,6 +891,16 @@ async function start(){
     }
     const id=params.get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);
   }
-  catch(e){$("status").textContent=e.message;}
+  catch(e){throw e;}
 }
-start();
+start().then(()=>{
+  clearTimeout(window.kroogTimer);
+  $("boot").remove();
+  window.kroogStarted=true;
+  loadAvatar().catch(()=>{});
+  try{window.startBackground?.();}catch{}
+}).catch(e=>{
+  $("bootText").textContent=e.message||"Не удалось открыть магазин.";
+  $("bootRetry").hidden=false;
+  window.kroogReady();
+});
