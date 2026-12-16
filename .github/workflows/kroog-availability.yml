@@ -1,0 +1,29 @@
+name: KROOG public availability
+on:
+  push:
+    branches: [codex/kroog-availability-dec17]
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check public HTTPS and store entry
+        run: |
+          python3 - <<'PY'
+          import ssl,socket,time,http.client
+          host="195.208.124.200"
+          for path in ["/api/release","/"]:
+              start=time.monotonic()
+              conn=http.client.HTTPSConnection(host,timeout=12,context=ssl.create_default_context())
+              try:
+                  conn.connect()
+                  cert=conn.sock.getpeercert()
+                  print("verified",cert["notAfter"],conn.sock.version())
+                  conn.request("GET",path)
+                  r=conn.getresponse()
+                  print(path,r.status,r.getheader("Content-Type"),round(time.monotonic()-start,2),len(r.read()))
+                  assert r.status==200
+              finally:
+                  conn.close()
+          PY
