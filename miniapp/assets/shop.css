@@ -1,5 +1,5 @@
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Regular"),url("regular.woff2") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:local("ABC Monument Grotesk Cyrillic Medium"),url("medium.woff2") format("woff2");font-weight:500;font-display:swap}
+@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:url("regular.woff2?v=43") format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:url("medium.woff2?v=43") format("woff2");font-weight:500;font-display:swap}
 
 /* Layout and shape values live in brand.css. Keep one rule per component. */
 *{box-sizing:border-box}
@@ -26,7 +26,7 @@ header img{height:auto}
 nav{display:flex;align-items:center;gap:var(--kroog-space-1)}
 main{padding-top:var(--kroog-space-6);padding-bottom:var(--kroog-space-12)}
 main>section{min-width:0;margin:0;padding:0}
-button,input,textarea,a{font:inherit;color:inherit}
+button,input,textarea,select,a{font:inherit;color:inherit}
 button{
   cursor:pointer;border:1px solid #4a151344;border-radius:var(--kroog-radius);
   background:transparent;padding:var(--kroog-space-2) var(--kroog-space-3);

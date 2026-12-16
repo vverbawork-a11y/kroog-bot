@@ -388,7 +388,7 @@ $("form").onsubmit=async e=>{
       duration_a:$("timeA").value.trim(),duration_b:$("timeB").value.trim(),rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
-    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. Если нужна доставка, после подтверждения оплаты вы получите запрос данных для отправки.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты бот пришлёт форму для доставки через СДЭК.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
@@ -739,7 +739,7 @@ async function loadReviews(pending=false,before="",focus=""){
 $("reviewManager").ontoggle=()=>{const manager=$("reviewManager");
   if(manager.open)loadReviews(true,"",manager.dataset.focus||"");
   delete manager.dataset.focus;};
-const stageNames={waiting:"Ожидает оплаты",paid:"Оплачен",production:"В производстве",ready:"Готов к выдаче",sent:"Отправлен",completed:"Выполнен",cancelled:"Отменён"};
+const stageNames={waiting:"Ожидает оплаты",paid:"Оплачен",production:"В производстве",ready:"Заказ готов",sent:"Отправлен",completed:"Выполнен",cancelled:"Отменён"};
 const dateRU=value=>new Date(typeof value==="number"?value*1000:value.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
 function part(parent,tag,text){
   const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
@@ -757,7 +757,7 @@ function profileOrders(page){
     part(card,"strong",stageNames[order.stage]);
     part(card,"p",[order.color+" × "+order.quantity,order.total!=null?money(order.total):""].join(" · "));
     const more=part(card,"details","");part(more,"summary","Состав и история");
-    part(more,"p",[(order.rpm||33)+" RPM",order.pickup?"Самовывоз":"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
+    part(more,"p",[(order.rpm||33)+" RPM",!order.pickup&&"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
     for(const [i,tracks] of [order.tracklist_a,order.tracklist_b].entries()){
       const line=[order.durations?.[i],tracks?.join(", ")].filter(Boolean).join(" · ");
       if(line)part(more,"p",(i?"B · ":"A · ")+line);

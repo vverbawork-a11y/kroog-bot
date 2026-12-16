@@ -139,7 +139,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             await profiles.notify(bot)
             await profiles.notify(bot)
             bot.send_message.assert_awaited_once()
-            self.assertIn("Готов к выдаче",bot.send_message.call_args.args[1])
+            self.assertIn("Заказ готов",bot.send_message.call_args.args[1])
             with closing(database.get_connection()) as db:
                 view=profiles.read(db,{"id":111,"first_name":"Имя"},100)
                 self.assertEqual(view["name"],"Имя")

@@ -9,7 +9,7 @@ from aiohttp import web
 import database
 import promotions
 
-STAGES = {"production": "В производстве", "ready": "Готов к выдаче", "sent": "Отправлен"}
+STAGES = {"production": "В производстве", "ready": "Заказ готов", "sent": "Отправлен"}
 LIMITS = {33: 16, 45: 11}
 
 
@@ -118,7 +118,7 @@ def read(db, user, before):
 
 
 async def notify(bot):
-    labels = dict(STAGES,paid="Оплачен · самовывоз",cancelled="Отменён")
+    labels = dict(STAGES,paid="Оплачен",cancelled="Отменён")
     now = int(time.time())
     with closing(database.get_connection()) as db:
         pending = db.execute("""SELECT order_id,stage FROM order_progress
