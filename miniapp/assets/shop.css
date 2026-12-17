@@ -425,3 +425,12 @@ header nav{width:100%;justify-content:space-between}
 
 #profileNav{display:grid;place-items:center;flex-shrink:0}
 #avatar[src*="mascot"]{width:30px;height:34px;padding:0;object-fit:contain;object-position:center;overflow:visible}
+
+@media(min-width:800px){
+  body[data-website] header,body[data-website] main:has(#colors:not([hidden])):has(#shop:not([hidden])){max-width:1160px}
+  body[data-website] #colors{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+  body[data-website] #form{max-width:680px;margin-inline:auto}
+}
+@media(min-width:1080px){
+  body[data-website] #colors{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
