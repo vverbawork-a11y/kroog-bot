@@ -74,12 +74,17 @@ let extras=[], picking="", policyTimer, policyEpoch=0, lastQuote=null;
 function lines(){
   return [{color:color.id,quantity:$("qty").valueAsNumber},...extras.map(x=>({...x}))];
 }
+function colourLabel(c){return c.name+" · "+money(c.price)+" за шт. · в наличии "+c.stock;}
 function drawExtras(){
+  $("firstLabel").textContent=extras.length?colourLabel(color):"Количество";
+  $("selectedName").textContent=extras.length?"Состав тиража":color.name+" · доступно к заказу "+color.stock+" шт.";
+  $("changeColor").hidden=extras.length>0;
+  $("firstColor").classList.toggle("single",!extras.length);
   $("extraColors").replaceChildren();
   for(const line of extras){
     const c=catalog.colors.find(x=>x.id===line.color);
     const row=document.createElement("div");row.className="mixRow";
-    const name=document.createElement("strong");name.textContent=c.name+" · "+money(c.price)+" / шт.";
+    const name=document.createElement("strong");name.textContent=colourLabel(c);
     const counter=document.createElement("div");counter.className="counter";
     const input=document.createElement("input");
     Object.assign(input,{type:"number",min:1,max:c.stock,step:1,required:true,value:line.quantity});
@@ -111,7 +116,7 @@ const removeFirst=button("Убрать",()=>{
   const next=extras.shift();$("qty").value=next.quantity;
   choose(catalog.colors.find(c=>c.id===next.color),true);
 });
-removeFirst.id="removeFirst";removeFirst.className="text-back";$("changeColor").after(removeFirst);
+removeFirst.id="removeFirst";$("firstColor").append(removeFirst);
 function conditions(q){
   return q.reserved ? "Резерв на "+q.reserve_hours+(q.reserve_hours===6?" часов.":" часа.") :
     "Без резерва. Заготовки остаются в продаже до подтверждения оплаты. Срок заявки — 24 часа.";
@@ -156,9 +161,9 @@ function prices() {
 }
 function choose(c, fromClick=false) {
   if(fromClick && picking==="add"){extras.push({color:c.id,quantity:1});c=color;}
-  if(fromClick && picking==="replace")$("qty").value=1;
+
   if (fromClick) {stopPick();choosing=false;requestId=null;}
-  $("selectedName").textContent=c.name+" · доступно к заказу "+c.stock+" шт.";
+
   $("colors").hidden=!choosing;
   $("colorHeading").hidden=!choosing;
   $("stockHint").hidden=!choosing;
@@ -671,7 +676,7 @@ async function detail(id) {
   };
 }
 async function openShop(){stopPick();extras=[];$("qty").value=1;choosing=true;display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
-$("changeColor").onclick=()=>extras.length?pick("replace"):openShop();$("shopNav").onclick=openShop;$("back").onclick=openShop;
+$("changeColor").onclick=openShop;$("shopNav").onclick=openShop;$("back").onclick=openShop;
 $("aboutNav").onclick=()=>display("about");
 $("worksNav").onclick=()=>{display("works");loadReviews();};
 $("faqNav").onclick=()=>display("faq");
@@ -918,7 +923,7 @@ $("profileNav").onclick=async()=>{
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent=(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
+    $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Для доступа к истории подтвердите почту при оформлении заказа.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
     $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
@@ -1010,7 +1015,7 @@ $("sendCode").onclick=async()=>{
 $("verifyCode").onclick=async()=>{
   try{
     await api("email/check",{contact:$("contact").value,code:$("mailCode").value.trim()});
-    $("sendCode").hidden=true;$("mailStatus").textContent="Почта подтверждена.";$("checkCode").hidden=true;
+    catalog.email_verified=true;$("sendCode").hidden=true;$("mailStatus").textContent="Почта подтверждена.";$("checkCode").hidden=true;
     $("mailCode").value="";prices();
   }catch(e){$("mailStatus").textContent=e.message;}
 };
