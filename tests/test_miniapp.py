@@ -86,7 +86,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             response=await self.client.post("/api/orders/cancel-tests",json=payload,headers=self.headers(42))
             self.assertEqual(response.status,200,await response.text())
             self.assertEqual((await response.json())["cancelled"],expected)
-            self.assertEqual(database.get_color(1)["stock"],19)
+            self.assertEqual(database.get_color(1)["stock"],20)  # Eighth order had no reservation.
         with database.get_connection() as db:
             self.assertEqual([r[0] for r in db.execute("SELECT cancelled FROM shop_orders ORDER BY id")],[1]*7+[0])
 
