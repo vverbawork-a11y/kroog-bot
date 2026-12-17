@@ -1,25 +1,13 @@
-# Google Sheets accounting
+# Archived Google Sheets integration
 
-The optional worker mirrors orders every 30 seconds. Failed exchanges retry;
-SQLite remains the source of truth and orders do not depend on Google availability.
-No bot token or Google private key belongs in this repository.
+As of release 54 the shop uses the local finance module and SQLite on the VPS.
+There is no scheduled spreadsheet import or export, even with old credentials.
+The last sync time and status in the archived sheet are historical.
+Manage costs and expenses in Finance. New databases require local cost settings.
+The remaining module is retained for legacy reconciliation tests.
 
-## Activation
+## Historical layout
 
-1. In a Google Cloud project, enable Google Sheets API. Create a service account
-   with no project roles; create its JSON key. Keep the key private.
-2. Share only the accounting spreadsheet with that account's `client_email`, as Editor.
-3. In BotHost environment variables set `GOOGLE_SHEETS_ID` to the spreadsheet ID
-   and `GOOGLE_SERVICE_ACCOUNT_JSON` to the full JSON key. Restart/update the bot.
-4. Check Настройки C12 reads «Подключена» and C13 shows a current Moscow timestamp.
-   Create a test order, mark it paid or cancel it and verify the same row updates.
-   Do not mark real unpaid orders paid merely to test the connection.
-
-Without both variables the worker is disabled. Google credentials are scoped to
-Sheets, not Drive. Do not share other spreadsheets with this service account.
-Only one bot process should sync a given database/workbook.
-
-## Layout contract
 
 Заказы row 7 has headers; rows 8–1007 support 1000 orders.
 B:H are bot-owned: internal order ID, created Moscow time, pre-discount subtotal,

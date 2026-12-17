@@ -30,13 +30,12 @@ import profiles
 import reservations
 import verification
 import numbering
-import sheets_sync
 import finance
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-53"
+RELEASE = "2026-12-17-54"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1314,7 +1313,6 @@ def application(bot=None, *, website=None):
     if not website:
         app.cleanup_ctx.append(reservation_worker)
         app.cleanup_ctx.append(privacy_worker)
-        app.cleanup_ctx.append(sheets_sync.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)

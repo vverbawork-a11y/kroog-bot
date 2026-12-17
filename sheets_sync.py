@@ -1,16 +1,15 @@
-"""Optional one-way, retryable order mirror. Google never controls bot state.
+"""Legacy export helpers. No background sync is registered.
 
 B:H, Y:AB and AD:AH belong to this worker; I:Q are manager inputs.
 R:X and AC are spreadsheet formulas. The estimate in AB is a per-order snapshot.
 One worker per bot/database. IDs, not row offsets, identify existing orders.
 """
-import asyncio
 import json
 import logging
 import math
 import os
 import re
-from contextlib import closing, suppress
+from contextlib import closing
 from datetime import datetime, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
@@ -245,24 +244,3 @@ def sync_once():
         response.raise_for_status()
 
 
-async def worker(app):
-    if not (os.getenv('GOOGLE_SHEETS_ID') and os.getenv('GOOGLE_SERVICE_ACCOUNT_JSON')):
-        yield
-        return
-    async def run():
-        failures = 0
-        while True:
-            try:
-                await asyncio.to_thread(sync_once)
-                failures = 0
-            except Exception as error:
-                failures += 1
-                # Do not log response bodies, credentials or customer details.
-                reason = str(error) if isinstance(error, SyncValidationError) else type(error).__name__
-                LOG.warning('Google Sheets sync pending; retrying (%s)', reason)
-            await asyncio.sleep(min(30 * 2 ** min(failures, 4), 300))
-    task = asyncio.create_task(run())
-    yield
-    task.cancel()
-    with suppress(asyncio.CancelledError):
-        await task
