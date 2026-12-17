@@ -18,15 +18,7 @@ URGENT_SURCHARGE_PERCENT = 25
 
 def discount_percent(quantity: int) -> int:
     """Процент скидки в зависимости от тиража (пороговый)."""
-    if quantity >= 50:
-        return 20
-    if quantity >= 25:
-        return 15
-    if quantity >= 10:
-        return 10
-    if quantity >= 5:
-        return 5
-    return 0
+    return 10 if quantity >= 25 else 5 if quantity >= 10 else 0
 
 
 def calculate(
