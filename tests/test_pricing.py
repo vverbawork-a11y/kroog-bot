@@ -37,8 +37,12 @@ class PackagePricingTests(unittest.TestCase):
     def test_quantity_discount_uses_the_packaged_unit_price(self):
         result=calculator.calculate(True,5,False,False)
         self.assertEqual(result["subtotal"],25000)
-        self.assertEqual(result["discount_rub"],1250)
-        self.assertEqual(result["total"],23750)
+        self.assertEqual(result["discount_rub"],0)
+        self.assertEqual(result["total"],25000)
+        result=calculator.calculate(True,10,False,False)
+        self.assertEqual(result["subtotal"],50000)
+        self.assertEqual(result["discount_rub"],2500)
+        self.assertEqual(result["total"],47500)
 
 
 if __name__ == "__main__":
