@@ -35,7 +35,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-51"
+RELEASE = "2026-12-17-52"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -404,7 +404,11 @@ async def catalog(request):
     ))
     with closing(database.get_connection()) as db:
         codes = profiles.active_codes(db, user["id"])
+        needs_delivery = db.execute("""SELECT 1 FROM live_orders o JOIN shop_delivery d ON d.order_id=o.id
+            WHERE o.user_id=? AND o.cancelled=0 AND o.paid_at IS NOT NULL AND o.completed_at IS NULL
+            AND o.personal_erased_at IS NULL AND d.fields IS NULL LIMIT 1""",(user["id"],)).fetchone()
     return web.json_response({
+        "needs_delivery": bool(needs_delivery),
         "email_verified": "limit_owner" in request, "codes": codes, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
@@ -718,6 +722,15 @@ async def manager_orders(request):
             "SELECT id,quantity,details,cancelled,paid_at,expires_at,notified,created_at,cancel_reason,completed_at "
             "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
+        notices = [] if before else [dict(r) for r in db.execute("""
+            SELECT id,'order' kind,CAST(strftime('%s',created_at) AS INTEGER) at_time FROM live_orders
+                WHERE cancelled=0 AND personal_erased_at IS NULL
+            UNION ALL SELECT o.id,'address',d.submitted_at FROM live_orders o JOIN shop_delivery d ON d.order_id=o.id
+                WHERE d.fields IS NOT NULL AND o.cancelled=0 AND o.personal_erased_at IS NULL
+            UNION ALL SELECT o.id,'moderate',r.submitted FROM live_orders o JOIN reviews r ON r.order_id=o.id
+                WHERE r.state='pending' AND o.personal_erased_at IS NULL
+            UNION ALL SELECT id,'inquiry',CAST(strftime('%s',created_at) AS INTEGER) FROM shop_inquiries
+                WHERE deleted_at IS NULL ORDER BY at_time DESC,id DESC LIMIT 30""")]
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
         count = db.execute("SELECT COUNT(*) FROM live_orders").fetchone()[0]
         active = db.execute("SELECT COUNT(*) FROM live_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
@@ -737,7 +750,7 @@ async def manager_orders(request):
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
                            stage=stages[row["id"]], notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
                            completed_at=row["completed_at"]))
-    return web.json_response({"orders": orders, "count": count, "active": active,
+    return web.json_response({"orders": orders, "notices": notices, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
 
@@ -974,45 +987,12 @@ async def download_artwork(request):
 
 async def notify_once(bot):
     """Try each pending notification independently; never mark failed sends as sent."""
-    from aiogram.exceptions import TelegramBadRequest
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
     with closing(database.get_connection()) as db:
-        orders = db.execute(
-            "SELECT id,display_no,details,expires_at,quantity FROM live_orders "
-            "WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
+        orders = db.execute("SELECT id FROM live_orders WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
     for order in orders:
         ref = order["id"]
-        number = order["display_no"]
         try:
-            o = json.loads(order["details"])
-            options = ", ".join(title for k,title in (
-                ("sleeve","конверт с дизайном заказчика"),
-                ("label","яблоко с дизайном заказчика"),
-                ("rush","вне очереди")) if o.get(k)) or "без доплат"
-            message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
-                       f"Итого {o.get('total', '—')} ₽")
-            if not o.get("reserved",True):
-                message += "\nБез резерва · списание при подтверждении оплаты"
-            elif order["expires_at"]:
-                from zoneinfo import ZoneInfo
-                message += datetime.fromtimestamp(order["expires_at"],ZoneInfo("Europe/Moscow")).strftime("\nРезерв до %d.%m %H:%M МСК")
-            if o.get("sleeve") or o.get("label"):
-                message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
-            if o.get("promo_applied"):
-                message += f"\nПромокод: {o.get('promo_code', '')} ({o.get('promo_percent', '')}%)"
-            message += f"\nСкорость: {o.get('rpm', 33)} RPM"
-            from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-            parts = urlsplit(config.MINIAPP_URL)
-            query = dict(parse_qsl(parts.query, keep_blank_values=True))
-            query["order"] = str(ref)
-            link = WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
-            try:
-                await bot.send_message(config.ADMIN_ID, message, parse_mode=None,
-                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text="Открыть заказ",web_app=link)]]))
-            except TelegramBadRequest:
-                # Invalid WebApp button must not prevent delivery of the order itself.
-                await bot.send_message(config.ADMIN_ID,
-                    message + "\nКарточка: приложение → Склад → Заказы.", parse_mode=None)
+            await profiles.signal(bot, config.ADMIN_ID, manager=True)
             with closing(database.get_connection()) as db, db:
                 db.execute("UPDATE shop_orders SET notified=1 WHERE id=?", (ref,))
         except Exception as exc:
@@ -1021,17 +1001,15 @@ async def notify_once(bot):
     # Retry delivery messages independently. Never include recipient details in Telegram.
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        deliveries = db.execute("SELECT o.display_no,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+        deliveries = db.execute("SELECT d.requested_at,d.order_id,d.request_rev,d.revision,d.fields IS NULL AS customer,o.user_id "
                                 "FROM shop_delivery d JOIN live_orders o ON o.id=d.order_id "
                                 "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
                                 "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
                                 "(d.fields IS NOT NULL AND d.notice_sent<d.revision AND d.notice_attempt<=?)) LIMIT 20",
                                 (now-300,now-300)).fetchall()
-    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
     for d in deliveries:
         ref=d["order_id"]
-        number=d["display_no"]
-        customer=d["fields"] is None
+        customer=bool(d["customer"])
         col="request" if customer else "notice"
         rev=d["request_rev"] if customer else d["revision"]
         try:
@@ -1039,33 +1017,19 @@ async def notify_once(bot):
                 if not db.execute(f"UPDATE shop_delivery SET {col}_attempt=? WHERE order_id=? AND requested_at=?",
                                   (now,ref,d["requested_at"])).rowcount:
                     continue
-            parts=urlsplit(config.MINIAPP_URL)
-            query=dict(parse_qsl(parts.query,keep_blank_values=True))
-            query.pop("order",None)
-            query.pop("delivery",None)
-            query["delivery" if customer else "order"]=str(ref)
-            link=WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
-            title="Заполнить данные доставки" if customer else "Открыть заказ"
-            message=(f"Оплата заказа №{number} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
-                     if customer else f"Клиент заполнил или обновил данные доставки для заказа №{number}.")
-            await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
+            await profiles.signal(bot, d["user_id"] if customer else config.ADMIN_ID, manager=not customer)
             with closing(database.get_connection()) as db, db:
                 db.execute(f"UPDATE shop_delivery SET {col}_sent=MAX({col}_sent,?) WHERE order_id=?", (rev,ref))
         except Exception as exc:
             logging.warning("Delivery notification %s pending (%s)",ref,type(exc).__name__)
     with closing(database.get_connection()) as db:
         requests = db.execute(
-            "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
+            "SELECT q.id FROM shop_inquiries q "
             "JOIN colors c ON c.id=q.color_id "
             "WHERE q.notified=0 AND q.deleted_at IS NULL ORDER BY q.id LIMIT 20").fetchall()
     for inquiry_row in requests:
         try:
-            await bot.send_message(
-                config.ADMIN_ID,
-                f"Запрос цвета №{inquiry_row['id']}\n"
-                f"Цвет: {inquiry_row['name']} ({'в пути' if inquiry_row['incoming'] else 'под заказ'})\n"
-                "Карточка: приложение → Склад → Запросы цветов.", parse_mode=None)
+            await profiles.signal(bot, config.ADMIN_ID, manager=True)
             with closing(database.get_connection()) as db, db:
                 db.execute("UPDATE shop_inquiries SET notified=1 WHERE id=?", (inquiry_row["id"],))
         except Exception as exc:
@@ -1254,39 +1218,22 @@ async def moderate_review(request):
 
 
 async def review_notifications(bot):
-    from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
-    from urllib.parse import urlencode, urlunsplit
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code,o.display_no FROM reviews r
+        rows = db.execute("""SELECT r.order_id,r.state,o.user_id FROM reviews r
             JOIN live_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
             WHERE r.sent=0 AND r.attempt<=? AND o.user_id>0 AND o.cancelled=0
             AND (r.state!='published' OR (p.active=1 AND p.expires_at>?))
             ORDER BY r.attempt,r.order_id LIMIT 20""", (now-300,now)).fetchall()
     for row in rows:
-        ref, state, target, code, number = row
+        ref, state, target = row
         with closing(database.get_connection()) as db, db:
             if not db.execute("UPDATE reviews SET attempt=? WHERE order_id=? AND state=? AND sent=0 AND attempt<=?",
                               (now,ref,state,now-300)).rowcount:
                 continue
-        markup = None
-        if state == "published":
-            message = f"Спасибо за отзыв! Мы его опубликовали. Ваш личный промокод на скидку 5% на следующий заказ — {code}. Действует один раз в течение 90 дней с публикации. Промокод также можно найти в разделе «Мой профиль»."
-        else:
-            if state == "pending":
-                target = config.ADMIN_ID
-                message = f"Новый отзыв о заказе №{number} ждёт проверки."
-                title, key = "Проверить отзыв", "moderate"
-            else:
-                message = f"Спасибо, что выбрали KROOG!\n\nПоделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
-                title, key = "Оставить отзыв", "review"
-            parts = urlsplit(config.MINIAPP_URL)
-            query = dict(parse_qsl(parts.query))
-            query[key] = ref
-            url = urlunsplit(parts._replace(query=urlencode(query)))
-            markup = InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title, web_app=WebAppInfo(url=url))]])
         try:
-            await bot.send_message(target, message, parse_mode=None, reply_markup=markup)
+            manager = state == "pending"
+            await profiles.signal(bot, config.ADMIN_ID if manager else target, manager=manager)
         except Exception as exc:
             logging.warning("Review notice %s %s pending (%s)", ref, state, type(exc).__name__)
             continue

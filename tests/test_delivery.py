@@ -60,6 +60,33 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             shop.erase_delivery(db,row,2,"test")
             self.assertIsNone(db.execute("SELECT * FROM shop_delivery WHERE order_id=1").fetchone())
 
+    async def test_private_inbox_and_minimal_signals(self):
+        bot=AsyncMock()
+        await self.manager("POST")
+        with patch.object(shop.config,"ADMIN_ID",999), patch.object(shop.config,"MINIAPP_URL","https://example.org/?order=secret"):
+            await shop.notify_once(bot)
+            self.assertEqual(bot.send_message.await_count,1)
+            self.assertEqual(bot.send_message.call_args.args[0],999)
+            with closing(database.get_connection()) as db, db:
+                self.assertFalse(shop.profiles.enabled(db,111))
+                self.assertFalse(shop.profiles.notices(db,222))
+                self.assertIn("delivery",[n["kind"] for n in shop.profiles.notices(db,111)])
+                shop.profiles.save(db,111,{"updates":True})
+            await self.manager("POST")
+            await shop.notify_once(bot)
+            self.assertEqual(bot.send_message.call_args.args[0],111)
+            await self.customer(method="POST",data=dict(self.fields,consent_version=shop.DELIVERY_CONSENT))
+            await shop.notify_once(bot)
+            self.assertEqual(bot.send_message.await_count,3)
+            for call in bot.send_message.call_args_list:
+                self.assertEqual(call.args[1],"В «Круге» есть обновления.")
+                link=call.kwargs["reply_markup"].inline_keyboard[0][0].web_app.url
+                self.assertEqual(link,"https://example.org/?updates="+("warehouse" if call.args[0]==999 else "profile"))
+            with patch.object(shop,"admin"):
+                result=json.loads((await shop.manager_orders(SimpleNamespace(query={}))).text)
+                self.assertIn("address",[n["kind"] for n in result["notices"]])
+                self.assertNotIn(self.fields["name"],str(result))
+
     async def test_unpaid_cannot_request(self):
         with closing(database.get_connection()) as db, db:
             db.execute("UPDATE shop_orders SET paid_at=NULL WHERE id=1")
@@ -85,6 +112,8 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         image=io.BytesIO()
         Image.new("RGB",(30,30)).save(image,"JPEG")
         bot=AsyncMock()
+        with closing(database.get_connection()) as db, db:
+            shop.profiles.save(db,111,{"updates":True})
         with patch.object(shop.config,"MINIAPP_URL","https://example.org/"), patch.object(shop.config,"ADMIN_ID",999), patch.object(shop,"admin"):
             await self.manager("POST")
             await shop.set_pickup(self.request("POST",{"pickup":True}))
@@ -118,7 +147,11 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
                 rows=db.execute("SELECT user_id,percent,max_uses,code FROM promotions").fetchall()
                 self.assertEqual(len(rows),1)
                 self.assertEqual(tuple(rows[0][:3]),(111,5,1))
-                self.assertIn(rows[0][3],bot.send_message.call_args.args[1])
+                self.assertNotIn(rows[0][3],str(bot.send_message.call_args_list))
+                self.assertEqual(shop.profiles.active_codes(db,111)[0]["code"],rows[0][3])
+                for call in bot.send_message.call_args_list:
+                    self.assertEqual(call.args[1],"В «Круге» есть обновления.")
+                    self.assertNotIn("review=",str(call))
 
     async def test_profile_privacy_stages_and_notifications(self):
         import profiles
@@ -139,7 +172,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             await profiles.notify(bot)
             await profiles.notify(bot)
             bot.send_message.assert_awaited_once()
-            self.assertIn("Заказ готов",bot.send_message.call_args.args[1])
+            self.assertEqual(bot.send_message.call_args.args[1],"В «Круге» есть обновления.")
             with closing(database.get_connection()) as db:
                 view=profiles.read(db,{"id":111,"first_name":"Имя"},100)
                 self.assertEqual(view["name"],"Имя")
@@ -185,6 +218,8 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         req=self.request("POST")
         req.match_info['id']='12'
         bot=AsyncMock()
+        with closing(database.get_connection()) as db, db:
+            shop.profiles.save(db,111,{"updates":True})
         with patch.object(shop,"admin"), patch.object(shop.config,'MINIAPP_URL','https://example.org'):
             await shop.review_notifications(bot)
             bot.send_message.assert_not_called()
