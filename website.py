@@ -46,7 +46,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
     @web.middleware
     async def browser(request, handler):
         if request.path.startswith("/api/"):
-            # Check the matched route as well as the method. No manager APIs here.
+            # Allow only customer paths and methods.
             allowed = PUBLIC.get(request.method)
             if not allowed or not allowed.fullmatch(request.path):
                 raise web.HTTPNotFound()
@@ -64,7 +64,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
-            "img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'none'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; frame-ancestors 'self'; "
             "base-uri 'none'; object-src 'none'; form-action 'self'")
         return response
     return browser
