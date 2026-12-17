@@ -446,3 +446,18 @@ header nav{width:100%;justify-content:space-between}
 .mixRow strong,.mixRow label{font-size:16px;font-weight:500}
 .mixRow .counter button,.mixRow>button{min-height:42px}
 #extraColors .mixRow:last-child{border-bottom:1px solid #4a151333}
+#form .mixRow{padding:7px 0;gap:6px}
+#form .mixRow input{width:50px;padding:7px 3px;font-size:16px}
+#form .mixRow button{padding:5px 10px;min-height:40px}
+#form #addColor,#form #orderLogin{margin:2px 0 10px;min-height:36px}
+.volumeNote{font-size:14px;line-height:1.35;margin:3px 0}
+.volumeNote p{margin:0;font:inherit}
+#mailDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:22px;color:#4a1513;background:#fffbf5}
+#mailDialog::backdrop{background:#25173777}
+#mailDialog h2{margin:4px 0 12px;font-size:22px}
+#closeMail{float:right;border:none;font-size:26px;padding:0;width:36px;height:36px}
+#mailDialog label,#mailDialog input,#mailDialog #checkCode,#mailDialog #captchaBox,#mailDialog #verification button{display:block;width:100%;box-sizing:border-box}
+#mailDialog input{margin:5px 0 10px;font-size:16px}
+#mailDialog #verification button,#profileLogin{background:#dad3ff;min-height:44px}
+#mailDialog #verification,#mailDialog #mailStatus,#mailDialog #checkCode{margin:0}
+#mailDialog #mailStatus:empty{display:none}

@@ -20,7 +20,10 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         page = await server.get("/")
         html = await page.text()
         self.assertNotIn("telegram.org", html)
-        self.assertEqual(html.count('type="email"'), 2)
+        self.assertEqual(html.count('type="email"'), 3)
+        self.assertIn('id="loginEmail" type="email"', html)
+        self.assertIn('id="profileLogin"', html)
+        self.assertNotIn('Один релиз на всех цветах', html)
         cookie = page.cookies[website.COOKIE]
         self.assertTrue(cookie["secure"] and cookie["httponly"])
         return server, {"Origin":"https://kroogvinyl.ru","Cookie":cookie.OutputString(attrs=[])}

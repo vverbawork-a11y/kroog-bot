@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-17-49">
+<meta name="kroog-release" content="2026-12-17-50">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -42,10 +42,10 @@ window.kroogTimer=setTimeout(()=>{
 <button id="bootRetry" hidden type="button" onclick="kroogRetry()" style="background:#e2ddfe;border:0;border-radius:12px;padding:14px">Повторить загрузку</button></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=49">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=50">
 
 
-<script defer src="/assets/shop.js?v=49"></script>
+<script defer src="/assets/shop.js?v=50"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -82,10 +82,8 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
 <div id="extraColors"></div>
+<div class="volumeNote"><p>От 10 шт. — скидка 5%</p><p>От 25 шт. — скидка 10%</p></div>
 <button class="text-back" type="button" id="addColor">＋ Добавить другой цвет</button>
-<div class="edition"><strong id="editionQty"></strong>
-<p>Один релиз на всех цветах. Музыка, скорость и оформление общие.</p>
-<p>От 10 шт. — скидка 5%, от 25 шт. — 10%. Другие условия обсуждаются индивидуально.</p></div>
 <fieldset class="audio-setup" id="audioSetup">
 <legend>Скорость записи</legend>
 <div class="rpm-switch" role="radiogroup" aria-label="Скорость записи">
@@ -99,12 +97,7 @@ window.kroogTimer=setTimeout(()=>{
 <label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div id="verification" hidden>
-<div id="captchaBox" hidden><img id="captchaImage" alt="Проверочный код"><label>Введите цифры с картинки<input id="captchaInput" inputmode="numeric" maxlength="5"></label></div>
-<button type="button" id="sendCode">Получить код на почту</button>
-<div id="checkCode" hidden><label>Код из письма<input id="mailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
-<button type="button" id="verifyCode">Подтвердить</button></div>
-<p class="help" id="mailStatus" role="status"></p></div>
+<button id="orderLogin" type="button" class="text-back" hidden>Войти по почте</button>
 <div id="personalOffers" hidden></div>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
@@ -136,7 +129,7 @@ window.kroogTimer=setTimeout(()=>{
 </section>
 <section id="profile" hidden>
 <h1>Мой профиль</h1>
-<p id="profileSummary"></p>
+<button id="profileLogin" hidden>Войти по почте</button><p id="profileSummary"></p>
 <details class="package-details"><summary>Связать сайт и Telegram</summary>
 <p class="help">Связанные аккаунты используют общий лимит резерва. История заказов остаётся раздельной. Введите на сайте одноразовый код из Mini App.</p>
 <input id="pairCode" hidden placeholder="Код из Mini App" maxlength="12"><button id="pairButton">Получить код</button><p id="pairStatus" role="status"></p></details>
@@ -268,4 +261,16 @@ window.kroogTimer=setTimeout(()=>{
 <button type="submit" class="action" id="deliverySubmit">Оформить доставку</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
 <section id="deliveryReceipt" hidden><h1>Доставка оформлена</h1><p id="deliveryReceiptOrder"></p><p>Данные сохранены. Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать менеджеру</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
-</main><dialog id="legalDialog" class="legal-dialog" aria-label="Документ"><div class="legal-toolbar"><button type="button" id="legalClose">Назад</button></div><iframe id="legalFrame" title="Документ" src="about:blank"></iframe></dialog></body></html>
+</main>
+<dialog id="mailDialog" aria-labelledby="mailTitle">
+<button type="button" id="closeMail" aria-label="Закрыть">×</button>
+<h2 id="mailTitle">Вход по почте</h2>
+<p>Чтобы оформить заказ и видеть его в профиле, укажите почту и введите код из письма.</p>
+<label>Электронная почта<input id="loginEmail" type="email" required maxlength="254" autocomplete="email" placeholder="mail@example.ru" autocapitalize="none"></label>
+<div id="verification" hidden>
+<div id="captchaBox" hidden><img id="captchaImage" alt="Проверочный код"><label>Введите цифры с картинки<input id="captchaInput" inputmode="numeric" maxlength="5"></label></div>
+<button type="button" id="sendCode">Получить код на почту</button>
+<div id="checkCode" hidden><label>Код из письма<input id="mailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
+<button type="button" id="verifyCode">Подтвердить</button></div>
+<p class="help" id="mailStatus" role="status"></p></div>
+</dialog><dialog id="legalDialog" class="legal-dialog" aria-label="Документ"><div class="legal-toolbar"><button type="button" id="legalClose">Назад</button></div><iframe id="legalFrame" title="Документ" src="about:blank"></iframe></dialog></body></html>

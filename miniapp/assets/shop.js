@@ -129,7 +129,7 @@ function prices() {
     $("total").textContent="—";$("reserveInfo").textContent="Проверьте количество.";return;
   }
   const qty=items.reduce((n,x)=>n+x.quantity,0);
-  $("editionQty").textContent="Тираж · "+qty+" шт.";
+
   const subtotal=items.reduce((sum,line)=>{
     const c=catalog.colors.find(x=>x.id===line.color);
     let unit=c.price+($("sleeve").checked?catalog.sleeve:0)+($("label").checked?catalog.label:0);
@@ -160,6 +160,7 @@ function prices() {
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
+  const entering=fromClick && choosing;
   if(fromClick && picking==="add"){extras.push({color:c.id,quantity:1});c=color;}
 
   if (fromClick) {stopPick();choosing=false;requestId=null;}
@@ -174,6 +175,7 @@ function choose(c, fromClick=false) {
   $("form").hidden = choosing;
   drawExtras();
   prices();
+  if(entering && website && !catalog.email_verified)openMail();
   if (fromClick) {
     requestAnimationFrame(()=>{
       // Form replaces the catalogue at the same scroll position, not below it.
@@ -184,6 +186,7 @@ function choose(c, fromClick=false) {
 }
 async function load() {
   catalog = await api("catalog");
+  if(website)syncLogin();
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
@@ -439,9 +442,6 @@ $("rpmFaqLink").onclick=()=>{
 };
 $("form").oninput=event=>{
   requestId=null;promoEpoch++;
-  if(event.target.id==="contact" && website){
-    $("verification").hidden=false;$("mailStatus").textContent="";$("sendCode").hidden=false;
-  }
   if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
   if(event.target.id==="promoCode") activePromo=null;
   if(!activePromo) $("promoMessage").textContent="";
@@ -450,7 +450,9 @@ $("form").oninput=event=>{
 $("minus").onclick=()=>{$("qty").stepDown();requestId=null;prices();};
 $("plus").onclick=()=>{$("qty").stepUp();requestId=null;prices();};
 $("form").onsubmit=async e=>{
-  e.preventDefault();if (!color || busy) return;busy=true;$("submit").disabled=true;
+  e.preventDefault();if (!color || busy) return;
+  if(website && !catalog.email_verified)return openMail();
+  busy=true;$("submit").disabled=true;
   $("submit").textContent="Оформляем…";$("orderStatus").textContent="Отправляем заказ…";
   try {
     requestId ||= crypto.randomUUID();
@@ -467,13 +469,14 @@ $("form").onsubmit=async e=>{
     payload.reserve_hours=lastQuote.reserve_hours;
     payload.expected_total=lastQuote.total;
     const result=await api("orders",payload);
-    if(website){$("sendCode").hidden=false;$("mailStatus").textContent="";}
+    const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
-    $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
+    $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();if(website)$("contact").value=orderEmail;resetPromo();
   } catch(error) {
+    if(website && /Подтвердите .*почту/i.test(error.message)){catalog.email_verified=false;syncLogin();openMail();}
     if(/промокод/i.test(error.message)) {
       activePromo=null;promoEpoch++;$("promoEntry").open=true;
       $("promoMessage").textContent=error.message;
@@ -917,13 +920,14 @@ $("updates").onchange=()=>preferences({updates:$("updates").checked});
 $("profileNav").onclick=async()=>{
   if(!website && !tg?.initData)return;
   display("profile");
+  if(website && catalog && !catalog.email_verified)openMail();
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
   $("profileSummary").textContent="Загружаем профиль…";
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Для доступа к истории подтвердите почту при оформлении заказа.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
+    $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Войдите по почте, чтобы увидеть свои заказы.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
     $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
@@ -988,6 +992,31 @@ function offers(codes=[]){
     }));
   }
 }
+function syncLogin(){
+  const guest=!catalog.email_verified;
+  $("profileLogin").hidden=!guest;
+  $("contact").parentElement.hidden=guest;
+  $("contact").disabled=guest;
+  $("orderLogin").hidden=false;
+  $("orderLogin").textContent=guest?"Войти по почте":"Подтвердить другую почту";
+}
+function openMail(){
+  if(!website || $("mailDialog").open)return;
+  if(!$("loginEmail").value)$("loginEmail").value=$("contact").value;
+  $("mailDialog").showModal();
+  ($("checkCode").hidden?$("loginEmail"):$("mailCode")).focus();
+}
+$("orderLogin").onclick=$("profileLogin").onclick=openMail;
+$("closeMail").onclick=()=>$("mailDialog").close();
+$("loginEmail").oninput=()=>{
+  $("checkCode").hidden=true;$("mailCode").value="";$("mailStatus").textContent="";
+  $("sendCode").textContent="Получить код на почту";
+};
+$("mailDialog").onkeydown=e=>{
+  if(e.key==="Enter" && e.target.tagName==="INPUT"){
+    e.preventDefault();$(e.target.id==="mailCode"?"verifyCode":"sendCode").click();
+  }
+};
 $("verification").hidden=!website;
 $("pairCode").hidden=!website;
 $("pairButton").textContent=website?"Связать":"Получить код";
@@ -998,26 +1027,31 @@ $("pairButton").onclick=async()=>{
   }catch(e){$("pairStatus").textContent=e.message;}
 };
 $("sendCode").onclick=async()=>{
-  if(!$("contact").reportValidity())return;
-  $("sendCode").disabled=true;
+  if(!$("loginEmail").reportValidity())return;
+  $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   try{
-    const result=await api("email/send",{contact:$("contact").value,answer:$("captchaInput").value});
+    const result=await api("email/send",{contact:$("loginEmail").value,answer:$("captchaInput").value});
     $("captchaBox").hidden=!result.challenge;
     $("captchaInput").value="";
     if(result.challenge){
       $("captchaImage").src="data:image/png;base64,"+result.challenge;
       $("mailStatus").textContent="Введите цифры с картинки и снова запросите код.";return;
     }
-    $("checkCode").hidden=false;$("mailStatus").textContent="Проверьте почту. Код действует 10 минут.";
+    $("sendCode").textContent="Отправить ещё раз";$("checkCode").hidden=false;$("mailCode").focus();$("mailStatus").textContent="Проверьте почту. Код действует 10 минут.";
   }catch(e){$("mailStatus").textContent=e.message;}
-  finally{$("sendCode").disabled=false;}
+  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=$("sendCode").disabled=false;}
 };
 $("verifyCode").onclick=async()=>{
+  $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   try{
-    await api("email/check",{contact:$("contact").value,code:$("mailCode").value.trim()});
-    catalog.email_verified=true;$("sendCode").hidden=true;$("mailStatus").textContent="Почта подтверждена.";$("checkCode").hidden=true;
-    $("mailCode").value="";prices();
+    await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
+    catalog.email_verified=true;
+    $("contact").value=$("loginEmail").value.trim();requestId=null;
+    $("loginEmail").oninput();syncLogin();$("mailDialog").close();
+    if(document.body.dataset.panel==="profile")$("profileNav").click();
+    else prices();
   }catch(e){$("mailStatus").textContent=e.message;}
+  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=$("sendCode").disabled=false;}
 };
 async function start(){
   try{tg?.ready?.();tg?.expand?.();}catch{}
