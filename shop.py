@@ -35,7 +35,7 @@ import sheets_sync
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-50"
+RELEASE = "2026-12-17-51"
 
 
 CONSENT_VERSION = "2026-12-12-retention"

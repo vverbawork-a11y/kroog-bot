@@ -1,4 +1,6 @@
 """Standalone KROOG storefront. Run behind HTTPS, on a separate loopback port."""
+from contextlib import closing
+import database
 import verification
 import hmac
 import os
@@ -12,7 +14,7 @@ LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
     "GET": re.compile(r"/api/(catalog|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|pair)"),
+    "POST": re.compile(r"/api/(quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
 
 
@@ -31,6 +33,11 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
     if len(secret) < 32:
         raise ValueError("Use a separate random website key of at least 32 bytes")
 
+    with closing(database.get_connection()) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS web_revoked (
+            session INTEGER PRIMARY KEY, expires INTEGER NOT NULL)""")
+        db.execute("DELETE FROM web_revoked WHERE expires<=?", (int(time.time()),))
+
     def sign(payload):
         return hmac.digest(secret, payload.encode(), "sha256").hex()
 
@@ -41,7 +48,11 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
         payload, mac = token.rsplit(".", 1)
         if not hmac.compare_digest(mac, sign(payload)) or int(token[:10]) <= time.time():
             return None
-        return GUEST_MAX - int(mac[:15], 16)
+        uid = GUEST_MAX - int(mac[:15], 16)
+        with closing(database.get_connection()) as db:
+            if db.execute("SELECT 1 FROM web_revoked WHERE session=?", (uid,)).fetchone():
+                return None
+        return uid
 
     @web.middleware
     async def browser(request, handler):
@@ -62,6 +73,17 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                     raise web.HTTPBadRequest()
                 return await verification.challenge(request,secret,uid,ip)
             verified=verification.verified(request,secret,uid)
+            if request.path == "/api/logout":
+                if verified is not None:
+                    with closing(database.get_connection()) as db, db:
+                        db.execute("DELETE FROM web_revoked WHERE expires<=?", (int(time.time()),))
+                        db.execute("INSERT OR REPLACE INTO web_revoked VALUES (?,?)",
+                                   (uid, int(request.cookies[COOKIE][:10])))
+                response = web.json_response({"ok": True}, headers={"Cache-Control": "no-store"})
+                for name in (COOKIE, "__Host-buyer"):
+                    response.set_cookie(name, "", max_age=0, path="/", secure=True,
+                                        httponly=True, samesite="Lax")
+                return response
             if request.path in {"/api/orders","/api/inquiries","/api/pair"}:
                 shop.limit_requests(ip,"website-writes",30,600)
             if request.path=="/api/orders" and not verified:

@@ -40,6 +40,29 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         replay=await server.post("/api/email/check",headers=h,json=payload)
         self.assertEqual(replay.status,400)
 
+    async def test_logout_and_sign_in_again(self):
+        server, h = await self.open_shop()
+        email = "profile@example.ru"
+        await self.verify(server, h, email)
+        order = self.params() | {"contact": email}
+        self.assertEqual((await server.post("/api/orders", headers=h, json=order)).status, 201)
+        self.assertEqual((await server.get("/api/logout", headers=h)).status, 404)
+        wrong = h | {"Origin": "https://other.ru"}
+        self.assertEqual((await server.post("/api/logout", headers=wrong, json={})).status, 403)
+        response = await server.post("/api/logout", headers=h, json={})
+        self.assertEqual(response.status, 200)
+        for name in (website.COOKIE, "__Host-buyer"):
+            cookie = response.cookies[name]
+            self.assertEqual(str(cookie["max-age"]), "0")
+            self.assertTrue(cookie["secure"] and cookie["httponly"])
+        self.assertEqual((await server.get("/api/profile", headers=h)).status, 401)
+        page = await server.get("/", headers=h)
+        guest = h | {"Cookie":page.cookies[website.COOKIE].OutputString(attrs=[])}
+        self.assertEqual((await (await server.get("/api/profile", headers=guest)).json())["count"], 0)
+        await self.verify(server, guest, email)
+        profile = await server.get("/api/profile", headers=guest)
+        self.assertEqual((await profile.json())["count"], 2)
+
     async def test_linked_limit(self):
         database.set_stock(1,20)
         server,h=await self.open_shop()

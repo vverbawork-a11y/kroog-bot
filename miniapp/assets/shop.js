@@ -917,10 +917,10 @@ async function preferences(data){
   }finally{field.disabled=false;}
 }
 $("updates").onchange=()=>preferences({updates:$("updates").checked});
-$("profileNav").onclick=async()=>{
+async function showProfile(promptLogin=true){
   if(!website && !tg?.initData)return;
   display("profile");
-  if(website && catalog && !catalog.email_verified)openMail();
+  if(promptLogin && website && catalog && !catalog.email_verified)openMail();
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
   $("profileSummary").textContent="Загружаем профиль…";
@@ -947,6 +947,27 @@ $("profileNav").onclick=async()=>{
     if(!page.codes.length)$("myCodes").textContent="Действующих промокодов пока нет.";
   }catch(e){$("profileSummary").textContent=e.message;}
 };
+$("profileNav").onclick=()=>showProfile();
+$("profileLogout").onclick=async()=>{
+  if(!website)return;
+  $("profileLogout").disabled=true;
+  $("logoutStatus").textContent="";
+  try{
+    await api("logout",{});
+    $("profile").hidden=true;
+    try{localStorage.setItem("kroog.logout",String(Date.now()));}catch{}
+    location.replace("/?profile=guest");
+  }catch(e){
+    $("logoutStatus").textContent=e.message;
+    $("profileLogout").disabled=false;
+  }
+};
+if(website){
+  window.addEventListener("storage",e=>{
+    if(e.key==="kroog.logout")location.reload();
+  });
+  window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
+}
 async function loadAvatar(){
   if(!tg?.initData)return;
   const target=$("avatar");
@@ -995,6 +1016,8 @@ function offers(codes=[]){
 function syncLogin(){
   const guest=!catalog.email_verified;
   $("profileLogin").hidden=!guest;
+  $("profileLogout").hidden=guest;
+  $("pairAccount").hidden=guest;
   $("contact").parentElement.hidden=guest;
   $("contact").disabled=guest;
   $("orderLogin").hidden=false;
@@ -1067,6 +1090,11 @@ async function start(){
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
     await load();
+    if(website && params.get("profile")==="guest"){
+      history.replaceState(null,"","/");
+      await showProfile(false);
+      return;
+    }
     if(catalog.admin && /^[0-9]+$/.test(params.get("moderate"))){
       display("inventory");$("reviewManager").dataset.focus=params.get("moderate");$("reviewManager").open=true;
       await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);return;
@@ -1084,6 +1112,6 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
   try{window.startBackground?.();}catch{}
 }).catch(e=>{
   $("bootText").textContent=e.message||"Не удалось открыть магазин.";
-  $("bootRetry").hidden=false;
+  window.showRetry();
   window.kroogReady();
 });

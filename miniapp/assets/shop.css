@@ -452,12 +452,21 @@ header nav{width:100%;justify-content:space-between}
 #form #addColor,#form #orderLogin{margin:2px 0 10px;min-height:36px}
 .volumeNote{font-size:14px;line-height:1.35;margin:3px 0}
 .volumeNote p{margin:0;font:inherit}
-#mailDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:22px;color:#4a1513;background:#fffbf5}
+#profile .profileIntro,#mailDialog[open],#mailDialog #verification,#mailDialog #checkCode,#mailDialog #captchaBox{
+  display:grid;grid-template-columns:minmax(0,1fr);gap:var(--kroog-space-4);
+}
+#profile .profileIntro>*,#mailDialog[open]>*,#mailDialog #verification,#mailDialog #checkCode,#mailDialog #mailStatus{margin:0}
+#profile #pairAccount summary{padding:0}
+#profile #profileLogin,#profile #profileLogout{justify-self:start;margin:0;min-height:44px}
+#profile #profileLogout{background:transparent;font-size:14px}
+#logoutStatus:empty,#mailDialog #mailStatus:empty{display:none}
+#mailDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:var(--kroog-space-6);border:none;border-radius:var(--kroog-radius);color:#4a1513;background:#fffbf5}
 #mailDialog::backdrop{background:#25173777}
-#mailDialog h2{margin:4px 0 12px;font-size:22px}
-#closeMail{float:right;border:none;font-size:26px;padding:0;width:36px;height:36px}
-#mailDialog label,#mailDialog input,#mailDialog #checkCode,#mailDialog #captchaBox,#mailDialog #verification button{display:block;width:100%;box-sizing:border-box}
-#mailDialog input{margin:5px 0 10px;font-size:16px}
-#mailDialog #verification button,#profileLogin{background:#dad3ff;min-height:44px}
-#mailDialog #verification,#mailDialog #mailStatus,#mailDialog #checkCode{margin:0}
-#mailDialog #mailStatus:empty{display:none}
+.mailHeader{display:flex;align-items:center;justify-content:space-between;gap:var(--kroog-space-2)}
+#mailDialog h2{margin:0;font-size:22px}
+#closeMail{border:none;font-size:26px;padding:0;width:40px;height:40px;line-height:1}
+#mailDialog label{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--kroog-space-2);margin:0}
+#mailDialog input,#mailDialog #verification button{width:100%;min-width:0;box-sizing:border-box;margin:0;font-size:16px;min-height:44px}
+#mailDialog #verification button{background:#dad3ff}
+#mailPrivacy{font-size:clamp(12px,3.35vw,14px);line-height:1.4;text-wrap:pretty}
+#mailDialog #captchaImage{max-width:100%}
