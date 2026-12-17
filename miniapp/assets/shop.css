@@ -434,3 +434,11 @@ header nav{width:100%;justify-content:space-between}
 @media(min-width:1080px){
   body[data-website] #colors{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
+
+.edition{background:var(--kroog-lilac);border-radius:var(--kroog-radius);padding:16px;margin:16px 0;font-size:16px}
+.edition p{margin:6px 0 0}
+.mixRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 0;border-top:1px solid #4a151333}
+.mixRow strong{width:100%}
+#addColor,#removeFirst,#returnMix{margin:12px 0;min-height:38px}
+#verification,#checkCode{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+#verification input,#pairCode{max-width:100%;width:12em}
