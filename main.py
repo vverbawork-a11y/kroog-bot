@@ -151,6 +151,7 @@ async def main() -> None:
         # Чтобы <b>жирный</b> и <i>курсив</i> в текстах работали автоматически
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
+    web_runner = None
     runner = None
     notifier = None
     profile = None
@@ -168,6 +169,21 @@ async def main() -> None:
             runner = web.AppRunner(shop.application(bot))
             await runner.setup()
             await web.TCPSite(runner, "0.0.0.0", int(os.getenv("PORT", "3000"))).start()
+            # Opt-in only. HTTPS is terminated by a separate kroogvinyl.ru virtual host.
+            if os.environ.get("KROOG_WEB_ENABLED") == "1":
+                try:
+                    import website
+                    if not all(os.environ.get("KROOG_SMTP_"+k) for k in ("HOST","USER","PASSWORD")):
+                        raise RuntimeError("Website requires SMTP configuration")
+                    browser = website.storefront(os.environ["KROOG_WEB_SECRET"].encode())
+                    web_runner = web.AppRunner(shop.application(website=browser))
+                    await web_runner.setup()
+                    await web.TCPSite(web_runner,"127.0.0.1",8091).start()
+                except (OSError, KeyError, ValueError, RuntimeError) as error:
+                    logging.error("Browser store disabled (%s). Mini App remains available.",type(error).__name__)
+                    if web_runner:
+                        await web_runner.cleanup()
+                        web_runner=None
             # Versioned Telegram menu URL invalidates WebView navigation cache.
             url_parts = urlsplit(MINIAPP_URL)
             query = dict(parse_qsl(url_parts.query, keep_blank_values=True))
@@ -190,6 +206,8 @@ async def main() -> None:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
                     await task
+        if web_runner:
+            await web_runner.cleanup()
         if runner:
             await runner.cleanup()
         await bot.session.close()

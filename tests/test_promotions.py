@@ -227,20 +227,20 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_quantity_discount_and_promo_are_not_stacked(self):
         await self.create(percent=10)
-        response=await self.quote(quantity=5)
+        response=await self.quote(quantity=10)
         quote=await response.json()
         self.assertEqual(quote['volume_percent'],5)
         self.assertEqual(quote['percent'],10)
-        self.assertEqual(quote['total'],22500)
+        self.assertEqual(quote['total'],45000)
 
     async def test_better_quantity_discount_does_not_consume_weaker_promo(self):
         await self.create(percent=3)
-        response=await self.place(quantity=5)
+        response=await self.place(quantity=10)
         self.assertEqual(response.status,201)
         order_id=(await response.json())['id']
         saved=await self.client.get(f'/api/orders/{order_id}',headers=self.headers(42))
         data=await saved.json()
-        self.assertEqual(data['total'],23750)
+        self.assertEqual(data['total'],47500)
         self.assertFalse(data['promo_applied'])
         self.assertEqual(self.count_uses(),0)
 

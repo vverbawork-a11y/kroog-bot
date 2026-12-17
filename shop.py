@@ -27,13 +27,15 @@ import config
 import database
 import promotions
 import profiles
+import reservations
+import verification
 import numbering
 import sheets_sync
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-48"
+RELEASE = "2026-12-17-49"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -44,7 +46,10 @@ def require_consent(data):
         raise web.HTTPBadRequest(text="Откройте актуальную форму и подтвердите согласие на обработку данных.")
 
 
-def username_contact(data):
+def username_contact(data, request):
+    if "web_guest" in request:
+        from website import contact
+        return contact(data)
     contact = data.get("contact")
     if not isinstance(contact, str) or not re.fullmatch(r"@?[A-Za-z][A-Za-z0-9_]{4,31}", contact.strip()):
         raise web.HTTPBadRequest(text="Укажите Telegram username (например, @username). Телефон не нужен.")
@@ -78,6 +83,7 @@ def setup():
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
         profiles.setup(db)
+        reservations.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS reviews (
             order_id INTEGER PRIMARY KEY, state TEXT NOT NULL, name TEXT, body TEXT,
             rating INTEGER, submitted INTEGER, promo_id INTEGER, sent INTEGER DEFAULT 0,
@@ -119,12 +125,11 @@ def setup():
 def expire_orders(db, now=None):
     """Caller owns BEGIN IMMEDIATE; stock/promo release is exactly once."""
     now = int(time.time()) if now is None else now
-    rows = db.execute("SELECT id,color_id,quantity FROM live_orders "
+    rows = db.execute("SELECT * FROM live_orders "
                       "WHERE cancelled=0 AND paid_at IS NULL AND expires_at <= ?", (now,)).fetchall()
     for row in rows:
-        db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
-        db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='expired',cancelled_at=? WHERE id=?", (now,row["id"]))
-        db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
+        reason = "expired" if json.loads(row["details"]).get("reserved",True) else "unreserved"
+        reservations.close(db,row,reason,now)
     return len(rows)
 
 
@@ -133,7 +138,7 @@ FINANCIAL_FIELDS = {
     "color", "sleeve", "label", "rush", "rpm", "unit_price", "per_piece",
     "quantity", "urgent", "subtotal", "percent", "discount_rub", "total",
     "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
-    "consent_version"
+    "consent_version", "items", "reserved", "reserve_hours"
 }
 MATERIAL_FIELDS = {"files", "audio_link", "tracklist_a", "tracklist_b"}
 
@@ -203,11 +208,15 @@ def sweep_privacy(now=None):
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
+        db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
+        for table in ("web_captcha","web_challenges"):
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
+                db.execute(f"DELETE FROM {table} WHERE expires<=?",(now,))
         inquiries = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at IS NULL "
                                "AND strftime('%s',created_at)+0 <= ?", (now-90*DAY,)).fetchall()
         for row in inquiries:
             erase_inquiry_contact(db,row,now,"inquiry_90_days")
-        rows = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at <= ? AND user_id>0",
+        rows = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at <= ? AND (user_id>0 OR user_id<=-2305843009213693952)",
                           (now-DAY,)).fetchall()
         for row in rows:
             db.execute("UPDATE shop_inquiries SET user_id=?,request_id=? WHERE id=?",
@@ -276,6 +285,8 @@ async def reservation_worker(app):
 
 
 def identity(request):
+    if "web_guest" in request:
+        return {"id": request["web_guest"], "first_name": "Гость"}
     try:
         pairs = parse_qsl(request.headers.get("X-Telegram-Init-Data", ""), strict_parsing=True)
         fields = dict(pairs)
@@ -394,13 +405,13 @@ async def catalog(request):
     with closing(database.get_connection()) as db:
         codes = profiles.active_codes(db, user["id"])
     return web.json_response({
-        "codes": codes, "admin": owner, "channel": config.CHANNEL_URL,
+        "email_verified": "limit_owner" in request, "codes": codes, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
         "sleeve": prices.PRICE_ENVELOPE, "label": prices.PRICE_LABEL,
         "rush": prices.URGENT_SURCHARGE_PERCENT,
-        "discounts": [[n, prices.discount_percent(n)] for n in (50,25,10,5)]
+        "discounts": [[n, prices.discount_percent(n)] for n in (25,10)]
     })
 
 
@@ -421,16 +432,11 @@ def number(data, key, minimum):
     return n
 
 
-def order_totals(db, data, user_id):
-    qty = number(data, "quantity", 1)
-    color_id = number(data, "color", 1)
+def order_totals(db, data, user_id, owner=None):
     if any(type(data.get(k)) is not bool for k in ("sleeve", "label", "rush")):
         raise web.HTTPBadRequest(text="Проверьте параметры заказа.")
-    color = db.execute("SELECT * FROM colors WHERE id=?", (color_id,)).fetchone()
-    if not color or color["stock"] < qty:
-        raise web.HTTPConflict(text="Остаток изменился. Выберите доступное количество.")
-    totals = prices.calculate(color["is_black"], qty, data["sleeve"], data["label"], data["rush"],
-                              unit_price_override=colours.record(color["name"], bool(color["is_black"]))["price"])
+    color, totals = reservations.composition(db,data,number)
+    totals.update(reservations.policy(db,owner or user_id,totals["quantity"]))
     promo = None
     value = data.get("promo_code", "")
     if not isinstance(value, str):
@@ -449,7 +455,7 @@ async def quote_order(request):
     data = await payload(request)
     sweep_expired_orders()
     with closing(database.get_connection()) as db:
-        _, totals, _ = order_totals(db, data, user["id"])
+        _, totals, _ = order_totals(db, data, user["id"],request.get("limit_owner"))
     return web.json_response(totals, headers={"Cache-Control": "no-store"})
 
 
@@ -496,15 +502,15 @@ async def place(request):
     committed = False
     try:
         require_consent(data)
-        qty = number(data, "quantity", 1)
-        color_id = number(data, "color", 1)
         if any(type(data.get(k)) is not bool for k in ("sleeve", "label", "rush")):
             raise web.HTTPBadRequest(text="Проверьте параметры заказа.")
         if any(files.get(k) for k in ("sleeve_front", "sleeve_back")) and not data["sleeve"]:
             raise web.HTTPBadRequest(text="Включите печать конверта для приложенных макетов.")
         if any(files.get(k) for k in ("label_a", "label_b")) and not data["label"]:
             raise web.HTTPBadRequest(text="Включите печать яблока для приложенных макетов.")
-        contact = username_contact(data)
+        contact = username_contact(data, request)
+        if "web_guest" in request and not request["email_matches"](contact):
+            raise web.HTTPForbidden(text="Подтвердите почту, указанную в заказе.")
         # Music plan is optional for compatibility with existing orders.
         rpm = data.get("rpm", 33)
         if type(rpm) is not int or rpm not in (33, 45):
@@ -538,24 +544,33 @@ async def place(request):
                 db.execute("BEGIN IMMEDIATE")
                 expire_orders(db)
                 old = db.execute(
-                    "SELECT id FROM live_orders WHERE user_id=? AND request_id=?",
+                    "SELECT * FROM live_orders WHERE user_id=? AND request_id=?",
                     (user["id"], request_id)
                 ).fetchone()
                 if old:
                     db.rollback()
-                    return web.json_response({"id": old["id"]})
-                color, totals, promo = order_totals(db, data, user["id"])
+                    return web.json_response(reservations.receipt(old))
+                color, totals, promo = order_totals(db, data, user["id"],request.get("limit_owner"))
+                qty, color_id = totals["quantity"], color["id"]
+                if "expected_total" in data and data["expected_total"] != totals["total"]:
+                    raise web.HTTPConflict(text="Цена изменилась. Проверьте новую сумму.")
+                if "reserve_hours" in data and data["reserve_hours"] != totals["reserve_hours"]:
+                    raise web.HTTPConflict(text="Условия резерва изменились. Проверьте их и повторите оформление.")
+                deadline = int(time.time()) + (totals["reserve_hours"] or 24)*3600
                 details = dict(
                     consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
                 )
-                db.execute("UPDATE colors SET stock=stock-? WHERE id=?", (qty, color_id))
+                if "limit_owner" in request:
+                    details["reserve_owner"] = request["limit_owner"]
+                if totals["reserved"]:
+                    reservations.take(db,totals["items"])
                 order = db.execute(
                     "INSERT INTO shop_orders(user_id,request_id,color_id,quantity,details,expires_at) VALUES(?,?,?,?,?,?)",
                     (user["id"], request_id, color_id, qty, json.dumps(details, ensure_ascii=False),
-                     int(time.time()) + 24 * 3600)
+                     deadline)
                 )
                 if promo and totals.get("promo_applied"):
                     db.execute("INSERT INTO promotion_uses(promo_id,order_id,user_id) VALUES(?,?,?)",
@@ -563,7 +578,7 @@ async def place(request):
                 saved = artwork.finalize(stage, order.lastrowid, files)
                 db.commit()
                 committed = True
-                return web.json_response({"id": order.lastrowid}, status=201)
+                return web.json_response(dict(id=order.lastrowid,reserved=totals["reserved"],expires_at=deadline), status=201)
             except Exception:
                 db.rollback()
                 raise
@@ -579,7 +594,7 @@ async def inquiry(request):
     data = await payload(request)
     require_consent(data)
     color_id = number(data, "color", 1)
-    contact = username_contact(data)
+    contact = username_contact(data, request)
     try:
         request_id = str(uuid.UUID(str(data.get("request_id"))))
     except (ValueError, TypeError):
@@ -681,7 +696,7 @@ async def cancel_test_orders(request):
         for row in rows:
             if row["cancelled"]:
                 continue
-            db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"], row["color_id"]))
+            reservations.restore(db,row)
             db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             sweep_count += 1
@@ -700,7 +715,7 @@ async def manager_orders(request):
     sweep_expired_orders()
     with closing(database.get_connection()) as db:
         rows = db.execute(
-            "SELECT id,quantity,details,cancelled,paid_at,notified,created_at,cancel_reason,completed_at "
+            "SELECT id,quantity,details,cancelled,paid_at,expires_at,notified,created_at,cancel_reason,completed_at "
             "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
@@ -716,7 +731,7 @@ async def manager_orders(request):
                 details = {}
         except (ValueError, TypeError):
             details = {}
-        orders.append(dict(id=row["id"], quantity=row["quantity"],
+        orders.append(dict(id=row["id"], quantity=row["quantity"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
                            color=details.get("color", "Цвет не указан"),
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
@@ -725,6 +740,22 @@ async def manager_orders(request):
     return web.json_response({"orders": orders, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
+
+
+async def withdraw(request):
+    uid = identity(request)["id"]
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_orders(db)
+        row = db.execute("SELECT * FROM live_orders WHERE id=? AND user_id=?",
+                         (request.match_info["id"],uid)).fetchone()
+        if not row:
+            raise web.HTTPNotFound(text="Заказ не найден.")
+        if row["paid_at"] is not None or row["completed_at"] is not None:
+            raise web.HTTPConflict(text="Оплаченный заказ нельзя отменить самостоятельно.")
+        if not row["cancelled"]:
+            reservations.close(db,row,"customer",int(time.time()))
+    return web.json_response({"ok":True})
 
 
 async def manager_order(request):
@@ -739,7 +770,7 @@ async def manager_order(request):
         if request.method == "POST" and not cancelled:
             if row["completed_at"] is not None:
                 raise web.HTTPConflict(text="Выполненный заказ нельзя вернуть в складской резерв.")
-            db.execute("UPDATE colors SET stock=stock+? WHERE id=?", (row["quantity"],row["color_id"]))
+            reservations.restore(db,row)
             db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
@@ -763,6 +794,9 @@ async def mark_paid(request):
             db.commit()
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
         if row["paid_at"] is None:
+            details = json.loads(row["details"])
+            if not details.get("reserved",True):
+                reservations.take(db,details["items"])
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
             if row["pickup"]:
                 profiles.record(db,row,"paid")
@@ -787,7 +821,7 @@ async def hide_order(request):
             raise web.HTTPConflict(text="Проверьте статус заказа и наличие спора.")
         db.execute("INSERT INTO hidden_orders VALUES(?,?)",(ref,int(time.time())))
         if not row["cancelled"] and data["restock"]:
-            db.execute("UPDATE colors SET stock=stock+? WHERE id=?",(row["quantity"],row["color_id"]))
+            reservations.restore(db,row)
         if not row["paid_at"]:
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?",(ref,))
         if not row["completed_at"] and not row["cancelled"]:
@@ -955,8 +989,13 @@ async def notify_once(bot):
                 ("sleeve","конверт с дизайном заказчика"),
                 ("label","яблоко с дизайном заказчика"),
                 ("rush","вне очереди")) if o.get(k)) or "без доплат"
-            message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} × {order['quantity']}\n{options}\n"
+            message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
                        f"Итого {o.get('total', '—')} ₽")
+            if not o.get("reserved",True):
+                message += "\nБез резерва · списание при подтверждении оплаты"
+            elif order["expires_at"]:
+                from zoneinfo import ZoneInfo
+                message += datetime.fromtimestamp(order["expires_at"],ZoneInfo("Europe/Moscow")).strftime("\nРезерв до %d.%m %H:%M МСК")
             if o.get("sleeve") or o.get("label"):
                 message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
             if o.get("promo_applied"):
@@ -1055,7 +1094,7 @@ async def advance_order(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
-        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or row["user_id"]<=0:
+        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or (-(1 << 61) < row["user_id"] <= 0):
             raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
         current = profiles.stage(db,row)
         transitions = {"paid":"production","production":"ready" if row["pickup"] else "sent"}
@@ -1266,11 +1305,12 @@ async def notify_orders(bot):
         await asyncio.sleep(5)
 
 
-def application(bot=None):
-    app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[api_security])
-    app.cleanup_ctx.append(reservation_worker)
-    app.cleanup_ctx.append(privacy_worker)
-    app.cleanup_ctx.append(sheets_sync.worker)
+def application(bot=None, *, website=None):
+    app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[website, api_security] if website else [api_security])
+    if not website:
+        app.cleanup_ctx.append(reservation_worker)
+        app.cleanup_ctx.append(privacy_worker)
+        app.cleanup_ctx.append(sheets_sync.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)
@@ -1287,6 +1327,13 @@ def application(bot=None):
         html = (APP / "index.html").read_text(encoding="utf-8")
         with closing(database.get_connection()) as db:
             html = html.replace('data-order-base="0"', f'data-order-base="{numbering.offset(db)}"')
+        if website:
+            html = html.replace("<body ", '<body data-website="true" ')
+            html = re.sub(r'<script>[^<]*telegram[.]org/[^<]*</script>', "", html)
+            html = html.replace("Telegram username для связи", "Электронная почта для связи")
+            html = html.replace('minlength="5" maxlength="33" placeholder="@username" autocomplete="off"',
+                                'type="email" maxlength="254" placeholder="mail@example.ru" autocomplete="email"')
+            html = html.replace(' pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"', "")
         commit = os.getenv("KROOG_COMMIT", "")
         if re.fullmatch(r"[0-9a-f]{40}", commit):
             html = re.sub(r'(/assets/[^"<>?]+\.(?:css|js))(?:\?v=[^"<>]*)?',
@@ -1382,6 +1429,8 @@ def application(bot=None):
     app.router.add_post(r"/api/orders/{id:\d+}/stage", advance_order)
     app.router.add_get("/api/orders", manager_orders)
     app.router.add_post("/api/orders", place)
+    app.router.add_post("/api/pair", verification.pair)
+    app.router.add_post(r"/api/orders/{id:[0-9]+}/withdraw", withdraw)
     app.router.add_post("/api/quote", quote_order)
     app.router.add_get("/api/promos", manage_promos)
     app.router.add_post("/api/promos", manage_promos)

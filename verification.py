@@ -1,0 +1,181 @@
+"""Browser email verification and optional Telegram pairing. No shared login authority."""
+import asyncio
+from contextlib import closing
+from email.message import EmailMessage
+import hashlib
+import hmac
+import ipaddress
+import os
+import secrets
+import smtplib
+import ssl
+import time
+
+from aiohttp import web
+import database
+
+
+def digest(secret, value):
+    return hmac.digest(secret,value.encode(),"sha256").hex()
+
+
+def address_key(secret,email):
+    local,domain=email.lower().rsplit("@",1)
+    domain = {"googlemail.com":"gmail.com","ya.ru":"yandex.ru"}.get(domain,domain)
+    local=local.split("+",1)[0]
+    if domain=="gmail.com":
+        local=local.replace(".","")
+    return -(1<<61)-int(digest(secret,"stock:"+local+"@"+domain)[:15],16)
+
+
+def client_key(request,secret):
+    peer=ipaddress.ip_address(request.remote or "127.0.0.1")
+    if peer.is_loopback and request.headers.get("X-Real-IP"):
+        try:
+            peer=ipaddress.ip_address(request.headers["X-Real-IP"])
+        except ValueError:
+            raise web.HTTPBadRequest()
+    network=ipaddress.ip_network((peer,64 if peer.version==6 else 32),strict=False)
+    return -int(digest(secret,"ip:"+str(network))[:15],16)
+
+
+def send(email,code):
+    host=os.environ["KROOG_SMTP_HOST"]
+    user=os.environ["KROOG_SMTP_USER"]
+    message=EmailMessage()
+    message["From"]=os.getenv("KROOG_SMTP_FROM",user)
+    message["To"]=email
+    message["Subject"]="Код подтверждения KROOG"
+    message.set_content(f"Ваш код для магазина KROOG — {code}. Действует 10 минут. Никому не сообщайте код.")
+    with smtplib.SMTP_SSL(host,int(os.getenv("KROOG_SMTP_PORT","465")),context=ssl.create_default_context(),timeout=10) as mail:
+        mail.login(user,os.environ["KROOG_SMTP_PASSWORD"])
+        mail.send_message(message)
+
+
+def setup(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS web_challenges(
+        session INTEGER PRIMARY KEY, email_key TEXT, proof TEXT, expires INTEGER, tries INTEGER)""")
+    db.execute("DELETE FROM web_challenges WHERE expires<=?",(int(time.time()),))
+
+
+def captcha(db, secret, session, data, now):
+    """Local single-use challenge after repeated requests; no third party widget."""
+    from PIL import Image, ImageDraw, ImageFont
+    import base64
+    from io import BytesIO
+    db.execute("""CREATE TABLE IF NOT EXISTS web_captcha(
+        session INTEGER PRIMARY KEY, proof TEXT, expires INTEGER)""")
+    db.execute("DELETE FROM web_captcha WHERE expires<=?",(now,))
+    row=db.execute("SELECT proof FROM web_captcha WHERE session=?",(session,)).fetchone()
+    db.execute("DELETE FROM web_captcha WHERE session=?",(session,))
+    def proof(answer):
+        return digest(secret,f"captcha:{session}:{answer}")
+    if row and hmac.compare_digest(row[0],proof(str(data.get("answer","")))):
+        return None
+    answer="".join(secrets.choice("23456789") for _ in range(5))
+    db.execute("INSERT INTO web_captcha VALUES(?,?,?)",(session,proof(answer),now+180))
+    image=Image.new("RGB",(206,62),"#dad3ff")
+    draw=ImageDraw.Draw(image)
+    font=ImageFont.load_default(size=34)
+    for i,digit in enumerate(answer):
+        draw.text((13+37*i,4+secrets.randbelow(14)),digit,font=font,fill="#4a1513")
+    for _ in range(4):
+        draw.line((0,secrets.randbelow(62),206,secrets.randbelow(62)),fill="#fc3e09")
+    output=BytesIO()
+    image.save(output,"PNG")
+    return web.json_response({"challenge":base64.b64encode(output.getvalue()).decode()})
+
+
+async def challenge(request, secret, session, ip):
+    import shop
+    from website import contact
+    data=await shop.payload(request)
+    email=contact(data).lower()
+    key=digest(secret,"email:"+email)
+    buyer=address_key(secret,email)
+    now=int(time.time())
+    def proof(value):
+        return digest(secret,f"{session}:{key}:{value}")
+    if request.path=="/api/email/check":
+        shop.limit_requests(ip,"email-check",30,600)
+        supplied=str(data.get("code",""))
+        with closing(database.get_connection()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            setup(db)
+            row=db.execute("SELECT * FROM web_challenges WHERE session=?",(session,)).fetchone()
+            if not row or row["tries"]>=5:
+                raise web.HTTPBadRequest(text="Запросите новый код.")
+            valid=row["email_key"]==key and hmac.compare_digest(row["proof"],proof(supplied))
+            if valid:
+                db.execute("DELETE FROM web_challenges WHERE session=?",(session,))
+            else:
+                db.execute("UPDATE web_challenges SET tries=tries+1 WHERE session=?",(session,))
+        if not valid:
+            raise web.HTTPBadRequest(text="Неверный код.")
+        response=web.json_response({"ok":True})
+        body=f"{now+2592000}.{buyer}.{key}"
+        response.set_cookie("__Host-buyer",body+"."+proof(body),secure=True,httponly=True,
+                            samesite="Lax",path="/",max_age=2592000)
+        return response
+    shop.limit_requests(ip,"email-ip",24,3600)
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        count=db.execute("SELECT count FROM api_limits WHERE user_id=? AND bucket='email-ip'",(ip,)).fetchone()[0]
+        if count>3:
+            response=captcha(db,secret,session,data,now)
+            if response is not None:
+                return response
+    shop.limit_requests(buyer,"email-send",3,3600)
+    shop.limit_requests(session,"email-minute",1,60)
+    code=f"{secrets.randbelow(1000000):06d}"
+    with closing(database.get_connection()) as db,db:
+        setup(db)
+        db.execute("INSERT OR REPLACE INTO web_challenges VALUES(?,?,?,?,0)",(session,key,proof(code),now+600))
+    try:
+        await asyncio.to_thread(send,email,code)
+    except (OSError,KeyError,ValueError,smtplib.SMTPException):
+        raise web.HTTPServiceUnavailable(text="Сейчас не удалось отправить код. Попробуйте позже.")
+    return web.json_response({"ok":True})
+
+
+def verified(request,secret,session):
+    parts=request.cookies.get("__Host-buyer","").split(".")
+    if len(parts)!=4:
+        return None
+    expiry,user,key,signature=parts
+    body=".".join(parts[:3])
+    if not hmac.compare_digest(signature.encode(),digest(secret,f"{session}:{key}:{body}").encode()):
+        return None
+    if int(expiry)<=time.time():
+        return None
+    # Exact email owns its history. Alias normalisation affects limits only.
+    request["email_matches"]=lambda email: digest(secret,"email:"+email.lower())==key
+    request["limit_owner"]=int(user)
+    return -(1<<61)-int(key[:15],16)
+
+
+async def pair(request):
+    import shop
+    uid=shop.identity(request)["id"]
+    data=await shop.payload(request)
+    now=int(time.time())
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
+        if uid>0:
+            code=secrets.token_hex(6)
+            db.execute("INSERT OR REPLACE INTO buyer_codes VALUES(?,?,?)",
+                       (hashlib.sha256(code.encode()).hexdigest(),uid,now+600))
+            return web.json_response({"code":code})
+        owner=request.get("limit_owner")
+        if owner is None:
+            raise web.HTTPForbidden(text="Сначала подтвердите почту.")
+        hashed=hashlib.sha256(str(data.get("code","")).strip().lower().encode()).hexdigest()
+        row=db.execute("SELECT telegram FROM buyer_codes WHERE digest=?",(hashed,)).fetchone()
+        if not row:
+            raise web.HTTPBadRequest(text="Код не найден или истёк.")
+        if db.execute("SELECT 1 FROM buyer_links WHERE telegram=? OR browser=?",(row[0],owner)).fetchone():
+            raise web.HTTPConflict(text="Аккаунт уже связан.")
+        db.execute("INSERT INTO buyer_links VALUES(?,?)",(row[0],owner))
+        db.execute("DELETE FROM buyer_codes WHERE digest=?",(hashed,))
+    return web.json_response({"ok":True})

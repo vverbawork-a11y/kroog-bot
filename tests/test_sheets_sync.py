@@ -47,7 +47,7 @@ class SheetsSyncTests(unittest.TestCase):
         original = order_values(order())
         update = plan_updates([order(cancelled=1, cancel_reason='expired')], [original])[0]
         self.assertEqual(update['range'], "'Заказы'!B8:H8")
-        self.assertEqual(update['values'][0][5], 'Отменён · 24 часа')
+        self.assertEqual(update['values'][0][5], 'Отменён · истёк резерв')
         self.assertEqual(update['values'][0][6], '')
 
     def test_paid_cancellation_does_not_erase_payment(self):
@@ -81,7 +81,7 @@ class SheetsSyncTests(unittest.TestCase):
         result = plan_updates([cancelled], [existing], [3100, 500, 140])
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]['range'], "'Заказы'!B8:H8")
-        self.assertEqual(result[0]['values'][0][5], 'Отменён · 24 часа')
+        self.assertEqual(result[0]['values'][0][5], 'Отменён · истёк резерв')
 
     def test_manual_row_without_order_id_is_not_overwritten(self):
         existing = [[''] * 7 + ['Физлицо']]

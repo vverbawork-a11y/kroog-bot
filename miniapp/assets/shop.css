@@ -425,3 +425,24 @@ header nav{width:100%;justify-content:space-between}
 
 #profileNav{display:grid;place-items:center;flex-shrink:0}
 #avatar[src*="mascot"]{width:30px;height:34px;padding:0;object-fit:contain;object-position:center;overflow:visible}
+
+@media(min-width:800px){
+  body[data-website] header,body[data-website] main:has(#colors:not([hidden])):has(#shop:not([hidden])){max-width:1160px}
+  body[data-website] #colors{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+  body[data-website] #form{max-width:680px;margin-inline:auto}
+}
+@media(min-width:1080px){
+  body[data-website] #colors{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+
+.edition{background:var(--kroog-lilac);border-radius:var(--kroog-radius);padding:16px;margin:16px 0;font-size:16px}
+.edition p{margin:6px 0 0}
+.mixRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 0;border-top:1px solid #4a151333}
+.mixRow strong{width:100%}
+#addColor,#returnMix{margin:12px 0;min-height:38px}
+#verification,#checkCode{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+#verification input,#pairCode{max-width:100%;width:12em}
+#firstColor:not(.single) label{width:100%;font-weight:500}
+.mixRow strong,.mixRow label{font-size:16px;font-weight:500}
+.mixRow .counter button,.mixRow>button{min-height:42px}
+#extraColors .mixRow:last-child{border-bottom:1px solid #4a151333}

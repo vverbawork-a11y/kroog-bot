@@ -1,8 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 // Only forward the signed launch string to our own API. The server verifies it.
-const launchData=new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
-let tg=window.Telegram?.WebApp;
+const website=document.body.dataset.website==="true";
+const launchData=!website && new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+let tg=website ? null : window.Telegram?.WebApp;
 if(!tg?.initData && launchData)tg={initData:launchData};
 const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
@@ -69,15 +70,86 @@ function button(text,action) {
   b.type = "button"; b.textContent = text; b.onclick = action;
   return b;
 }
+let extras=[], picking="", policyTimer, policyEpoch=0, lastQuote=null;
+function lines(){
+  return [{color:color.id,quantity:$("qty").valueAsNumber},...extras.map(x=>({...x}))];
+}
+function colourLabel(c){return c.name+" · "+money(c.price)+" за шт. · в наличии "+c.stock;}
+function drawExtras(){
+  $("firstLabel").textContent=extras.length?colourLabel(color):"Количество";
+  $("selectedName").textContent=extras.length?"Состав тиража":color.name+" · доступно к заказу "+color.stock+" шт.";
+  $("changeColor").hidden=extras.length>0;
+  $("firstColor").classList.toggle("single",!extras.length);
+  $("extraColors").replaceChildren();
+  for(const line of extras){
+    const c=catalog.colors.find(x=>x.id===line.color);
+    const row=document.createElement("div");row.className="mixRow";
+    const name=document.createElement("strong");name.textContent=colourLabel(c);
+    const counter=document.createElement("div");counter.className="counter";
+    const input=document.createElement("input");
+    Object.assign(input,{type:"number",min:1,max:c.stock,step:1,required:true,value:line.quantity});
+    input.setAttribute("aria-label","Количество · "+c.name);
+    input.oninput=()=>{line.quantity=input.valueAsNumber;};
+    const step=delta=>{delta>0?input.stepUp():input.stepDown();input.dispatchEvent(new Event("input",{bubbles:true}));};
+    counter.append(button("−",()=>step(-1)),input,button("+",()=>step(1)));
+    const remove=button("Убрать",()=>{extras=extras.filter(x=>x!==line);requestId=null;drawExtras();prices();});
+    row.append(name,counter,remove);$("extraColors").append(row);
+  }
+  $("addColor").hidden=!catalog.colors.some(c=>c.stock>0&&c.id!==color.id&&!extras.some(x=>x.color===c.id));
+  $("removeFirst").hidden=!extras.length;
+}
+function pick(mode){
+  picking=mode;$("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
+  for(const b of $("colors").children){
+    const id=Number(b.dataset.id);
+    b.hidden=id===color.id||extras.some(x=>x.color===id)||!catalog.colors.some(x=>x.id===id&&x.stock>0);
+  }
+  window.scrollTo(0,0);
+}
+function stopPick(){
+  picking="";$("returnMix").hidden=true;
+  for(const b of $("colors").children)b.hidden=false;
+}
+$("addColor").onclick=()=>pick("add");
+$("returnMix").onclick=()=>{stopPick();$("colors").hidden=true;$("form").hidden=false;prices();};
+const removeFirst=button("Убрать",()=>{
+  const next=extras.shift();$("qty").value=next.quantity;
+  choose(catalog.colors.find(c=>c.id===next.color),true);
+});
+removeFirst.id="removeFirst";$("firstColor").append(removeFirst);
+function conditions(q){
+  return q.reserved ? "Резерв на "+q.reserve_hours+(q.reserve_hours===6?" часов.":" часа.") :
+    "Без резерва. Заготовки остаются в продаже до подтверждения оплаты. Срок заявки — 24 часа.";
+}
 function prices() {
   if (!color) return;
-  const qty = Number($("qty").value);
-  let unit = color.price + ($("sleeve").checked ? catalog.sleeve:0) + ($("label").checked ? catalog.label:0);
-  if ($("rush").checked) unit = Math.round(unit*(100+catalog.rush)/100);
+  const items=lines();
+  clearTimeout(policyTimer);const epoch=++policyEpoch;lastQuote=null;
+  if(items.some(x=>!Number.isInteger(x.quantity)||x.quantity<1)){
+    $("total").textContent="—";$("reserveInfo").textContent="Проверьте количество.";return;
+  }
+  const qty=items.reduce((n,x)=>n+x.quantity,0);
+  $("editionQty").textContent="Тираж · "+qty+" шт.";
+  const subtotal=items.reduce((sum,line)=>{
+    const c=catalog.colors.find(x=>x.id===line.color);
+    let unit=c.price+($("sleeve").checked?catalog.sleeve:0)+($("label").checked?catalog.label:0);
+    if($("rush").checked)unit=Math.round(unit*(100+catalog.rush)/100);
+    return sum+line.quantity*unit;
+  },0);
+  if(!choosing){
+    $("reserveInfo").textContent=qty>10?conditions({reserved:false}):"Проверяем условия резерва…";
+    policyTimer=setTimeout(async()=>{
+      try{
+        const q=await api("quote",orderPayload());
+        if(epoch!==policyEpoch)return;
+        lastQuote=q;$("reserveInfo").textContent=conditions(q);$("total").textContent=money(q.total);
+      }catch(e){if(epoch===policyEpoch)$("reserveInfo").textContent=e.message;}
+    },300);
+  }
   const volumePct = catalog.discounts.find(([min])=>qty >= min)?.[1] || 0;
   const promoWins = activePromo && activePromo.percent > volumePct;
   const pct = Math.max(volumePct, activePromo?.percent || 0);
-  const subtotal = qty*unit;
+
   // Python round() uses ties-to-even for the discount in rubles.
   const raw = subtotal*pct/100;
   const discount = raw % 1 === 0.5 && Math.floor(raw)%2===0 ? Math.floor(raw):Math.round(raw);
@@ -88,8 +160,10 @@ function prices() {
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
-  if (fromClick) {choosing=false;requestId=null;}
-  $("selectedName").textContent=c.name+" · доступно к заказу "+c.stock+" шт.";
+  if(fromClick && picking==="add"){extras.push({color:c.id,quantity:1});c=color;}
+
+  if (fromClick) {stopPick();choosing=false;requestId=null;}
+
   $("colors").hidden=!choosing;
   $("colorHeading").hidden=!choosing;
   $("stockHint").hidden=!choosing;
@@ -98,6 +172,7 @@ function choose(c, fromClick=false) {
   $("qty").max = c.stock;
   $("qty").value = Math.min(c.stock,Math.max(1,Number($("qty").value)));
   $("form").hidden = choosing;
+  drawExtras();
   prices();
   if (fromClick) {
     requestAnimationFrame(()=>{
@@ -260,7 +335,8 @@ function renderStock() {
   }
 }
 function orderPayload() {
-  return {color:color?.id,quantity:$("qty").valueAsNumber,
+  const items=lines();
+  return {color:color.id,items,quantity:items.reduce((n,x)=>n+x.quantity,0),
     sleeve:$("sleeve").checked,label:$("label").checked,rush:$("rush").checked,
     promo_code:activePromo?.code || ""};
 }
@@ -363,6 +439,10 @@ $("rpmFaqLink").onclick=()=>{
 };
 $("form").oninput=event=>{
   requestId=null;promoEpoch++;
+  if(event.target.id==="contact" && website){
+    $("verification").hidden=false;$("mailStatus").textContent="";$("sendCode").hidden=false;
+  }
+  if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
   if(event.target.id==="promoCode") activePromo=null;
   if(!activePromo) $("promoMessage").textContent="";
   prices();
@@ -379,16 +459,26 @@ $("form").onsubmit=async e=>{
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
+    if(!lastQuote){
+      const q=await api("quote",orderPayload());lastQuote=q;
+      $("reserveInfo").textContent=conditions(q);
+      if(!confirm(conditions(q)+" Итого "+money(q.total)+". Оформить заказ?"))return;
+    }
+    payload.reserve_hours=lastQuote.reserve_hours;
+    payload.expected_total=lastQuote.total;
     const result=await api("orders",payload);
+    if(website){$("sendCode").hidden=false;$("mailStatus").textContent="";}
+    if(result.cancelled)throw Error("Этот заказ уже отменён.");
+    extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
-    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты бот пришлёт форму для доставки через СДЭК.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
       activePromo=null;promoEpoch++;$("promoEntry").open=true;
       $("promoMessage").textContent=error.message;
     }
-    $("orderStatus").textContent=error.message+" Если заказ уже был принят, повторная попытка с той же формой не создаст дубль.";
+    prices();$("orderStatus").textContent=error.message+" Если заказ уже был принят, повторная попытка с той же формой не создаст дубль.";
   }
   finally {busy=false;$("submit").disabled=false;$("submit").textContent="Оформить заказ";if(document.body.dataset.panel==="receipt")$("orderStatus").textContent="";}
 };
@@ -437,8 +527,8 @@ async function loadOrders(reset=true) {
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
       row.className="journal-order";
-      const title=document.createElement("strong");title.textContent="№"+orderNumber(o.id)+" · "+o.color+" × "+o.quantity;
-      const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.notified&&!o.cancelled?" · без уведомления":"");
+      const title=document.createElement("strong");title.textContent="№"+orderNumber(o.id)+" · "+o.color+" · всего "+o.quantity+" шт.";
+      const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.cancelled&&!o.paid&&o.reserved===false?" · без резерва":"")+(!o.notified&&!o.cancelled?" · без уведомления":"");
       row.append(title,sub);$("ordersList").append(row);
     }
     $("ordersCount").textContent="("+result.active+" активных / "+result.count+")";
@@ -469,9 +559,9 @@ async function detail(id) {
   display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
-  $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Отменён: оплата не подтверждена за 24 часа":"Отменён"):stageNames[o.stage],o.color+" × "+o.quantity,opts||"Без доплат",
+  $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Истёк срок резерва":"Отменён"):stageNames[o.stage],o.color+" · всего "+o.quantity+" шт.",opts||"Без доплат",
     "Итого "+money(o.total),
-    ...(!o.cancelled && !o.paid && o.expires_at ? ["Оплатить до: "+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
+    ...(!o.cancelled && !o.paid && o.expires_at ? [(o.reserved===false?"Без резерва · заявка до ":"Резерв до ")+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
     ...(o.promo_applied ? ["Промокод: "+o.promo_code+" · "+o.promo_percent+"%"] : []),
     "Скорость: "+(o.rpm||33)+" RPM",
     (o.tracklist_a?.length ? "A: "+o.tracklist_a.join("; ") : "A: треклист позже"),
@@ -522,8 +612,9 @@ async function detail(id) {
     try{await api("orders/"+id+"/pickup",{pickup:!o.pickup});await detail(id);}
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
-  $("markPaid").textContent=o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
-  if(!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
+  const emailOrder=o.user_id<0;
+  $("markPaid").textContent=emailOrder?"Подтвердить оплату":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
+  if(!emailOrder && !o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
     $("deliverySummary").textContent="Загружаем данные доставки…";
     $("requestDelivery").hidden=true;
@@ -541,7 +632,7 @@ async function detail(id) {
   }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
-    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
+    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(emailOrder?"? Доставка согласуется по почте.":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
@@ -549,7 +640,7 @@ async function detail(id) {
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
   $("markComplete").onclick=async()=>{
-    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным? Клиент получит приглашение оставить отзыв."))return;
+    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным?"+(emailOrder?"":" Клиент получит приглашение оставить отзыв.")))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -566,8 +657,9 @@ async function detail(id) {
   };
   $("removeOrder").hidden=!!o.privacy_hold;
   $("removeOrder").open=false;
-  $("restockDeleted").checked=!o.cancelled&&!o.paid;
-  $("restockDeleted").parentElement.hidden=!!o.cancelled;
+  const deducted=o.reserved!==false||o.paid;
+  $("restockDeleted").checked=deducted&&!o.cancelled&&!o.paid;
+  $("restockDeleted").parentElement.hidden=!!o.cancelled||!deducted;
   $("deleteOrder").onclick=async()=>{
     const number=orderNumber(id),restock=$("restockDeleted").checked;
     if(!confirm("Убрать заказ №"+number+" из профиля, списка заказов и отчётов вместе с отзывом? "+(restock?"Вернём на склад "+o.quantity+" шт.":"Остатки не изменятся.")+" Деньги автоматически не возвращаются. В приложении отменить удаление нельзя."))return;
@@ -579,11 +671,11 @@ async function detail(id) {
   $("cancelOrder").hidden=o.cancelled||!!o.completed_at;
   $("cancelOrder").textContent=o.paid?"Отменить оплаченный заказ":"Отменить заказ";
   $("cancelOrder").onclick=async()=>{
-    if(!confirm("Отменить заказ и вернуть "+o.quantity+" шт. на склад? "+(o.paid?"Оплата автоматически не возвращается. Возврат необходимо оформить отдельно.":"") +""))return;
+    if(!confirm(!deducted?"Отменить заказ без резерва?":"Отменить заказ и вернуть "+o.quantity+" шт. на склад? "+(o.paid?"Оплата автоматически не возвращается. Возврат необходимо оформить отдельно.":"") +""))return;
     try {await api("orders/"+id+"/cancel",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
 }
-async function openShop(){choosing=true;display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
+async function openShop(){stopPick();extras=[];$("qty").value=1;choosing=true;display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
 $("changeColor").onclick=openShop;$("shopNav").onclick=openShop;$("back").onclick=openShop;
 $("aboutNav").onclick=()=>display("about");
 $("worksNav").onclick=()=>{display("works");loadReviews();};
@@ -709,7 +801,7 @@ async function loadReviews(pending=false,before="",focus=""){
       for(const photo of item.photos){
         const image=document.createElement("img");image.className="reviewPhoto";image.alt="Фото к отзыву";
         card.append(image);
-        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg.initData}})
+        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg?.initData || ""}})
           .then(r=>{if(!r.ok)throw Error();return r.blob();}).then(blob=>{
             const url=URL.createObjectURL(blob);
             image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
@@ -774,7 +866,16 @@ function profileOrders(page){
     }
     part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at));
     part(card,"strong",stageNames[order.stage]);
-    part(card,"p",[order.color+" × "+order.quantity,order.total!=null?money(order.total):""].join(" · "));
+    part(card,"p",[order.color+" · всего "+order.quantity+" шт.",order.total!=null?money(order.total):""].join(" · "));
+    if(!order.paid_at&&!order.cancelled_at&&!order.completed_at){
+      if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
+      const cancel=button("Отменить заказ",async()=>{
+        if(!confirm("Отменить неоплаченный заказ №"+orderNumber(order.id)+"?"))return;
+        cancel.disabled=true;
+        try{await api("orders/"+order.id+"/withdraw",{});$("profileNav").click();}
+        catch(e){cancel.disabled=false;part(card,"small",e.message);}
+      });card.append(cancel);
+    }
     const more=part(card,"details","");part(more,"summary","Состав и история");
     part(more,"p",[(order.rpm||33)+" RPM",!order.pickup&&"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
     for(const [i,tracks] of [order.tracklist_a,order.tracklist_b].entries()){
@@ -814,7 +915,7 @@ async function preferences(data){
 }
 $("updates").onchange=()=>preferences({updates:$("updates").checked});
 $("profileNav").onclick=async()=>{
-  if(!tg?.initData)return;
+  if(!website && !tg?.initData)return;
   display("profile");
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
@@ -822,8 +923,8 @@ $("profileNav").onclick=async()=>{
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent="Заказано пластинок: "+page.count;
-    $("preferences").hidden=false;$("updates").checked=page.updates;
+    $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Для доступа к истории подтвердите почту при оформлении заказа.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
+    $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
     for(const code of page.codes){
@@ -859,7 +960,7 @@ async function loadAvatar(){
     return decoded(url);
   }
   async function fromBot(){
-    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
+    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg?.initData || ""},cache:"no-store"});
     if(!response.ok)throw Error();
     const src=URL.createObjectURL(await response.blob());
     try{return await decoded(src);}catch(e){URL.revokeObjectURL(src);throw e;}
@@ -887,14 +988,45 @@ function offers(codes=[]){
     }));
   }
 }
+$("verification").hidden=!website;
+$("pairCode").hidden=!website;
+$("pairButton").textContent=website?"Связать":"Получить код";
+$("pairButton").onclick=async()=>{
+  try{
+    const r=await api("pair",{code:$("pairCode").value});
+    $("pairStatus").textContent=website?"Аккаунты связаны.":"Код на 10 минут · "+r.code;
+  }catch(e){$("pairStatus").textContent=e.message;}
+};
+$("sendCode").onclick=async()=>{
+  if(!$("contact").reportValidity())return;
+  $("sendCode").disabled=true;
+  try{
+    const result=await api("email/send",{contact:$("contact").value,answer:$("captchaInput").value});
+    $("captchaBox").hidden=!result.challenge;
+    $("captchaInput").value="";
+    if(result.challenge){
+      $("captchaImage").src="data:image/png;base64,"+result.challenge;
+      $("mailStatus").textContent="Введите цифры с картинки и снова запросите код.";return;
+    }
+    $("checkCode").hidden=false;$("mailStatus").textContent="Проверьте почту. Код действует 10 минут.";
+  }catch(e){$("mailStatus").textContent=e.message;}
+  finally{$("sendCode").disabled=false;}
+};
+$("verifyCode").onclick=async()=>{
+  try{
+    await api("email/check",{contact:$("contact").value,code:$("mailCode").value.trim()});
+    catalog.email_verified=true;$("sendCode").hidden=true;$("mailStatus").textContent="Почта подтверждена.";$("checkCode").hidden=true;
+    $("mailCode").value="";prices();
+  }catch(e){$("mailStatus").textContent=e.message;}
+};
 async function start(){
   try{tg?.ready?.();tg?.expand?.();}catch{}
   display("shop");
-  if(!tg?.initData && !window.Telegram?.WebApp){
+  if(!website && !tg?.initData && !window.Telegram?.WebApp){
     for(let i=0;i<40&&!window.Telegram?.WebApp;i++)await new Promise(r=>setTimeout(r,100));
     tg=window.Telegram?.WebApp;
   }
-  if (!tg?.initData) throw Error("Откройте магазин кнопкой «Заказать» в @kroog_vinyl_bot.");
+  if (!website && !tg?.initData) throw Error("Откройте магазин кнопкой «Заказать» в @kroog_vinyl_bot.");
   $("bootText").textContent="Загружаем данные…";
   try {
     const params=new URLSearchParams(location.search),delivery=params.get("delivery");
