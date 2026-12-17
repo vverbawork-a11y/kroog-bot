@@ -1351,10 +1351,27 @@ def application(bot=None):
             raise web.HTTPNotFound()
         try:
             async with asyncio.timeout(9):
-                photos = await bot.get_user_profile_photos(user_id=uid, limit=1)
-                if photos.photos and photos.photos[0]:
-                    stream = await bot.download(photos.photos[0][-1])
-                    return web.Response(body=stream.getvalue(), content_type="image/jpeg")
+                # Telegram may expose a public fallback photo only on ChatFullInfo.
+                async def current_photo():
+                    chat = await bot.get_chat(chat_id=uid)
+                    return chat.photo.small_file_id if chat.photo else None
+
+                async def listed_photo():
+                    photos = await bot.get_user_profile_photos(user_id=uid, limit=1)
+                    if photos.photos and photos.photos[0]:
+                        return photos.photos[0][0].file_id
+
+                for lookup in (current_photo, listed_photo):
+                    try:
+                        async with asyncio.timeout(4):
+                            file_id = await lookup()
+                            if file_id:
+                                stream = await bot.download(file_id)
+                                image = stream.getvalue()
+                                if image.startswith(b"\xff\xd8\xff"):
+                                    return web.Response(body=image, content_type="image/jpeg")
+                    except Exception as exc:
+                        logging.info("Avatar lookup failed (%s)", type(exc).__name__)
         except Exception as exc:
             logging.info("Avatar unavailable (%s)", type(exc).__name__)
         raise web.HTTPNotFound()
