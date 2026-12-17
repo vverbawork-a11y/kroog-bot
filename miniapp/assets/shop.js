@@ -843,23 +843,39 @@ $("profileNav").onclick=async()=>{
   }catch(e){$("profileSummary").textContent=e.message;}
 };
 async function loadAvatar(){
-  const target=$("avatar");
-  target.src="/assets/mascot-lilac.svg";
   if(!tg?.initData)return;
-  const url=window.Telegram?.WebApp?.initDataUnsafe?.user?.photo_url;
-  try{
+  const target=$("avatar");
+  async function decoded(src){
+    const img=new Image();
+    img.referrerPolicy="no-referrer";
+    img.src=src;
+    await img.decode();
+    return src;
+  }
+  async function fromTelegram(){
+    const user=JSON.parse(new URLSearchParams(tg.initData).get("user")||"{}");
+    const url=user.photo_url;
+    if(!/^https:\/\/(?:[a-z0-9-]+\.)*(?:t\.me|telegram\.org|telegram-cdn\.org|telesco\.pe|telegram-cdn\.net)\/(?![^?#]*\.svg(?:[?#]|$))[^?#]+/i.test(url))throw Error();
+    return decoded(url);
+  }
+  async function fromBot(){
     const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
-    if(!response.ok)throw Error("avatar unavailable");
+    if(!response.ok)throw Error();
     const src=URL.createObjectURL(await response.blob());
-    try{const photo=new Image();photo.src=src;await photo.decode();target.src=src;return;}
-    catch{URL.revokeObjectURL(src);}
-  }catch{}
-  if(url && /^https:\/\/(?:[a-z0-9-]+\.)*(?:t\.me|telegram\.org|telegram-cdn\.org|telesco\.pe|telegram-cdn\.net)\//i.test(url)){
-    const photo=new Image();photo.referrerPolicy="no-referrer";photo.src=url;
-    try{
-      await Promise.race([photo.decode(),new Promise((_,reject)=>setTimeout(reject,3000))]);
-      target.referrerPolicy="no-referrer";target.src=url;return;
-    }catch{}
+    try{return await decoded(src);}catch(e){URL.revokeObjectURL(src);throw e;}
+  }
+  const botPhoto=fromBot();
+  const src=await Promise.any([botPhoto,fromTelegram()]);
+  botPhoto.then(blob=>{if(blob!==src)URL.revokeObjectURL(blob);},()=>{});
+  target.referrerPolicy="no-referrer";
+  target.src=src;
+  const heading=$("profile").querySelector("h1");
+  if(heading && !$("profilePhoto")){
+    const photo=new Image(42,42);
+    photo.id="profilePhoto";photo.alt="";photo.referrerPolicy="no-referrer";
+    photo.style.cssText="border-radius:50%;object-fit:cover;vertical-align:middle;margin-right:12px";
+    photo.src=src;
+    heading.prepend(photo);
   }
 }
 function offers(codes=[]){
