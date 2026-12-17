@@ -1,8 +1,9 @@
 "use strict";
 const $ = id => document.getElementById(id);
 // Only forward the signed launch string to our own API. The server verifies it.
-const launchData=new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
-let tg=window.Telegram?.WebApp;
+const website=document.body.dataset.website==="true";
+const launchData=!website && new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
+let tg=website ? null : window.Telegram?.WebApp;
 if(!tg?.initData && launchData)tg={initData:launchData};
 const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
@@ -381,7 +382,7 @@ $("form").onsubmit=async e=>{
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
     const result=await api("orders",payload);
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
-    $("receiptText").textContent="Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты бот пришлёт форму для доставки через СДЭК.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
+    $("receiptText").textContent=website ? "Заказ оформлен. Менеджер напишет на указанную почту, чтобы согласовать материалы, оплату и доставку. Резерв действует 24 часа." : "Заказ оформлен.\n\nМенеджер свяжется с вами, чтобы получить музыку, макеты и обсудить детали и оплату. После подтверждения оплаты бот пришлёт форму для доставки через СДЭК.\n\nНеоплаченный заказ автоматически отменяется через 24 часа после оформления.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetPromo();
   } catch(error) {
     if(/промокод/i.test(error.message)) {
@@ -709,7 +710,7 @@ async function loadReviews(pending=false,before="",focus=""){
       for(const photo of item.photos){
         const image=document.createElement("img");image.className="reviewPhoto";image.alt="Фото к отзыву";
         card.append(image);
-        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg.initData}})
+        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg?.initData || ""}})
           .then(r=>{if(!r.ok)throw Error();return r.blob();}).then(blob=>{
             const url=URL.createObjectURL(blob);
             image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
@@ -814,7 +815,7 @@ async function preferences(data){
 }
 $("updates").onchange=()=>preferences({updates:$("updates").checked});
 $("profileNav").onclick=async()=>{
-  if(!tg?.initData)return;
+  if(!website && !tg?.initData)return;
   display("profile");
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
@@ -822,8 +823,8 @@ $("profileNav").onclick=async()=>{
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent="Заказано пластинок: "+page.count;
-    $("preferences").hidden=false;$("updates").checked=page.updates;
+    $("profileSummary").textContent=(website?"Заказы в этом браузере за время сессии · 30 дней. Пластинок: ":"Заказано пластинок: ")+page.count;
+    $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
     for(const code of page.codes){
@@ -859,7 +860,7 @@ async function loadAvatar(){
     return decoded(url);
   }
   async function fromBot(){
-    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg.initData},cache:"no-store"});
+    const response=await fetch("/api/avatar",{headers:{"X-Telegram-Init-Data":tg?.initData || ""},cache:"no-store"});
     if(!response.ok)throw Error();
     const src=URL.createObjectURL(await response.blob());
     try{return await decoded(src);}catch(e){URL.revokeObjectURL(src);throw e;}
@@ -890,11 +891,11 @@ function offers(codes=[]){
 async function start(){
   try{tg?.ready?.();tg?.expand?.();}catch{}
   display("shop");
-  if(!tg?.initData && !window.Telegram?.WebApp){
+  if(!website && !tg?.initData && !window.Telegram?.WebApp){
     for(let i=0;i<40&&!window.Telegram?.WebApp;i++)await new Promise(r=>setTimeout(r,100));
     tg=window.Telegram?.WebApp;
   }
-  if (!tg?.initData) throw Error("Откройте магазин кнопкой «Заказать» в @kroog_vinyl_bot.");
+  if (!website && !tg?.initData) throw Error("Откройте магазин кнопкой «Заказать» в @kroog_vinyl_bot.");
   $("bootText").textContent="Загружаем данные…";
   try {
     const params=new URLSearchParams(location.search),delivery=params.get("delivery");
