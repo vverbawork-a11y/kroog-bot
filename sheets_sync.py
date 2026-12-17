@@ -53,7 +53,8 @@ def order_values(row):
     details = json.loads(row['details'])
     status = 'Оплачен' if row['paid_at'] is not None else 'В обработке'
     if row['cancelled']:
-        status = 'Отменён · 24 часа' if row['cancel_reason'] == 'expired' else 'Отменён · менеджер'
+        status = {'expired':'Отменён · истёк резерв','customer':'Отменён · покупатель',
+                  'unreserved':'Закрыт без резерва'}.get(row['cancel_reason'],'Отменён · менеджер')
     # Explicit accounting-only projection. Never transmit customer identity,
     # contact information, names, addresses, order files or tracklists.
     subtotal = details.get('subtotal', '')
