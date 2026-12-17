@@ -41,6 +41,20 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         second = await server.get("/api/profile",headers={"Cookie":other.cookies[website.COOKIE].OutputString(attrs=[])})
         self.assertEqual((await second.json())["count"],0)
 
+    async def test_shared_stock_and_cancellation(self):
+        server, h = await self.open_shop()
+        catalog = await server.get("/api/catalog",headers=h|self.headers(42))
+        self.assertFalse((await catalog.json())["admin"])
+        order = self.params() | {"contact":"test@example.ru","quantity":4}
+        result = await server.post("/api/orders",json=order,headers=h)
+        ref = (await result.json())["id"]
+        blocked = await self.client.post("/api/orders",headers=self.headers(43),json=self.params())
+        self.assertIn(blocked.status,(400,409))
+        self.assertEqual(database.get_color(1)["stock"],1)
+        cancel = await self.client.post(f"/api/orders/{ref}/cancel",headers=self.headers(42),json={})
+        self.assertEqual(cancel.status,200)
+        self.assertEqual(database.get_color(1)["stock"],5)
+
     async def test_boundaries(self):
         server, h = await self.open_shop()
         self.assertEqual((await server.get("/api/catalog")).status,401)
