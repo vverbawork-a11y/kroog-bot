@@ -1,5 +1,5 @@
 """Standalone KROOG storefront. Run behind HTTPS, on a separate loopback port."""
-import hashlib
+import verification
 import hmac
 import os
 import re
@@ -12,7 +12,7 @@ LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
     "GET": re.compile(r"/api/(catalog|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(quote|orders|inquiries)"),
+    "POST": re.compile(r"/api/(quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|pair)"),
 }
 
 
@@ -55,7 +55,18 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                 raise web.HTTPUnauthorized(text="Обновите страницу, чтобы продолжить.")
             if request.method == "POST" and request.headers.get("Origin") != origin:
                 raise web.HTTPForbidden()
-            request["web_guest"] = uid
+            import shop
+            ip=verification.client_key(request,secret)
+            if request.path.startswith("/api/email/"):
+                if request.content_length is None or request.content_length > 2048:
+                    raise web.HTTPBadRequest()
+                return await verification.challenge(request,secret,uid,ip)
+            verified=verification.verified(request,secret,uid)
+            if request.path in {"/api/orders","/api/inquiries","/api/pair"}:
+                shop.limit_requests(ip,"website-writes",30,600)
+            if request.path=="/api/orders" and not verified:
+                raise web.HTTPForbidden(text="Подтвердите электронную почту.")
+            request["web_guest"] = verified or uid
         response = await handler(request)
         if request.path == "/" and read_session(request) is None:
             payload = f"{int(time.time()) + LIFETIME}.{secrets.token_hex(24)}"
