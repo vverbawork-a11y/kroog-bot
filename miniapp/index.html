@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-17-48">
+<meta name="kroog-release" content="2026-12-17-49">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -42,10 +42,10 @@ window.kroogTimer=setTimeout(()=>{
 <button id="bootRetry" hidden type="button" onclick="kroogRetry()" style="background:#e2ddfe;border:0;border-radius:12px;padding:14px">Повторить загрузку</button></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=48">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=49">
 
 
-<script defer src="/assets/shop.js?v=48"></script>
+<script defer src="/assets/shop.js?v=49"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -66,7 +66,7 @@ window.kroogTimer=setTimeout(()=>{
 <li>Внешний прозрачный защитный конверт</li>
 </ul>
 </details>
-</div><div id="colors" class="grid"></div>
+</div><button type="button" class="text-back" id="returnMix" hidden>← Вернуться к тиражу</button><div id="colors" class="grid"></div>
 <form id="form" hidden>
 <h2 id="selectedName"></h2>
 <button type="button" id="changeColor" class="text-back">← Другой цвет</button>
@@ -81,6 +81,11 @@ window.kroogTimer=setTimeout(()=>{
 </ul>
 </details>
 <div class="line"><label for="qty">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
+<div id="extraColors"></div>
+<button class="text-back" type="button" id="addColor">＋ Добавить другой цвет</button>
+<div class="edition"><strong id="editionQty"></strong>
+<p>Один релиз на всех цветах. Музыка, скорость и оформление общие.</p>
+<p>От 10 шт. — скидка 5%, от 25 шт. — 10%. Другие условия обсуждаются индивидуально.</p></div>
 <fieldset class="audio-setup" id="audioSetup">
 <legend>Скорость записи</legend>
 <div class="rpm-switch" role="radiogroup" aria-label="Скорость записи">
@@ -94,6 +99,12 @@ window.kroogTimer=setTimeout(()=>{
 <label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
+<div id="verification" hidden>
+<div id="captchaBox" hidden><img id="captchaImage" alt="Проверочный код"><label>Введите цифры с картинки<input id="captchaInput" inputmode="numeric" maxlength="5"></label></div>
+<button type="button" id="sendCode">Получить код на почту</button>
+<div id="checkCode" hidden><label>Код из письма<input id="mailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
+<button type="button" id="verifyCode">Подтвердить</button></div>
+<p class="help" id="mailStatus" role="status"></p></div>
 <div id="personalOffers" hidden></div>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
@@ -106,7 +117,7 @@ window.kroogTimer=setTimeout(()=>{
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
 <p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
-<button class="action" id="submit">Оформить заказ</button>
+<p class="edition" id="reserveInfo" aria-live="polite"></p><button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
 <p class="checkout-note">Доставляем заказы через СДЭК. После подтверждения оплаты запросим данные для отправки.</p>
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
@@ -126,6 +137,9 @@ window.kroogTimer=setTimeout(()=>{
 <section id="profile" hidden>
 <h1>Мой профиль</h1>
 <p id="profileSummary"></p>
+<details class="package-details"><summary>Связать сайт и Telegram</summary>
+<p class="help">Связанные аккаунты используют общий лимит резерва. История заказов остаётся раздельной. Введите на сайте одноразовый код из Mini App.</p>
+<input id="pairCode" hidden placeholder="Код из Mini App" maxlength="12"><button id="pairButton">Получить код</button><p id="pairStatus" role="status"></p></details>
 <div id="preferences" hidden>
 <label class="line"><span>Уведомления о статусе заказа<small>Запрос адреса, приглашение оставить отзыв и промокод придут отдельно.</small></span><input id="updates" type="checkbox" checked></label>
 <small role="status" id="savedProfile"></small>
@@ -192,7 +206,9 @@ window.kroogTimer=setTimeout(()=>{
 </article>
 <article class="faq-item">
 <h2>8. Как долго действует резерв заказа?</h2>
-<p>Неоплаченный заказ автоматически отменяется через 24 часа после оформления. Пластинки возвращаются в свободную продажу. Оплата согласовывается с менеджером; после её подтверждения резерв сохраняется за вами.</p>
+<p>От 1 до 3 пластинок — 24 часа, от 4 до 10 — 6 часов. Одновременно можно держать в резерве до 10 пластинок в двух заказах. Ограничение действует на весь тираж независимо от цветов. Отменить неоплаченный заказ можно в профиле.</p>
+<p>При превышении лимита оформляем заказ без резерва. Заготовки остаются в продаже до подтверждения оплаты. Если оплаты нет, через 24 часа такая заявка закроется.</p>
+<p>Если за 30 дней два резерва истекли без оплаты, следующий действует 3 часа. После трёх просрочек принимаем заказы без резерва. Успешная оплата восстанавливает обычные условия. Самостоятельные отмены за просрочку не считаются.</p>
 </article>
 <article class="faq-item">
 <h2>9. Как мастерская использует данные?</h2>
