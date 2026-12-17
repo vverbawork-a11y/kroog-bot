@@ -31,11 +31,12 @@ import reservations
 import verification
 import numbering
 import sheets_sync
+import finance
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-51"
+RELEASE = "2026-12-17-53"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -117,6 +118,7 @@ def setup():
             user_id INTEGER NOT NULL, bucket TEXT NOT NULL, started INTEGER NOT NULL,
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
         numbering.setup(db)
+        finance.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
             SELECT a.id FROM live_orders a JOIN live_orders b ON a.user_id=b.user_id
             JOIN reviews r ON b.id=r.order_id WHERE r.submitted IS NOT NULL)""")
@@ -404,8 +406,9 @@ async def catalog(request):
     ))
     with closing(database.get_connection()) as db:
         codes = profiles.active_codes(db, user["id"])
+        finance_access = finance.permitted(request,db)
     return web.json_response({
-        "email_verified": "limit_owner" in request, "codes": codes, "admin": owner, "channel": config.CHANNEL_URL,
+        "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -798,6 +801,7 @@ async def mark_paid(request):
             if not details.get("reserved",True):
                 reservations.take(db,details["items"])
             db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
+            finance.snapshot(db,row["id"])
             if row["pickup"]:
                 profiles.record(db,row,"paid")
         # Atomic with payment confirmation: retries must not enqueue duplicate requests.
@@ -1391,6 +1395,8 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/delivery", manager_delivery)
     app.router.add_get("/api/release", release)
     app.router.add_get("/api/catalog", catalog)
+    app.router.add_get("/api/finance", finance.endpoint)
+    app.router.add_post("/api/finance", finance.endpoint)
     async def avatar(request):
         uid = identity(request)["id"]
         limit_requests(uid, "avatar", 12)

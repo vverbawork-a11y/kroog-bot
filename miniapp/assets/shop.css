@@ -470,3 +470,36 @@ header nav{width:100%;justify-content:space-between}
 #mailDialog #verification button{background:#dad3ff}
 #mailPrivacy{font-size:clamp(12px,3.35vw,14px);line-height:1.4;text-wrap:pretty}
 #mailDialog #captchaImage{max-width:100%}
+
+/* Private finance view */
+#stockFinance{width:100%;text-align:left;background:var(--kroog-lilac);padding:14px 16px}
+#finance{font-variant-numeric:tabular-nums}
+#finance b,#finance strong{font-weight:500}
+#finance button,#finance input,#finance select{min-height:44px}
+.finTabs,.finNav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
+.finNav{grid-template-columns:48px minmax(0,1fr) 48px}
+.finTabs button[aria-pressed=true],#finance .finSave{background:var(--kroog-burgundy);color:var(--kroog-cream)}
+#finance input,#finance select{display:block;width:100%;min-width:0;margin:6px 0 0;padding:9px 10px;font-size:16px;background:transparent;border:1px solid #4a151355;border-radius:12px}
+#finance .finNav input{margin:0;text-align:center}
+.finHero{display:grid;gap:6px;background:var(--kroog-lilac);border-radius:var(--kroog-radius);padding:20px;margin:12px 0 18px}
+.finHero strong{font-size:clamp(28px,8vw,46px);letter-spacing:-.05em;line-height:1.15;overflow-wrap:anywhere}
+.finLine{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;font-size:16px}
+.finLine b{text-align:right}
+.finKey{border-block:1px solid #4a15133b;padding:12px 0;margin:6px 0;font-weight:500}
+#finance details{border-bottom:1px solid #4a15133b}
+#finance summary{cursor:pointer;padding:14px 0;font-weight:500}
+#finance form{margin:8px 0 16px;display:grid;gap:12px}
+.finGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#finance label,.finNote{font-size:14px;line-height:1.35}
+.finNote{opacity:.8;margin:6px 0}
+#finance small{display:block}
+.finWide,.finSave,.finError{grid-column:1/-1}
+#finStatus:empty,.finError:empty{display:none!important}
+#finStatus,.finError{font-size:15px;margin:12px 0}
+#finance progress{width:100%;accent-color:var(--kroog-orange)}
+#finance .finBar{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:14px;border:0;width:100%;padding:5px 0;font-size:15px}
+.finTrack{height:10px;border-radius:10px;background:#4a151310}
+.finTrack i{display:block;height:100%;border-radius:inherit;background:var(--kroog-orange)}
+.finTrack .negative{background:var(--kroog-burgundy)}
+#finance .journal-actions{margin-top:24px}
+@media(max-width:375px){.finGrid{grid-template-columns:minmax(0,1fr)}}

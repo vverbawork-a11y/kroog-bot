@@ -7,7 +7,7 @@ let tg=website ? null : window.Telegram?.WebApp;
 if(!tg?.initData && launchData)tg={initData:launchData};
 const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
-const panels = ["shop","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
+const panels = ["shop","finance","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
@@ -15,6 +15,7 @@ function display(panel) {
   $("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
+  if(panel!=="finance")$("finReport").replaceChildren();
   document.body.dataset.panel=panel;
   for (const name of panels) $(name).hidden = name !== panel;
   for (const [id,name] of [["shopNav","shop"],["aboutNav","about"],["worksNav","works"],["faqNav","faq"],["stockNav","inventory"]]) {
@@ -191,6 +192,8 @@ async function load() {
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
+  $("profileFinance").hidden=!catalog.finance;
+  $("stockFinance").hidden=!catalog.admin;
   $("privacyManager").hidden = !catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
@@ -1068,7 +1071,7 @@ $("verifyCode").onclick=async()=>{
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   try{
     await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
-    catalog.email_verified=true;
+    await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     $("loginEmail").oninput();syncLogin();$("mailDialog").close();
     if(document.body.dataset.panel==="profile")$("profileNav").click();
@@ -1115,3 +1118,19 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
   window.showRetry();
   window.kroogReady();
 });
+
+let financeScript;
+$("profileFinance").onclick=$("stockFinance").onclick=async()=>{
+  if(!catalog?.finance)return;
+  display("finance");
+  $("finStatus").textContent="Загружаем отчёт…";
+  try{
+    if(!financeScript)financeScript=new Promise((resolve,reject)=>{
+      const s=document.createElement("script");
+      s.src=document.querySelector('script[src*="/assets/shop.js"]').src.replace("/shop.js","/finance.js");
+      s.onload=resolve;s.onerror=reject;document.head.append(s);
+    });
+    await financeScript;
+    window.openFinance();
+  }catch{financeScript=null;$("finStatus").textContent="Не удалось загрузить отчёт. Обновите страницу.";}
+};

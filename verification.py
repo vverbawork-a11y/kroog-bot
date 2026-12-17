@@ -150,6 +150,7 @@ def verified(request,secret,session):
         return None
     # Exact email owns its history. Alias normalisation affects limits only.
     request["email_matches"]=lambda email: digest(secret,"email:"+email.lower())==key
+    request["finance_key"]=key
     request["limit_owner"]=int(user)
     return -(1<<61)-int(key[:15],16)
 

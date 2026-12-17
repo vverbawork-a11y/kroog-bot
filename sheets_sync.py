@@ -221,6 +221,11 @@ def sync_once():
         response.raise_for_status()
         cost_rows = response.json().get('values', [])
         unit_costs = validate_unit_costs([r[0] for r in cost_rows if r])
+        try:
+            import finance
+            finance.seed(unit_costs)
+        except Exception as error:
+            LOG.warning("Local cost setup pending (%s)", type(error).__name__)
         with closing(database.get_connection()) as db:
             import numbering
             series_offset = numbering.offset(db)

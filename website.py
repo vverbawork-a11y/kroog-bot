@@ -13,8 +13,8 @@ COOKIE = "__Host-kroog"
 LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
-    "GET": re.compile(r"/api/(catalog|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
+    "GET": re.compile(r"/api/(finance|catalog|profile|reviews|review-photo/[0-9]+)"),
+    "POST": re.compile(r"/api/(finance|quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
 
 
