@@ -44,7 +44,10 @@ def require_consent(data):
         raise web.HTTPBadRequest(text="Откройте актуальную форму и подтвердите согласие на обработку данных.")
 
 
-def username_contact(data):
+def username_contact(data, request):
+    if "web_guest" in request:
+        from website import contact
+        return contact(data)
     contact = data.get("contact")
     if not isinstance(contact, str) or not re.fullmatch(r"@?[A-Za-z][A-Za-z0-9_]{4,31}", contact.strip()):
         raise web.HTTPBadRequest(text="Укажите Telegram username (например, @username). Телефон не нужен.")
@@ -207,7 +210,7 @@ def sweep_privacy(now=None):
                                "AND strftime('%s',created_at)+0 <= ?", (now-90*DAY,)).fetchall()
         for row in inquiries:
             erase_inquiry_contact(db,row,now,"inquiry_90_days")
-        rows = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at <= ? AND user_id>0",
+        rows = db.execute("SELECT * FROM shop_inquiries WHERE deleted_at <= ? AND (user_id>0 OR user_id<=-2305843009213693952)",
                           (now-DAY,)).fetchall()
         for row in rows:
             db.execute("UPDATE shop_inquiries SET user_id=?,request_id=? WHERE id=?",
@@ -276,6 +279,8 @@ async def reservation_worker(app):
 
 
 def identity(request):
+    if "web_guest" in request:
+        return {"id": request["web_guest"], "first_name": "Гость"}
     try:
         pairs = parse_qsl(request.headers.get("X-Telegram-Init-Data", ""), strict_parsing=True)
         fields = dict(pairs)
@@ -504,7 +509,7 @@ async def place(request):
             raise web.HTTPBadRequest(text="Включите печать конверта для приложенных макетов.")
         if any(files.get(k) for k in ("label_a", "label_b")) and not data["label"]:
             raise web.HTTPBadRequest(text="Включите печать яблока для приложенных макетов.")
-        contact = username_contact(data)
+        contact = username_contact(data, request)
         # Music plan is optional for compatibility with existing orders.
         rpm = data.get("rpm", 33)
         if type(rpm) is not int or rpm not in (33, 45):
@@ -579,7 +584,7 @@ async def inquiry(request):
     data = await payload(request)
     require_consent(data)
     color_id = number(data, "color", 1)
-    contact = username_contact(data)
+    contact = username_contact(data, request)
     try:
         request_id = str(uuid.UUID(str(data.get("request_id"))))
     except (ValueError, TypeError):
@@ -1055,7 +1060,7 @@ async def advance_order(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
-        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or row["user_id"]<=0:
+        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or (-(1 << 61) < row["user_id"] <= 0):
             raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
         current = profiles.stage(db,row)
         transitions = {"paid":"production","production":"ready" if row["pickup"] else "sent"}
@@ -1266,11 +1271,12 @@ async def notify_orders(bot):
         await asyncio.sleep(5)
 
 
-def application(bot=None):
-    app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[api_security])
-    app.cleanup_ctx.append(reservation_worker)
-    app.cleanup_ctx.append(privacy_worker)
-    app.cleanup_ctx.append(sheets_sync.worker)
+def application(bot=None, *, website=None):
+    app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[website, api_security] if website else [api_security])
+    if not website:
+        app.cleanup_ctx.append(reservation_worker)
+        app.cleanup_ctx.append(privacy_worker)
+        app.cleanup_ctx.append(sheets_sync.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)
@@ -1287,6 +1293,13 @@ def application(bot=None):
         html = (APP / "index.html").read_text(encoding="utf-8")
         with closing(database.get_connection()) as db:
             html = html.replace('data-order-base="0"', f'data-order-base="{numbering.offset(db)}"')
+        if website:
+            html = html.replace("<body ", '<body data-website="true" ')
+            html = re.sub(r'<script>[^<]*telegram[.]org/[^<]*</script>', "", html)
+            html = html.replace("Telegram username для связи", "Электронная почта для связи")
+            html = html.replace('minlength="5" maxlength="33" placeholder="@username" autocomplete="off"',
+                                'type="email" maxlength="254" placeholder="mail@example.ru" autocomplete="email"')
+            html = html.replace(' pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"', "")
         commit = os.getenv("KROOG_COMMIT", "")
         if re.fullmatch(r"[0-9a-f]{40}", commit):
             html = re.sub(r'(/assets/[^"<>?]+\.(?:css|js))(?:\?v=[^"<>]*)?',
