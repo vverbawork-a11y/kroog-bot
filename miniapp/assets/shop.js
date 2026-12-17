@@ -188,7 +188,6 @@ async function load() {
   catalog = await api("catalog");
   if(website)syncLogin();
   offers(catalog.codes);
-  $("deliveryAlert").hidden=website||!catalog.needs_delivery;
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
@@ -506,7 +505,7 @@ async function loadInquiries(reset=true) {
         try {await api("inquiries/"+q.id+"/delete",{});await loadInquiries();}
         catch(e){$("inquiriesStatus").textContent=e.message;remove.disabled=false;}
       });
-      row.id="inquiryRow"+q.id;row.append(info,remove);$("inquiriesList").append(row);
+      row.append(info,remove);$("inquiriesList").append(row);
     }
     $("inquiriesCount").textContent="("+result.count+")";
     inquiriesCursor=result.next_before;
@@ -524,7 +523,7 @@ async function loadOrders(reset=true) {
   $("ordersRefresh").disabled=true;$("ordersMore").disabled=true;
   try {
     const result=await api("orders"+(!reset && ordersCursor ? "?before="+ordersCursor : ""));
-    if (reset) { $("ordersList").replaceChildren(); renderNews(result.notices,true); }
+    if (reset) $("ordersList").replaceChildren();
     for (const o of result.orders) {
       const status=stageNames[o.stage] || (o.cancelled ? "Отменён" : o.completed_at ? "Выполнен" : o.paid ? "Оплачен" : "Ожидает оплаты");
       const row=button("",async()=>{
@@ -624,7 +623,7 @@ async function detail(id) {
     $("requestDelivery").hidden=true;
     try {
       const d=await api("orders/"+id+"/delivery");
-      $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup].join("\n") : d.requested ? "Форма доступна в профиле клиента. Ожидаем данные." : "Данные ещё не запрошены.";
+      $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup].join("\n") : d.requested ? (d.sent?"Запрос отправлен. Ожидаем данные.":"Запрос поставлен в очередь. Бот повторит попытку.") : "Данные ещё не запрошены.";
       $("requestDelivery").hidden=!!d.fields||!!o.completed_at;
       $("requestDelivery").textContent=d.requested?"Отправить запрос повторно":"Запросить данные доставки";
       $("requestDelivery").onclick=async()=>{
@@ -636,7 +635,7 @@ async function detail(id) {
   }
   $("markPaid").hidden=o.cancelled||o.paid;
   $("markPaid").onclick=async()=>{
-    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(emailOrder?"? Доставка согласуется по почте.":o.pickup?"? Самовывоз, без запроса адреса.":"? В профиле клиента появится форма доставки.")))return;
+    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(emailOrder?"? Доставка согласуется по почте.":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
@@ -644,7 +643,7 @@ async function detail(id) {
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at;
   $("markComplete").onclick=async()=>{
-    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным?"+(emailOrder?"":" В профиле клиента появится приглашение оставить отзыв.")))return;
+    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным?"+(emailOrder?"":" Клиент получит приглашение оставить отзыв.")))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -753,7 +752,7 @@ async function openReview(id){
   $("reviewOrder").textContent="Заказ №"+orderNumber(order.id)+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
   function show(state){
     form.hidden=state!=="invited";
-    note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации в профиле появится промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
+    note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации пришлём личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
   }
   show(order.state);
   if(form.hidden)return;
@@ -859,65 +858,11 @@ const dateRU=value=>new Date(typeof value==="number"?value*1000:value.replace(" 
 function part(parent,tag,text){
   const node=document.createElement(tag);node.textContent=text;parent.append(node);return node;
 }
-function renderNews(items,manager=false){
-  const box=$(manager?"managerNews":"personalNews"),feed=$(manager?"managerFeed":"personalFeed");
-  feed.replaceChildren();
-  box.hidden=!items?.length;
-  if(box.hidden)return;
-  const labels={...stageNames,created:"Заказ оформлен",delivery:"Заполнить данные доставки",saved:"Данные доставки сохранены",
-    invited:"Оставить отзыв",pending:"Отзыв на проверке",published:"Отзыв опубликован · скидка в профиле",rejected:"Отзыв отклонён",
-    order:"Новый заказ",address:"Данные доставки обновлены",moderate:"Проверить отзыв",inquiry:"Запрос цвета"};
-  const focus=node=>{node.open=true;node.scrollIntoView({block:"start"});};
-  for(const {id,kind,at_time} of items){
-    const title=labels[kind]+" · №"+(kind==="inquiry"?id:orderNumber(id));
-    const action=async()=>{
-      try{
-        if(kind==="delivery"||kind==="saved")return await openDelivery(id);
-        if(kind==="invited")return await openReview(id);
-        if(kind==="inquiry"){
-          focus($("inquiriesManager"));
-          while(!$("inquiryRow"+id)&&inquiriesCursor&&!inquiriesLoading){
-            const last=inquiriesCursor;
-            await loadInquiries(false);
-            if(last===inquiriesCursor)break;
-          }
-          $("inquiryRow"+id)?.scrollIntoView({block:"center"});
-          return;
-        }
-        if(kind==="moderate"){
-          const section=$("reviewManager");section.dataset.focus=id;
-          if(section.open)await loadReviews(true,"",id);
-          return focus(section);
-        }
-        if(manager)return await detail(id);
-        if(kind==="published")return $("myCodes").scrollIntoView();
-        while(!$("myOrder"+id)&&!$("older").hidden){
-          const count=$("pastOrders").childElementCount;
-          await $("older").onclick();
-          if(count===$("pastOrders").childElementCount)break;
-        }
-        const card=$("myOrder"+id);
-        if(card){
-          if($("archive").contains(card))$("archive").open=true;
-          card.querySelector("details").open=true;
-          card.scrollIntoView({block:"center"});
-        }
-      }catch(e){$("status").textContent=e.message;}
-    };
-    const row=button("",action);row.className="journal-order";
-    part(row,"strong",title);
-    part(row,"small",new Date(at_time*1000).toLocaleString("ru-RU",{dateStyle:"short",timeStyle:"short",timeZone:"Europe/Moscow"})+" МСК");
-    feed.append(row);
-  }
-  box.open=true;
-  feed.style.maxHeight="14rem";feed.style.overflowY="auto";feed.scrollTop=0;
-}
 function profileOrders(page){
   const list=$("myOrders");
   for(const order of page.orders){
     const target=list.children.length<5?list:$("pastOrders");
     const card=part(target,"article",""),item=catalog?.colors.find(c=>c.id===order.color_id);
-    card.id="myOrder"+order.id;
     if(item && (Number.isInteger(item.atlas)||item.photo)){
       const img=part(card,"img","");img.alt="";img.loading="lazy";
       img.src=item.photo||"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg";
@@ -944,8 +889,6 @@ function profileOrders(page){
       ...order.history.filter(x=>x.stage!=="paid"&&x.stage!=="cancelled").map(x=>[stageNames[x.stage],x.changed]),
       ["Выполнен",order.completed_at],["Отменён",order.cancelled_at]];
     for(const [label,at] of events)if(at)part(more,"small",dateRU(at)+" · "+label);
-    if(order.delivery&&!website)card.append(button(order.delivery==="saved"?"Изменить доставку":"Заполнить данные доставки",
-      ()=>openDelivery(order.id).catch(e=>$("status").textContent=e.message)));
     if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
     else if(order.review && order.review!=="deleted"){
       part(card,"small","Отзыв · "+({pending:"на проверке",published:"опубликован",rejected:"отклонён"})[order.review]);
@@ -979,7 +922,7 @@ async function showProfile(promptLogin=true){
   display("profile");
   if(promptLogin && website && catalog && !catalog.email_verified)openMail();
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
-  renderNews([]);$("preferences").hidden=true;$("older").hidden=true;
+  $("preferences").hidden=true;$("older").hidden=true;
   $("profileSummary").textContent="Загружаем профиль…";
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
@@ -987,7 +930,6 @@ async function showProfile(promptLogin=true){
     $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Войдите по почте, чтобы увидеть свои заказы.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
     $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
-    renderNews(page.notices);
     profileOrders(page);
     for(const code of page.codes){
       const card=part($("myCodes"),"article","");
@@ -1005,7 +947,7 @@ async function showProfile(promptLogin=true){
     if(!page.codes.length)$("myCodes").textContent="Действующих промокодов пока нет.";
   }catch(e){$("profileSummary").textContent=e.message;}
 };
-$("deliveryAlert").onclick=$("profileNav").onclick=()=>showProfile();
+$("profileNav").onclick=()=>showProfile();
 $("profileLogout").onclick=async()=>{
   if(!website)return;
   $("profileLogout").disabled=true;
@@ -1148,8 +1090,6 @@ async function start(){
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
     await load();
-    if(!website && params.get("updates")==="profile"){await showProfile();return;}
-    if(catalog.admin && params.get("updates")==="warehouse"){await $("stockNav").onclick();return;}
     if(website && params.get("profile")==="guest"){
       history.replaceState(null,"","/");
       await showProfile(false);
