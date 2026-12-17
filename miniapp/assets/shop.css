@@ -439,6 +439,10 @@ header nav{width:100%;justify-content:space-between}
 .edition p{margin:6px 0 0}
 .mixRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 0;border-top:1px solid #4a151333}
 .mixRow strong{width:100%}
-#addColor,#removeFirst,#returnMix{margin:12px 0;min-height:38px}
+#addColor,#returnMix{margin:12px 0;min-height:38px}
 #verification,#checkCode{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 #verification input,#pairCode{max-width:100%;width:12em}
+#firstColor:not(.single) label{width:100%;font-weight:500}
+.mixRow strong,.mixRow label{font-size:16px;font-weight:500}
+.mixRow .counter button,.mixRow>button{min-height:42px}
+#extraColors .mixRow:last-child{border-bottom:1px solid #4a151333}
