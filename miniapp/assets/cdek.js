@@ -23,8 +23,11 @@ function setupParcel(order){
 }
 
 function setupPickup(id,d){
-  const root=$("pvzPicker"),city=$("deliveryCity"),address=$("deliveryPickup");
-  const path="delivery/"+id+"/cdek",abort=new AbortController();
+  const oz=d.ozon;
+  const root=oz?$("ozMap"):$("pvzPicker"),city=oz?{}:$("deliveryCity"),address=oz?{}:$("deliveryPickup");
+  const label=oz?"Ozon":"СДЭК";
+  const title=p=>p.city?p.city+", "+p.address:p.address;
+  const path=oz?"ozon/setup":"delivery/"+id+"/cdek",abort=new AbortController();
   const state={code:d.fields?.pvz,close(){
     abort.abort();root.replaceChildren();city.oninput=address.oninput=null;
   }};
@@ -35,7 +38,7 @@ function setupPickup(id,d){
   }
   const toggle=btn(root,"",open),panel=part(root,"div","");
   toggle.className="openMap";panel.hidden=true;
-  const caption=()=>toggle.textContent=state.code?"Изменить пункт · "+state.code:"Выбрать пункт СДЭК на карте";
+  const caption=()=>toggle.textContent=state.code?"Изменить пункт · "+state.code:"Выбрать пункт "+label+" на карте";
   caption();
   city.oninput=address.oninput=()=>{state.code=null;caption();};
   const search=part(panel,"input","");search.placeholder="Город, улица, метро или код";search.type="search";
@@ -52,6 +55,7 @@ function setupPickup(id,d){
   const list=part(panel,"div","");list.className="pvzList";
   const fallback=part(panel,"a","Открыть справочник СДЭК ↗");
   fallback.href="https://www.cdek.ru/ru/offices/";fallback.target="_blank";fallback.rel="noopener noreferrer";
+  if(oz){fallback.remove();search.placeholder="Город, улица или ID пункта";search.setAttribute("aria-label",search.placeholder);}
   const norm=s=>s.toLowerCase().replaceAll("ё","е").replace(/[,.-]/g," ").trim();
   let points=[],results=[],center,z=13,chosen,geo,drag,timer;
   const pack=d.parcel,images=new Map();
@@ -61,19 +65,19 @@ function setupPickup(id,d){
     toggle.textContent="Свернуть карту";
     if(points.length){draw();return;}
     toggle.disabled=near.disabled=true;
-    message.textContent="Загружаем пункты СДЭК…";
+    message.textContent="Загружаем пункты "+label+"…";
     try{
-      const data=await api(path,{op:"points"});
+      const data=await api(path,oz?{op:"directory",method:oz.method}:{op:"points"});
       if(abort.signal.aborted)return;
       points=data.filter(p=>!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000)));
       for(const p of points)p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
       if(!points.length)throw Error();
       const saved=points.find(p=>p.code===state.code);
-      if(!search.value)search.value=saved?.city||city.value;
+      if(!search.value)search.value=saved?.city||city.value||"";
       center=saved||{lat:55.752,lon:37.62};
       map.hidden=false;filter();
       if(saved)select(saved);
-    }catch{message.textContent="Справочник недоступен. Введите город и адрес пункта вручную ниже.";}
+    }catch(e){message.textContent=oz?e.message:"Справочник недоступен. Введите город и адрес пункта вручную ниже.";}
     finally{toggle.disabled=near.disabled=false;}
   }
   function locate(){
@@ -114,14 +118,17 @@ function setupPickup(id,d){
   function select(p){
     chosen=p;center=p;z=Math.max(z,14);draw();
     card.replaceChildren();card.hidden=false;
-    part(card,"strong",p.city+", "+p.address);
+    part(card,"strong",title(p));
     part(card,"small",[p.code,p.metro,p.hours].filter(Boolean).join(" · "));
+    if(!oz){
     const rate=part(card,"p","Стоимость уточнит мастерская. Доставка оплачивается при получении.");
     if(d.rates&&pack)api(path,{op:"quote",code:p.code}).then(({rate:r})=>{
       if(r)rate.textContent="Ориентировочно "+money(r.cost)+" · "+r.name+". Оплата при получении.";
     }).catch(()=>{});
+    }
     btn(card,"Выбрать этот пункт",()=>{
       state.code=p.code;city.value=p.city;address.value=p.address;
+      if(oz)oz.select(p);
       panel.hidden=true;caption();root.scrollIntoView({block:"start"});
     });
     card.scrollIntoView({block:"nearest"});
@@ -158,13 +165,14 @@ function setupPickup(id,d){
     message.textContent="Найдено "+results.length+" · ближайшие к центру карты в списке";
     const marks=[];
     for(const p of results){
+      if(Math.abs(p.lon-center.lon)>w*180/(256*2**z)||Math.abs(p.lat-center.lat)>h*180/(256*2**z))continue;
       const [x,y]=xy(p),a=x-left,b=y-top;
       if(a<0||a>w||b<0||b>h||marks.some(([u,v])=>Math.hypot(u-a,v-b)<26))continue;
       const marker=btn(layer,"",()=>select(p));marker.className=p===chosen?"selected":"";
-      marker.setAttribute("aria-label",p.city+", "+p.address);position(marker,a,b);marks.push([a,b]);
+      marker.setAttribute("aria-label",title(p));position(marker,a,b);marks.push([a,b]);
     }
     for(const p of results.slice(0,25)){
-      const row=btn(list,p.city+", "+p.address,()=>select(p));
+      const row=btn(list,title(p),()=>select(p));
       part(row,"small",p.code+(geo?" · "+distance(geo,p).toFixed(1)+" км от вас":""));
     }
     list.scrollTop=0;

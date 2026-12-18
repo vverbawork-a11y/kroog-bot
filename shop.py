@@ -39,7 +39,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-62"
+RELEASE = "2026-12-18-63"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -351,7 +351,7 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    if request.path.endswith("/cdek"):
+                    if request.path.endswith("/cdek") or request.path=="/api/ozon/setup":
                         limit_requests(user["id"],"cdek-map",240)
                     else:
                         maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
@@ -1492,6 +1492,7 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
+        app.cleanup_ctx.append(ozon_delivery.worker)
     if website:
         app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post("/api/postal/quote", postal_quote)

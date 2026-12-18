@@ -1266,6 +1266,7 @@ async function ozonSetup(op){
     $("ozPreview").hidden=!r.saved;
     if(op==="status"&&!$("ozMethod").value)$("ozMethod").value=r.method||"";
     if(op==="disconnect"||op==="connect"){$("ozMethod").value="";resetSample();}
+    if(op==="status"&&r.saved&&r.method===$("ozMethod").value)openOzPicker(r.method);
     note.textContent=r.verified?"Ozon подтвердил доступ к API.":r.saved?"Ключи сохранены.":"Ключей на сервере нет.";
   }catch(e){note.textContent=e.message;}
   finally{for(const b of controls)b.disabled=false;}
@@ -1277,7 +1278,17 @@ $("ozRemove").onclick=()=>ozonSetup("disconnect");
 $("ozCheck").onclick=()=>ozonSetup("check");
 window.addEventListener("pagehide",clearOzon);
 
+let ozPicker;
+function openOzPicker(method){
+  ozPicker?.close();
+  ozPicker=setupPickup(null,{ozon:{method,select(p){
+    $("ozPoint").replaceChildren(new Option(p.address,p.code));
+    $("ozFields").hidden=false;
+    $("ozOut").textContent="";
+  }}});
+}
 function resetSample(){
+  ozPicker?.close();ozPicker=null;
   $("ozFields").hidden=true;
   $("ozPoint").replaceChildren();
   $("ozPhone").value="";
@@ -1288,7 +1299,11 @@ $("ozPreview").oninput=()=>{$("ozOut").textContent="";};
 async function previewOzon(op){
   if(!website||!catalog?.admin)return;
   const out=$("ozOut"), method=$("ozMethod").value.trim();
-  if(op==="points")resetSample();
+  if(op==="points"){
+    $("ozFields").hidden=true;
+    $("ozPoint").replaceChildren();
+    if(ozPicker)openOzPicker(method);
+  }
   if(!/^[1-9][0-9]{0,18}$/.test(method)){out.textContent="Проверьте ID метода.";return;}
   const payload={op,method};
   if(op==="quote")Object.assign(payload,{point:$("ozPoint").value,qty:Number($("ozQty").value),
@@ -1304,7 +1319,9 @@ async function previewOzon(op){
       out.textContent="Выберите любой ПВЗ из выборки для пробного расчёта.";
     }else{
       $("ozPhone").value="";
-      out.textContent="Предварительно · доставка "+r.delivery+" ₽ · страховка "+r.insurance+" ₽ · срок в днях: "+r.days+". Метод сохранён.";
+      openOzPicker(method);
+      const total=((Math.round(Number(r.delivery)*100)+Math.round(Number(r.insurance)*100))/100).toLocaleString("ru-RU");
+      out.textContent="Предварительно "+total+" ₽ · доставка "+r.delivery+" ₽ · страховка "+r.insurance+" ₽ · срок в днях: "+r.days+". Метод сохранён.";
     }
   }catch(e){out.textContent=e.message;}
   finally{controls.forEach(b=>b.disabled=false);}

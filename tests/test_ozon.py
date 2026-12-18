@@ -73,3 +73,14 @@ class DeliverySetup(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(oz.web.HTTPConflict):
                 await oz.preview("quote",data)
             save.assert_called_once_with(dict(keys,method=str(method)))
+
+    async def test_directory_filters(self):
+        row=dict(delivery_point_id=1,full_address="Москва",is_active=True,coordinates=dict(latitude=55,longitude=37))
+        listing=dict(delivery_points=[dict(delivery_point_id=1,shipment_method_ids=[7]),
+            dict(delivery_point_id=2,shipment_method_ids=8)])
+        with patch.object(oz,"query",side_effect=[listing|dict(next_cursor="a"),dict(delivery_points=[row,row|dict(delivery_point_id=2)]),
+                listing,dict(delivery_points=[row])]) as q:
+            self.assertEqual(await oz.collect(None,"7",0),[dict(code="1",city="",lat=55,lon=37,address="Москва")])
+            self.assertEqual(q.call_args_list[2].args[2]["pagination"]["cursor"],"a")
+        self.assertIsNone(oz.map_point(row|dict(is_active=False)))
+        self.assertIsNone(oz.map_point(row|dict(coordinates={})))

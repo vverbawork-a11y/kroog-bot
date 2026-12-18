@@ -93,6 +93,11 @@ async def setup_app(request):
     shop.admin(request)
     data = await shop.payload(request)
     op = data.get("op")
+    if op=="tile":
+        return await cdek.tile(data)
+    if op=="directory":
+        shop.limit_requests(shop.identity(request)["id"],"oz-directory",12)
+        return directory(data)
     if op == "status":
         if path().is_file():
             return web.json_response({"saved":True, "method":read().get("method","")})
@@ -221,3 +226,104 @@ async def preview(op,data):
         return result
     except (aiohttp.ClientError,TimeoutError,KeyError,ValueError,TypeError,AttributeError,ArithmeticError):
         raise web.HTTPConflict(text="Не удалось получить полный ответ Ozon. Повторите проверку позже.") from None
+
+
+def map_point(p):
+    coords=p.get("coordinates") or {}
+    try:
+        lat,lon=float(coords["latitude"]),float(coords["longitude"])
+        code=str(identifier(p["delivery_point_id"]))
+    except (KeyError,ValueError,TypeError,web.HTTPBadRequest):
+        return None
+    address=p.get("full_address")
+    if p.get("is_active") and isinstance(address,str) and address and -85<lat<85 and -180<=lon<=180:
+        return dict(code=code,city="",address=address,lat=lat,lon=lon)
+
+
+async def collect(session,method,pause=0.4):
+    page={"limit":1000}
+    seen=set()
+    points={}
+    for _ in range(2500):
+        try:
+            data=await query(session,"delivery-point/list",dict(pagination=page.copy()))
+        except web.HTTPConflict as e:
+            if page["limit"]!=1000 or "HTTP 400" not in e.text:
+                raise
+            page["limit"]=100
+            continue
+        ids=set()
+        for row in data["delivery_points"]:
+            methods=row.get("shipment_method_ids",[])
+            if method in map(str,methods if isinstance(methods,list) else [methods]):
+                ids.add(identifier(row["delivery_point_id"]))
+        if ids:
+            await asyncio.sleep(pause)
+            info=await query(session,"delivery-point/info",{"delivery_point_ids":sorted(ids)})
+            for row in info["delivery_points"]:
+                item=map_point(row)
+                if item and int(item["code"]) in ids:
+                    points[item["code"]]=item
+        cursor=data.get("next_cursor")
+        if not cursor:
+            if not points:
+                raise ValueError()
+            return list(points.values())
+        if cursor in seen:
+            raise ValueError()
+        seen.add(cursor)
+        page["cursor"]=cursor
+        await asyncio.sleep(pause)
+    raise ValueError()
+
+
+def directory(data):
+    keys=read()
+    method=keys.get("method")
+    if not method or data.get("method")!=method:
+        raise web.HTTPConflict(text="Сначала сохраните метод расчётом на тестовом ПВЗ.")
+    cache=_directory
+    if not cache or cache[0]!=(keys["client_id"],method) or asyncio.get_running_loop().time()-cache[1]>86400:
+        raise web.HTTPConflict(text="Справочник Ozon ещё не готов. Повторите через несколько минут или используйте тестовые ПВЗ.")
+    return web.Response(body=cache[2],content_type="application/json",headers={"Content-Encoding":"gzip"})
+
+
+_directory=None
+
+
+async def worker(app):
+    import gzip
+    import logging
+    async def loop():
+        global _directory
+        loop=asyncio.get_running_loop()
+        retry=0
+        while True:
+            try:
+                keys=read() if path().is_file() else {}
+                if not keys.get("method"):
+                    _directory=None
+                else:
+                    tag=(keys["client_id"],keys["method"])
+                    if not _directory or _directory[0]!=tag or loop.time()-_directory[1]>21600:
+                        token=await authorize(keys)
+                        async with asyncio.timeout(1500),aiohttp.ClientSession(
+                            headers={"Authorization":"Bearer "+token},timeout=aiohttp.ClientTimeout(total=25)) as session:
+                            points=await collect(session,tag[1])
+                        def encode():
+                            return gzip.compress(json.dumps(points,ensure_ascii=False,separators=(",",":")).encode(),3)
+                        body=await asyncio.to_thread(encode)
+                        if read()==keys:
+                            _directory=(tag,loop.time(),body)
+                        del points
+                retry=0
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Ozon directory refresh: %s",type(exc).__name__)
+                retry=min(6,retry+1)
+            await asyncio.sleep(20 if not retry else 30*2**retry)
+    task=asyncio.create_task(loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        await asyncio.gather(task,return_exceptions=True)
