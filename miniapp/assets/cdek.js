@@ -24,10 +24,10 @@ function setupParcel(order){
 
 function setupPickup(id,d){
   const oz=d.ozon;
-  const root=oz?$("ozMap"):$("pvzPicker"),city=oz?{}:$("deliveryCity"),address=oz?{}:$("deliveryPickup");
+  const root=oz?$(oz.buyer?"buyerMap":"ozMap"):$("pvzPicker"),city=oz?{}:$("deliveryCity"),address=oz?{}:$("deliveryPickup");
   const label=oz?"Ozon":"СДЭК";
   const title=p=>p.city?p.city+", "+p.address:p.address;
-  const path=oz?"ozon/setup":"delivery/"+id+"/cdek",abort=new AbortController();
+  const path=oz?(oz.buyer?"ozon/buyer":"ozon/setup"):"delivery/"+id+"/cdek",abort=new AbortController();
   let refresh,geoTimer;
   const state={code:d.fields?.pvz,close(){
     abort.abort();clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;

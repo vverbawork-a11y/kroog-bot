@@ -111,7 +111,7 @@ def read(db, user, before):
         item = {key:row[key] for key in ("id","created_at","quantity","pickup","paid_at","completed_at",
             "cancelled_at","review","rating","body","color_id")}
         item.update(reserved=details.get("reserved",True),expires_at=row["expires_at"])
-        item.update({k:details.get(k) for k in ("color","rpm","total","label","rush","sleeve",
+        item.update({k:details.get(k) for k in ("oz_fee","color","rpm","total","label","rush","sleeve",
                                                  "tracklist_a","tracklist_b","durations")})
         orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))
     return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes,
@@ -129,7 +129,7 @@ async def notify(bot):
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
             if (not row or row["user_id"]<=0 or not enabled(db,row["user_id"])
-                    or stage(db,row)!=key or (key=="paid" and not row["pickup"])):
+                    or stage(db,row)!=key or (key=="paid" and not row["pickup"] and not json.loads(row["details"]).get("oz_fee"))):
                 db.execute("UPDATE order_progress SET sent=1 WHERE order_id=? AND stage=?", (ref,key))
                 continue
             if not db.execute("""UPDATE order_progress SET attempt=? WHERE order_id=? AND stage=?

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-66">
+<meta name="kroog-release" content="2026-12-18-67">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=66">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=67">
 
 
-<script defer src="/assets/cdek.js?v=66"></script>
-<script defer src="/assets/shop.js?v=66"></script>
+<script defer src="/assets/cdek.js?v=67"></script>
+<script defer src="/assets/shop.js?v=67"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -114,6 +114,18 @@ window.kroogTimer=setTimeout(()=>{
 <p id="promoMessage" class="help" role="status" aria-live="polite"></p>
 <p class="help promo-terms">Один промокод на заказ. Со скидкой за тираж применяется большая из двух скидок.</p>
 </details>
+<div id="shippingChoice" hidden>
+<label class="contact">Получение заказа<select id="shippingMode">
+<option value="cdek">СДЭК · оплата при получении</option>
+<option value="ozon">Ozon · оплата вместе с заказом</option></select></label>
+<div id="buyerOzon" hidden>
+<p class="help">Для заказов с резервом до 10 пластинок. На каждые 5 пластинок нужна отдельная коробка. Код получения появится в приложении Ozon.</p>
+<div id="buyerMap"></div><p id="buyerAddress"></p>
+<label class="contact">Фамилия и имя получателя<input id="buyerName" autocomplete="name" maxlength="100"></label>
+<label class="contact">Телефон из аккаунта Ozon<input id="buyerPhone" type="tel" autocomplete="tel" maxlength="30" placeholder="+7"></label>
+<label class="consent-row"><input type="checkbox" id="buyerPermit"><span>Согласен на передачу данных в Ozon для расчёта и доставки. <a href="/assets/consent.html#ozon">Условия</a></span></label>
+<button type="button" class="action" id="buyerCalc">Рассчитать доставку</button>
+<p id="buyerRate" role="status"></p></div></div>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
@@ -121,7 +133,7 @@ window.kroogTimer=setTimeout(()=>{
 <p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p>
 <p class="edition" id="reserveInfo" aria-live="polite"></p><button class="action" id="submit">Оформить заказ</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и макеты, согласовать детали и оплату.</p>
-<p class="checkout-note">После согласования — полная предоплата. Доставку СДЭК вы оплачиваете отдельно при получении. Самовывоз по договорённости.</p>
+<p id="shippingNote" class="checkout-note">После согласования — полная предоплата. Доставку СДЭК вы оплачиваете отдельно при получении. Самовывоз по договорённости.</p>
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
 </form>
 </section>
@@ -247,8 +259,8 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details id="ozonManager" class="promo-manager" hidden>
 <summary>Ozon Доставка · расчёт и подключение</summary>
-<p class="help">В кабинете Ozon Доставки откройте «Настройки» → «Управление частными приложениями». Для проверки нужны права delivery-api.delivery, delivery-api.delivery-point и delivery-api.order.</p>
-<p class="help">После сохранения метода выберите ПВЗ на карте или найдите по адресу. Доставка для покупателей пока выключена.</p>
+<p class="help">В кабинете Ozon Доставки откройте «Настройки» → «Управление частными приложениями». Для проверки нужны права delivery-api.delivery, delivery-api.delivery-point, delivery-api.order и delivery-api.posting.</p>
+<p class="help">После сохранения метода выберите ПВЗ на карте или найдите по адресу. Для отправлений включите право delivery-api.posting и нажмите «Проверить подключение».</p>
 <button type="button" id="ozCheck" hidden>Проверить подключение</button>
 <details id="ozEditor"><summary>Ввести ключи приложения</summary>
 <label>Client ID<input id="ozId" autocomplete="off" autocapitalize="off" spellcheck="false"></label>

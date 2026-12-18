@@ -136,7 +136,10 @@ def change(db, data, telegram):
         check(type(rate) is int and rate in (4,6))
         actual = None if data.get("actual") is None else money(data,"actual")
         shipping,freight,fee,refund = [money(data,k) for k in ("shipping","freight","fee","refund")]
-        check(refund <= cents(json.loads(row["details"])["total"])+shipping)
+        details = json.loads(row["details"])
+        if details.get("oz_fee"):
+            check(shipping==details["oz_fee"])
+        check(refund <= cents(details["total"])-details.get("oz_fee",0)+shipping)
         returned = day(data.get("returned")) if refund else None
         check(not returned or returned>=local(row["paid_at"]))
         db.execute("INSERT OR IGNORE INTO finance_orders(ref) VALUES(?)",(ref,))
@@ -180,7 +183,7 @@ def report(db, period):
         if not (paid.startswith(year) or returned.startswith(year)):
             continue
         d = json.loads(item["details"])
-        sale = cents(d["total"])
+        sale = cents(d["total"])-d.get("oz_fee",0)
         discount = cents(d.get("discount_rub") or 0)
         rate = item["rate"] or 4
         shipping,freight,fee,refund = [item[k] or 0 for k in ("shipping","freight","fee","refund")]

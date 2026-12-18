@@ -1,4 +1,4 @@
-"""Owner-only Ozon Delivery setup. No buyer data, shipments or money movement."""
+"""Ozon credentials, directory, quotes and owner diagnostics."""
 import asyncio
 import re
 from datetime import datetime, timedelta, timezone
@@ -56,8 +56,8 @@ def read():
         raise web.HTTPConflict(text="Введите ключи приложения заново.") from None
 
 
-async def authorize(keys):
-    payload = dict(client_id=keys["client_id"], client_secret=keys["client_secret"], grant_type="client_credentials", scope=SCOPES)
+async def authorize(keys, required=SCOPES):
+    payload = dict(client_id=keys["client_id"], client_secret=keys["client_secret"], grant_type="client_credentials", scope=required)
     try:
         async with asyncio.timeout(12), aiohttp.ClientSession() as session:
             url = TOKEN
@@ -78,7 +78,7 @@ async def authorize(keys):
                     scopes = data.get("scope",[])
                     if isinstance(scopes,str):
                         scopes=scopes.split()
-                    if not isinstance(scopes,list) or not all(k in scopes for k in SCOPES):
+                    if not isinstance(scopes,list) or not all(k in scopes for k in required):
                         raise web.HTTPConflict(text="Проверьте права на доставку, пункты выдачи и заказы.")
                     return data["access_token"]
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError):
@@ -97,15 +97,18 @@ async def setup_app(request):
     if op=="directory":
         shop.limit_requests(shop.identity(request)["id"],"oz-directory",12)
         return directory(data)
+    import ozon_checkout
     if op == "status":
         if path().is_file():
-            return web.json_response({"saved":True, "method":read().get("method","")})
+            return web.json_response({"saved":True, "method":read().get("method",""),"posting":ozon_checkout.ready()})
         return web.json_response({"saved":False})
     if op in ("points","quote"):
         shop.limit_requests(shop.identity(request)["id"], "ozon-quote", 12)
         return web.json_response(await preview(op, data))
     shop.limit_requests(shop.identity(request)["id"], "ozon-setup", 6)
     if op == "disconnect":
+        if enabled_orders():
+            raise web.HTTPConflict(text="Сначала завершите действующие заказы Ozon.")
         path().unlink(missing_ok=True)
         return web.json_response({"saved":False})
     if op == "connect":
@@ -122,8 +125,24 @@ async def setup_app(request):
         raise web.HTTPBadRequest()
     await authorize(keys)
     if op == "connect":
+        if path().is_file():
+            old = read()
+            if old["client_id"]==keys["client_id"] and old.get("method"):
+                keys["method"]=old["method"]
+            elif enabled_orders():
+                raise web.HTTPConflict(text="Нельзя сменить кабинет при активных заказах Ozon.")
         save(keys)
+    if keys.get("method"):
+        posting=await ozon_checkout.verify(keys)
+        return web.json_response({"saved":True,"verified":True,"posting":posting,"method":keys["method"]})
     return web.json_response({"saved":True, "verified":True})
+
+
+def enabled_orders():
+    from contextlib import closing
+    with closing(database.get_connection()) as db:
+        return bool(db.execute("""SELECT 1 FROM oz_shipping s JOIN live_orders o ON o.id=s.ref
+            WHERE o.cancelled=0 AND o.completed_at IS NULL LIMIT 1""").fetchone())
 
 
 def identifier(value):

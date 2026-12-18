@@ -102,12 +102,14 @@ async def issue(request):
         return web.json_response({"url":link(inv)})
 
 
-def params(inv):
+def params(inv, shipping=0):
     test=inv["ref"] is None
     amount=f'{Decimal(inv["amount"])/100:.2f}'
     title="Тестовый платёж" if test else "Изготовление виниловых пластинок по индивидуальному заказу"
-    receipt=quote(json.dumps({"items":[{"name":title,"quantity":1,"sum":inv["amount"]/100,
-                       "tax":"none"}]},ensure_ascii=False,separators=(",",":")),safe="")
+    items=[{"name":title,"quantity":1,"sum":(inv["amount"]-shipping)/100,"tax":"none"}]
+    if shipping:
+        items.append({"name":"Доставка Ozon с учётом страхования","quantity":1,"sum":shipping/100,"tax":"none"})
+    receipt=quote(json.dumps({"items":items},ensure_ascii=False,separators=(",",":")),safe="")
     num=str(inv["id"])
     pw=credentials("test" if test else "live")[0]
     result=dict(MerchantLogin="kroogvinyl",InvId=num,OutSum=amount,Receipt=receipt,
@@ -134,7 +136,7 @@ async def start(request):
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
             if not current(o,inv):
                 raise web.HTTPGone(text="Заказ уже закрыт.")
-        return web.json_response(dict(fields=params(inv),number=o["display_no"] if o else None),headers=HEADERS)
+        return web.json_response(dict(fields=params(inv,json.loads(o["details"]).get("oz_fee",0) if o else 0),number=o["display_no"] if o else None),headers=HEADERS)
 
 
 async def result(request):
