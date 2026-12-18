@@ -39,7 +39,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-65"
+RELEASE = "2026-12-18-66"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1448,6 +1448,11 @@ def application(bot=None, *, website=None):
 
     for name in scripts:
         app.router.add_get("/assets/"+name, startup_asset)
+
+    async def version(request):
+        return web.json_response({"release": RELEASE}, headers={"Cache-Control":"no-store"})
+
+    app.router.add_get("/version.json", version)
 
     async def release(request):
         status = {"enabled": False}

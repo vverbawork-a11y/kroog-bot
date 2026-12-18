@@ -30,7 +30,7 @@ function setupPickup(id,d){
   const path=oz?"ozon/setup":"delivery/"+id+"/cdek",abort=new AbortController();
   let refresh,geoTimer;
   const state={code:d.fields?.pvz,close(){
-    abort.abort();clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
+    abort.abort();clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
   }};
   root.replaceChildren();
   if(d.readonly)return state;
@@ -46,6 +46,7 @@ function setupPickup(id,d){
   search.setAttribute("aria-label",search.placeholder);
   const near=btn(panel,"Найти рядом со мной",locate);
   const geoStatus=part(panel,"small",""),loading=part(panel,"small","");
+  geoStatus.role=loading.role="status";
   const message=part(panel,"small","");message.role="status";
   const map=part(panel,"div","");map.className="pvzMap";map.hidden=true;
   const layer=part(map,"div","");layer.className="pvzLayer";
@@ -81,13 +82,14 @@ function setupPickup(id,d){
       const rows=Array.isArray(data)?data:data.points;
       loading.textContent=pending?"Справочник Ozon обновляется. Пункты появятся автоматически.":"";
       if(!rows.length&&pending)return;
+      if(pending)loading.textContent="Загружено ПВЗ: "+rows.length.toLocaleString("ru-RU")+". Список пополняется.";
       const prev=points.length;
       points=rows.filter(p=>!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000)));
-      for(const p of points)p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
+      for(const p of points)p.key=norm([p.city,p.region,p.address,oz?"":p.code,p.metro].join(" "));
       const saved=points.find(p=>p.code===state.code);
       if(!prev&&!geo&&!search.value)search.value=saved?.city||city.value||"";
       if(!prev&&saved&&!geo)center=saved;
-      if(!chosen)filter();
+      filter(!!prev);
       if(saved&&!prev&&!geo)select(saved);
     }catch(e){
       pending=!!oz;
@@ -101,43 +103,61 @@ function setupPickup(id,d){
     const seq=++geoSeq;
     geoStatus.textContent="Запрашиваем местоположение…";
     clearTimeout(geoTimer);
-    const fail=()=>{
+    const fail=error=>{
       if(seq!==geoSeq)return;
       geoSeq++;clearTimeout(geoTimer);
-      geoStatus.textContent="Не удалось определить место. Разрешите геолокацию или введите город и улицу.";
+      geoStatus.textContent=(error?.code===1?"Доступ к геолокации закрыт.":error?.code===3?"Устройство не ответило вовремя.":"Не удалось определить место.")+" Введите город и улицу или повторите поиск.";
     };
-    geoTimer=setTimeout(fail,11000);
+    geoTimer=setTimeout(()=>fail({code:3}),11000);
     function found(c){
       if(abort.signal.aborted||seq!==geoSeq)return;
       if(!c||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude))return fail();
       geoSeq++;clearTimeout(geoTimer);
       geoStatus.textContent="Местоположение определено.";
-      geo={lat:c.latitude,lon:c.longitude};center=geo;search.value="";z=14;filter();
+      geo={lat:c.latitude,lon:c.longitude};center=geo;search.value="";z=14;clearTimeout(timer);filter();
+    }
+    function browserLocation(){
+      if(seq!==geoSeq||abort.signal.aborted)return;
+      try{
+        if(!navigator.geolocation)return fail();
+        navigator.geolocation.getCurrentPosition(p=>found(p.coords),fail,{timeout:10000,maximumAge:60000});
+      }catch{fail();}
     }
     try{
-      const lm=tg?.LocationManager;
-      if(lm&&tg.isVersionAtLeast?.("8.0"))lm.init(()=>lm.isLocationAvailable?lm.getLocation(found):fail());
-      else if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>found(p.coords),fail,{timeout:10000});
-      else fail();
-    }catch{fail();}
+      // The Telegram SDK can finish loading after the signed launch data.
+      const app=tg&&(window.Telegram?.WebApp||tg);
+      const lm=app?.LocationManager;
+      if(!lm||!app.isVersionAtLeast?.("8.0"))return browserLocation();
+      lm.init(()=>{
+        if(seq!==geoSeq||abort.signal.aborted)return;
+        if(!lm.isLocationAvailable)return browserLocation();
+        try{lm.getLocation(found);}catch{fail();}
+      });
+    }catch{browserLocation();}
   }
   function distance(p,c){
     const k=Math.PI/180;
     return 12742*Math.asin(Math.min(1,Math.sqrt(Math.sin((p.lat-c.lat)*k/2)**2+
       Math.cos(c.lat*k)*Math.cos(p.lat*k)*Math.sin((p.lon-c.lon)*k/2)**2)));
   }
-  search.oninput=()=>{clearTimeout(timer);timer=setTimeout(filter,250);};
+  search.oninput=()=>{
+    geoSeq++;clearTimeout(geoTimer);
+    if(!geo)geoStatus.textContent="";
+    clearTimeout(timer);timer=setTimeout(()=>filter(),250);};
   search.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);filter();search.blur();}};
-  function filter(){
+  function filter(refreshing=false){
     if(abort.signal.aborted||!center)return;
-    chosen=null;card.hidden=true;
+    if(!refreshing){chosen=null;card.hidden=true;}
     const words=norm(search.value).split(/\s+/);
-    results=points.filter(p=>words.every(w=>p.key.includes(w)));
-    if(results.length){
+    const hadResults=results.length;
+    results=words[0]?points.filter(p=>(oz&&words.length===1&&String(p.code).toLowerCase().includes(words[0]))||words.every(w=>p.key.includes(w))):points;
+    if(results.length&&words[0]&&(!refreshing||!hadResults)){
       const ref=geo||center;
-      for(const p of results)p.dist=distance(p,ref);
-      results.sort((a,b)=>a.dist-b.dist);
-      if(search.value.trim()||(!geo&&!pending))center=results[0];
+      let best=Infinity;
+      for(const p of results){
+        const km=distance(p,ref);
+        if(km<best){best=km;center=p;}
+      }
     }
     map.hidden=false;draw();
   }
@@ -186,8 +206,16 @@ function setupPickup(id,d){
       position(images.get(key)||image(key,x,y),x*256-left,y*256-top);
     }
     while(images.size>48)images.delete(images.keys().next().value);
-    for(const p of results)p.dist=distance(p,center);
-    results.sort((a,b)=>a.dist-b.dist);
+    // Keep only the nearest 25, without sorting the nationwide directory on every pan.
+    const nearest=[];
+    for(const p of results){
+      const km=distance(p,center);
+      if(nearest.length===25&&nearest[24].km<=km)continue;
+      let i=nearest.length;
+      while(i&&nearest[i-1].km>km)i--;
+      nearest.splice(i,0,{p,km});
+      if(nearest.length>25)nearest.pop();
+    }
     message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending?"":"Пункты не найдены. Уточните город или улицу.";
     if(geo){
       const [x,y]=xy(geo);
@@ -195,14 +223,15 @@ function setupPickup(id,d){
       position(here,x-left,y-top);
     }
     const marks=[];
-    for(const p of results){
+    for(let i=chosen?-1:0;i<results.length;i++){
+      const p=i<0?chosen:results[i];
       if(Math.abs(p.lon-center.lon)>w*180/(256*2**z)||Math.abs(p.lat-center.lat)>h*180/(256*2**z))continue;
       const [x,y]=xy(p),a=x-left,b=y-top;
       if(a<0||a>w||b<0||b>h||marks.some(([u,v])=>Math.hypot(u-a,v-b)<26))continue;
       const marker=btn(layer,"",()=>select(p));marker.className=p===chosen?"selected":"";
       marker.setAttribute("aria-label",title(p));position(marker,a,b);marks.push([a,b]);
     }
-    for(const p of results.slice(0,25)){
+    for(const {p} of nearest){
       const row=btn(list,title(p),()=>select(p));
       part(row,"small",p.code+(geo?" · "+distance(geo,p).toFixed(1)+" км от вас":""));
     }

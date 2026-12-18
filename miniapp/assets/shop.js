@@ -1328,3 +1328,29 @@ async function previewOzon(op){
 }
 $("ozPoints").onclick=()=>previewOzon("points");
 $("ozPreview").onsubmit=e=>{e.preventDefault();previewOzon("quote");};
+
+// Both storefronts can stay open across deployments. Preserve unfinished forms.
+{
+  const current=document.querySelector('meta[name="kroog-release"]').content;
+  $("shopVersion").textContent="Версия "+current;
+  let checked=0;
+  async function checkVersion(){
+    if(document.hidden||Date.now()-checked<15000)return;
+    checked=Date.now();
+    try{
+      const response=await fetch("/version.json",{cache:"no-store"});
+      if(!response.ok)return;
+      const {release}=await response.json();
+      $("refreshShop").hidden=!release||release===current;
+    }catch{/* Offline clients can continue editing. */}
+  }
+  $("refreshShop").onclick=()=>{
+    if(!confirm("Обновить магазин? Несохранённые данные формы будут потеряны."))return;
+    const url=new URL(location.href);
+    url.searchParams.set("kroog_version",Date.now());
+    location.replace(url.href);
+  };
+  window.addEventListener("pageshow",checkVersion);
+  document.addEventListener("visibilitychange",checkVersion);
+  setInterval(checkVersion,120000);
+}

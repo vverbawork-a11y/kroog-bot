@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-65">
+<meta name="kroog-release" content="2026-12-18-66">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=65">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=66">
 
 
-<script defer src="/assets/cdek.js?v=65"></script>
-<script defer src="/assets/shop.js?v=65"></script>
+<script defer src="/assets/cdek.js?v=66"></script>
+<script defer src="/assets/shop.js?v=66"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -61,6 +61,7 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 <header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
+<button type="button" class="action" id="refreshShop" hidden>Доступна новая версия · Обновить</button>
 <section id="shop">
 <div class="rule" id="colorHeading"><h2>Цвет винила</h2><span>12″</span></div><div id="stockHint" class="stock-intro"><p class="help">Цена указана за пластинку с базовой комплектацией.</p>
 <details class="package-details">
@@ -234,7 +235,7 @@ window.kroogTimer=setTimeout(()=>{
 <p role="status" id="finStatus"></p>
 <div id="finReport"></div>
 </section>
-<section id="inventory" hidden><h1>Склад</h1><details id="reviewManager" hidden><summary>Отзывы на проверке</summary><div id="pendingReviews"></div></details><p>Укажите фактический остаток. Цвет с нулём останется в каталоге с отметкой «Под заказ» и кнопкой запроса.</p>
+<section id="inventory" hidden><h1>Склад</h1><small id="shopVersion" class="help"></small><details id="reviewManager" hidden><summary>Отзывы на проверке</summary><div id="pendingReviews"></div></details><p>Укажите фактический остаток. Цвет с нулём останется в каталоге с отметкой «Под заказ» и кнопкой запроса.</p>
 <button id="rkTest" hidden>Тест оплаты</button><button id="stockFinance" hidden>Финансы</button>
 <details id="ordersManager" class="promo-manager" hidden>
 <summary>Заказы <small id="ordersCount"></small></summary>
@@ -247,7 +248,7 @@ window.kroogTimer=setTimeout(()=>{
 <details id="ozonManager" class="promo-manager" hidden>
 <summary>Ozon Доставка · расчёт и подключение</summary>
 <p class="help">В кабинете Ozon Доставки откройте «Настройки» → «Управление частными приложениями». Для проверки нужны права delivery-api.delivery, delivery-api.delivery-point и delivery-api.order.</p>
-<p class="help">Карта доступна после сохранения метода и загрузки справочника. Доставка для покупателей пока выключена.</p>
+<p class="help">После сохранения метода выберите ПВЗ на карте или найдите по адресу. Доставка для покупателей пока выключена.</p>
 <button type="button" id="ozCheck" hidden>Проверить подключение</button>
 <details id="ozEditor"><summary>Ввести ключи приложения</summary>
 <label>Client ID<input id="ozId" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
