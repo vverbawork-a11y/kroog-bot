@@ -32,6 +32,7 @@ import verification
 import cdek
 import ozon_delivery
 import ozon_checkout
+import print_labels
 import postal_setup
 import postal_checkout
 import aiohttp
@@ -42,7 +43,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-70"
+RELEASE = "2026-12-18-71"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -90,6 +91,7 @@ def setup():
             if name not in columns:
                 db.execute(f"ALTER TABLE shop_orders ADD COLUMN {name} {declaration}")
         ozon_checkout.setup(db)
+        print_labels.setup(db)
         profiles.setup(db)
         reservations.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS reviews (
@@ -194,6 +196,7 @@ def erase_order_personal(db, row, now, reason):
     erase_delivery(db,row,now,reason)
     db.execute("DELETE FROM review_photos WHERE order_id=?", (row["id"],))
     db.execute("DELETE FROM order_progress WHERE order_id=?", (row["id"],))
+    db.execute("DELETE FROM label_prints WHERE ref=?", (row["id"],))
     db.execute("DELETE FROM reviews WHERE order_id=?", (row["id"],))
     details = json.loads(row["details"])
     financial = {k:v for k,v in details.items() if k in FINANCIAL_FIELDS}
@@ -1571,6 +1574,7 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
+    app.router.add_post("/api/labels",print_labels.handle)
     app.router.add_post(r"/api/orders/{id:\d+}/postal",ozon_checkout.manage)
     app.router.add_post("/api/postal/setup", postal_setup.setup)
     app.router.add_post("/api/postal/quote", postal_quote)

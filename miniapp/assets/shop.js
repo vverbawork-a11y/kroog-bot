@@ -349,7 +349,7 @@ async function load() {
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ozonManager").hidden = !catalog.admin;
-  $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
+  $("printManager").hidden = $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
   $("rkTest").hidden=!catalog.rk_test;
@@ -685,6 +685,104 @@ async function loadInquiries(reset=true) {
 }
 $("inquiriesRefresh").onclick=()=>loadInquiries();
 $("inquiriesMore").onclick=()=>loadInquiries(false);
+const printQueue=(()=>{
+  let items=[],working=false,file=null;
+  const panel=$("printManager"), mode=$("batchMode"), list=$("batchList"), status=$("batchStatus");
+  const names={cdek:"СДЭК",pickup:"Самовывоз",ozon:"Ozon",postal:"Почта России"};
+  const inputs=()=>Array.from(list.querySelectorAll("input"));
+  const chosen=()=>inputs().filter(x=>x.checked).map(x=>x.value);
+  function controls(){
+    const n=chosen().length;
+    $("batchPdf").textContent="Скачать PDF · "+n;
+    $("batchPdf").disabled=$("batchMark").disabled=working||!n;
+    $("batchSelect").textContent=n?"Снять выбор":"Выбрать ненапечатанные";
+    $("batchSelect").disabled=working||!inputs().length;
+    $("batchShare").hidden=!file;
+  }
+  function clear(){file=null;status.textContent="";controls();}
+  async function run(action){
+    if(working)return;
+    working=true;
+    panel.querySelectorAll("button,input,select").forEach(x=>x.disabled=true);
+    try{await action();}
+    catch(e){status.textContent=e.message;}
+    finally{
+      working=false;
+      panel.querySelectorAll("button,input,select").forEach(x=>x.disabled=false);
+      controls();
+    }
+  }
+  function draw(){
+    list.replaceChildren();
+    clear();
+    const work=mode.value==="work";
+    $("batchInfo").textContent=work?
+      "По одной этикетке на оплаченный заказ в очереди производства. QR-код открывает заказ для администратора.":
+      "По одному ярлыку на оформленную коробку, готовую к сдаче. Для СДЭК выдача ярлыков пока недоступна.";
+    for(const o of items){
+      if(work?o.kind!=="work":o.kind!=="ship"||(mode.value!=="ship"&&o.carrier!==mode.value))continue;
+      const row=part(list,"div","");row.className="batch-row";
+      const label=part(row,"label","");
+      const box=part(label,"input","");box.type="checkbox";box.value=o.key;
+      box.checked=box.defaultChecked=!o.printed;box.onchange=clear;
+      part(label,"span",["№ "+orderNumber(o.ref),o.rush&&"Вне очереди",work?o.color:null,
+        work?o.quantity+" шт.":o.number,names[o.carrier],o.printed&&"Напечатано"].filter(Boolean).join(" · "));
+      row.append(button(o.printed?"Повторить PDF":"PDF",()=>{
+        inputs().forEach(x=>x.checked=x===box);download();
+      }));
+      if(o.printed)row.append(button("Вернуть в очередь",()=>mark([o.key],false)));
+    }
+    if(!list.children.length)status.textContent=work?"Нет заказов в производственной очереди.":"Нет готовых ярлыков.";
+    controls();
+  }
+  function refresh(){
+    if(!panel.open||!catalog?.admin)return;
+    return run(async()=>{
+      items=[];list.replaceChildren();clear();status.textContent="Обновляем очередь…";
+      items=(await api("labels",{op:"list"})).items;draw();
+    });
+  }
+  function mark(keys,printed){
+    return run(async()=>{
+      items=(await api("labels",{op:"mark",keys,printed})).items;draw();
+      status.textContent=printed?"Отмечено как напечатанные · "+keys.length:"Этикетка возвращена в очередь.";
+    });
+  }
+  function download(){
+    const keys=chosen();
+    clear();
+    return run(async()=>{
+      status.textContent="Готовим PDF…";
+      const response=await fetch("/api/labels",{method:"POST",cache:"no-store",
+        headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg?.initData||""},
+        body:JSON.stringify({op:"pdf",keys})});
+      if(!response.ok)throw Error(response.status>=500?"Ошибка подготовки PDF. Повторите попытку.":(await response.text()).slice(0,240));
+      const blob=await response.blob();
+      if(blob.type!=="application/pdf")throw Error("Не удалось получить PDF.");
+      const name="KROOG-"+mode.value+"-100x150.pdf";
+      const link=document.createElement("a");
+      link.download=name;link.href=URL.createObjectURL(blob);
+      document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+      if(navigator.canShare&&window.File){
+        const f=new File([blob],name,{type:blob.type});
+        if(navigator.canShare({files:[f]}))file=f;
+      }
+      status.textContent="PDF готов. Печатайте в масштабе 100 %. После проверки отметьте выбранные этикетки напечатанными.";
+    });
+  }
+  $("batchShare").onclick=()=>navigator.share({files:[file]}).catch(e=>{if(e.name!=="AbortError")status.textContent=e.message;});
+  $("batchSelect").onclick=()=>{
+    const reset=!chosen().length;
+    inputs().forEach(x=>x.checked=reset&&x.defaultChecked);clear();
+  };
+  $("batchPdf").onclick=download;
+  $("batchMark").onclick=()=>mark(chosen(),true);
+  $("batchRefresh").onclick=panel.ontoggle=refresh;
+  mode.onchange=draw;
+  return {refresh};
+})();
+
 let queueOrderId=null;
 function renderProduction(queue){
   const list=$("productionList");
@@ -920,7 +1018,7 @@ for(const id of ["faqManagerLink","deliveryManagerLink"]) $(id).onclick=(event)=
     tg.openTelegramLink(address);
   }
 };
-$("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);}catch(e){$("status").textContent=e.message;}};
+$("stockNav").onclick=async()=>{display("inventory");try{await load();await Promise.all([loadOrders(),loadPromos(),loadInquiries(),printQueue.refresh()]);}catch(e){$("status").textContent=e.message;}};
 $("privacyExport").onclick=async()=>{
   try{
     const journal=await api("privacy/journal");
@@ -1344,6 +1442,8 @@ $("verifyCode").onclick=async()=>{
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     $("loginEmail").oninput();syncLogin();$("mailDialog").close();
+    const orderId=new URLSearchParams(location.search).get("order");
+    if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
     if(document.body.dataset.panel==="profile")$("profileNav").click();
     else prices();
   }catch(e){$("mailStatus").textContent=e.message;}
@@ -1373,7 +1473,11 @@ async function start(){
       display("inventory");$("reviewManager").dataset.focus=params.get("moderate");$("reviewManager").open=true;
       await Promise.all([loadOrders(),loadPromos(),loadInquiries()]);return;
     }
-    const id=params.get("order");if(id && catalog.admin && /^\d+$/.test(id))await detail(id);
+    const id=params.get("order");
+    if(id && /^\d+$/.test(id)){
+      if(catalog.admin)await detail(id);
+      else if(website&&!catalog.email_verified)openMail();
+    }
   }
   catch(e){throw e;}
 }

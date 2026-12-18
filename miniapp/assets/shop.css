@@ -565,3 +565,17 @@ header nav{width:100%;justify-content:space-between}
 .production-item>span{display:flex;gap:8px;flex-wrap:wrap}
 .production-item b{font-size:.8rem;margin-bottom:6px;border-radius:20px;padding:3px 10px;background:#ded7ff;color:#481515}
 .production-item.priority b:last-child{background:#ffcfb7;color:#561a0a}
+
+#colorHeading span{font:inherit}
+.rpm-switch{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}
+.rpm-switch label{display:grid;margin:0}
+.rpm-switch span{min-width:0}
+.rpm-switch small{font-size:clamp(11px,3.2vw,14px)}
+#printManager{min-width:0}
+.batch-actions,.batch-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:12px 0}
+.batch-actions select{flex:1 1 190px;min-width:0}
+.batch-row{padding:12px 0;border-top:1px solid #4a151333}
+.batch-row label{flex:1 1 230px;display:flex;align-items:center;gap:10px;overflow-wrap:anywhere;cursor:pointer}
+.batch-row input{width:20px;height:20px;flex:none;accent-color:var(--kroog-burgundy)}
+#batchPdf{background:var(--kroog-burgundy);color:var(--kroog-cream)}
+#printManager button:disabled{opacity:.5}
