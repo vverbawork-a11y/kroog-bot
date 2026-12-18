@@ -1,5 +1,9 @@
 """Owner-only Ozon Delivery setup. No buyer data, shipments or money movement."""
 import asyncio
+import re
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+import cdek
 import base64
 import hashlib
 import hmac
@@ -53,7 +57,7 @@ def read():
 
 
 async def authorize(keys):
-    payload = dict(keys, grant_type="client_credentials", scope=SCOPES)
+    payload = dict(client_id=keys["client_id"], client_secret=keys["client_secret"], grant_type="client_credentials", scope=SCOPES)
     try:
         async with asyncio.timeout(12), aiohttp.ClientSession() as session:
             url = TOKEN
@@ -90,7 +94,12 @@ async def setup_app(request):
     data = await shop.payload(request)
     op = data.get("op")
     if op == "status":
-        return web.json_response({"saved":path().is_file()})
+        if path().is_file():
+            return web.json_response({"saved":True, "method":read().get("method","")})
+        return web.json_response({"saved":False})
+    if op in ("points","quote"):
+        shop.limit_requests(shop.identity(request)["id"], "ozon-quote", 12)
+        return web.json_response(await preview(op, data))
     shop.limit_requests(shop.identity(request)["id"], "ozon-setup", 6)
     if op == "disconnect":
         path().unlink(missing_ok=True)
@@ -111,3 +120,104 @@ async def setup_app(request):
     if op == "connect":
         save(keys)
     return web.json_response({"saved":True, "verified":True})
+
+
+def identifier(value):
+    if not re.fullmatch(r"[1-9][0-9]{0,18}",str(value)) or int(value)>=2**63:
+        raise web.HTTPBadRequest(text="Проверьте числовой ID метода и пункта выдачи.")
+    return int(value)
+
+
+async def query(session, endpoint, payload):
+    if endpoint not in ("delivery-point/list","delivery-point/info","delivery/check-client","order/checkout"):
+        raise ValueError()
+    url = URL("https://api-delivery.ozon.ru/v1/"+endpoint)
+    for _ in range(4):
+        async with session.post(url,json=payload,allow_redirects=False) as r:
+            if r.status in (301,302,303,307,308):
+                redirect = url.join(URL(r.headers["Location"]))
+                if redirect.origin()!=url.origin() or redirect.user or redirect.password or redirect.path!=url.path:
+                    raise ValueError()
+                url=redirect
+                continue
+            if r.status!=200:
+                raise web.HTTPConflict(text=f"Ozon · {endpoint} · HTTP {r.status}. Проверьте права приложения и параметры расчёта.")
+            data=await r.json(content_type=None)
+            if not isinstance(data,dict):
+                raise ValueError()
+            return data
+    raise ValueError()
+
+
+async def sample(session, method):
+    page={"limit":100}
+    for _ in range(3):
+        data=await query(session,"delivery-point/list",{"pagination":page})
+        ids=[]
+        for row in data["delivery_points"]:
+            methods=row.get("shipment_method_ids",[])
+            if str(method) in map(str,methods if isinstance(methods,list) else [methods]):
+                ids.append(identifier(row["delivery_point_id"]))
+        if ids:
+            info=await query(session,"delivery-point/info",{"delivery_point_ids":ids})
+            points=[dict(id=str(p["delivery_point_id"]),address=p["full_address"])
+                    for p in info["delivery_points"] if p.get("is_active") and p.get("full_address")
+                    and int(p["delivery_point_id"]) in ids]
+            if points:
+                return {"points":points}
+        if not data.get("next_cursor"):
+            break
+        page["cursor"]=data["next_cursor"]
+    raise web.HTTPConflict(text="В первой выборке Ozon нет ПВЗ для этого метода. Проверьте его ID и статус в Ozon.")
+
+
+def price(value):
+    amount=value["amount"]
+    if value["currency_code"]!="RUB" or not re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,2}0*)?",str(amount)):
+        raise ValueError()
+    return f"{Decimal(str(amount)):.2f}"
+
+
+async def estimate(session,method,data):
+    point=identifier(data.get("point"))
+    phone=re.sub(r"[ ()-]","",str(data.get("phone","")))
+    if not re.fullmatch(r"(?:\+7|8)[0-9]{10}",phone):
+        raise web.HTTPBadRequest(text="Укажите свой телефон Ozon в формате +7 и 10 цифр.")
+    qty=data.get("qty")
+    amount=str(data.get("amount","")).replace(",",".")
+    if type(qty)!=int or not 1<=qty<=5 or not re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?",amount) or Decimal(amount)<=0:
+        raise web.HTTPBadRequest(text="Укажите от 1 до 5 пластинок и стоимость всей посылки в рублях.")
+    recipient={"phone_number":"+7"+phone[-10:]}
+    if (await query(session,"delivery/check-client",recipient)).get("can_be_delivered") is not True:
+        raise web.HTTPConflict(text="Ozon не подтвердил доступность доставки по этому номеру.")
+    box=cdek.boxes(qty)[0]
+    cutoff=(datetime.now(timezone.utc)+timedelta(days=1)).replace(hour=9,minute=0,second=0,microsecond=0)
+    posting=dict(request_id=101,shipment_method_id=method,cutoff_at=cutoff.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 declared_value=dict(amount=f"{Decimal(amount):.2f}",currency_code="RUB"),
+                 dimensions=dict(weight_g=box["weight"], **{k+"_mm":box[k]*10 for k in ("length","width","height")}))
+    result=await query(session,"order/checkout",dict(recipient=recipient,postings=[posting],
+                        delivery={"delivery_point":{"delivery_point_id":point}}))
+    row,=result["results"]
+    if str(row["request_id"])!="101" or row.get("error"):
+        raise web.HTTPConflict(text="Ozon не подтвердил расчёт. Проверьте метод отгрузки, страховку и выбранный ПВЗ.")
+    p=row["posting"]
+    return dict(delivery=price(p["estimated_delivery_cost"]),insurance=price(p["estimated_insurance_cost"]),
+                days=int(p["estimated_delivery_days"]))
+
+
+async def preview(op,data):
+    method=identifier(data.get("method"))
+    keys=read()
+    try:
+        async with asyncio.timeout(17):
+            token=await authorize(keys)
+            async with aiohttp.ClientSession(headers={"Authorization":"Bearer "+token}) as session:
+                if op=="points":
+                    return await sample(session,method)
+                result=await estimate(session,method,data)
+        if read()!=keys:
+            raise web.HTTPConflict(text="Подключение изменилось. Повторите расчёт.")
+        save(dict(keys,method=str(method)))
+        return result
+    except (aiohttp.ClientError,TimeoutError,KeyError,ValueError,TypeError,AttributeError,ArithmeticError):
+        raise web.HTTPConflict(text="Не удалось получить полный ответ Ozon. Повторите проверку позже.") from None

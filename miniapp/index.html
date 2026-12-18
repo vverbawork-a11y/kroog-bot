@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-61">
+<meta name="kroog-release" content="2026-12-18-62">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=61">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=62">
 
 
-<script defer src="/assets/cdek.js?v=61"></script>
-<script defer src="/assets/shop.js?v=61"></script>
+<script defer src="/assets/cdek.js?v=62"></script>
+<script defer src="/assets/shop.js?v=62"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -245,7 +245,7 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" id="ordersMore" hidden>Показать ещё</button>
 </details>
 <details id="ozonManager" class="promo-manager" hidden>
-<summary>Ozon Доставка · подключение</summary>
+<summary>Ozon Доставка · расчёт и подключение</summary>
 <p class="help">В кабинете Ozon Доставки откройте «Настройки» → «Управление частными приложениями». Для проверки нужны права delivery-api.delivery, delivery-api.delivery-point и delivery-api.order.</p>
 <p class="help">Здесь проверяется доступ к API. Доставка для покупателей пока выключена.</p>
 <button type="button" id="ozCheck" hidden>Проверить подключение</button>
@@ -255,6 +255,20 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" class="action" id="ozConnect">Проверить и сохранить</button>
 </details>
 <p id="ozResult" role="status"></p>
+<form id="ozPreview" hidden autocomplete="off">
+<label>ID метода отгрузки Ozon<input id="ozMethod" inputmode="numeric" maxlength="19" required></label>
+<button type="button" id="ozPoints">Получить тестовые ПВЗ</button>
+<div id="ozFields" hidden>
+<label>ПВЗ получателя · выборка Ozon<select id="ozPoint" required></select></label>
+<label>Ваш телефон для проверки в Ozon<input type="tel" id="ozPhone" placeholder="+7" required></label>
+<label>Коробка 33 × 33 × 3 см · примерный вес<select id="ozQty">
+<option value="1">1 шт. · 300 г</option><option value="2">2 шт. · 500 г</option><option value="3">3 шт. · 700 г</option><option value="4">4 шт. · 900 г</option><option value="5">5 шт. · 1100 г</option></select></label>
+<label>Стоимость всех пластинок, ₽<input id="ozAmount" inputmode="decimal" value="3000" required></label>
+<p class="help">Отгрузка завтра в 12:00 по Москве. Телефон передаётся Ozon для расчёта. После расчёта сохраним только ID метода. Без заказа и оплаты.</p>
+<button type="submit" class="action" id="ozCalc">Рассчитать и сохранить метод</button>
+</div>
+<output id="ozOut" role="status"></output>
+</form>
 <button type="button" id="ozRemove" hidden>Удалить ключи с сервера</button>
 </details>
 <details id="postalManager" class="promo-manager" hidden>

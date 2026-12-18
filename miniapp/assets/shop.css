@@ -546,3 +546,7 @@ header nav{width:100%;justify-content:space-between}
 #ozonManager input,#postalQty{display:block;margin:6px 0;width:100%;padding:10px;background:white;border:1px solid #4a151340;border-radius:10px;font-size:16px}
 #ozCheck,#ozRemove{border:1px solid #4a151340;padding:10px;border-radius:10px}
 #ozResult,#boxPlan{font-size:15px;line-height:1.4}
+#ozPreview{margin:14px 0}
+#ozPreview label,#ozOut{display:block;margin:12px 0;font-size:15px}
+#ozPreview input,#ozPreview select{display:block;width:100%;margin-top:5px;border:1px solid #4a151340;border-radius:10px;padding:10px;font-size:16px;background:white;color:inherit}
+#ozOut{font-weight:600;line-height:1.45}

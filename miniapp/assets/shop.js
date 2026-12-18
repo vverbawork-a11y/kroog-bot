@@ -1173,6 +1173,14 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
   clearTimeout(window.kroogTimer);
   $("boot").remove();
   window.kroogStarted=true;
+  const method=location.hash.match(/^#ozon=([1-9][0-9]{0,18})$/);
+  if(website&&catalog?.admin&&method){
+    history.replaceState(null,"",location.pathname);
+    $("ozMethod").value=method[1];
+    $("stockNav").click();
+    $("ozonManager").open=true;
+    $("ozonManager").scrollIntoView();
+  }
   loadAvatar().catch(()=>{});
   try{window.startBackground?.();}catch{}
 }).catch(e=>{
@@ -1255,6 +1263,9 @@ async function ozonSetup(op){
     const r=await api("ozon/setup",payload);
     $("ozCheck").hidden=$("ozRemove").hidden=!r.saved;
     $("ozEditor").open=!r.saved;
+    $("ozPreview").hidden=!r.saved;
+    if(op==="status"&&!$("ozMethod").value)$("ozMethod").value=r.method||"";
+    if(op==="disconnect"||op==="connect"){$("ozMethod").value="";resetSample();}
     note.textContent=r.verified?"Ozon подтвердил доступ к API.":r.saved?"Ключи сохранены.":"Ключей на сервере нет.";
   }catch(e){note.textContent=e.message;}
   finally{for(const b of controls)b.disabled=false;}
@@ -1265,3 +1276,38 @@ $("ozConnect").onclick=()=>ozonSetup("connect");
 $("ozRemove").onclick=()=>ozonSetup("disconnect");
 $("ozCheck").onclick=()=>ozonSetup("check");
 window.addEventListener("pagehide",clearOzon);
+
+function resetSample(){
+  $("ozFields").hidden=true;
+  $("ozPoint").replaceChildren();
+  $("ozPhone").value="";
+  $("ozOut").textContent="";
+}
+$("ozMethod").oninput=resetSample;
+$("ozPreview").oninput=()=>{$("ozOut").textContent="";};
+async function previewOzon(op){
+  if(!website||!catalog?.admin)return;
+  const out=$("ozOut"), method=$("ozMethod").value.trim();
+  if(op==="points")resetSample();
+  if(!/^[1-9][0-9]{0,18}$/.test(method)){out.textContent="Проверьте ID метода.";return;}
+  const payload={op,method};
+  if(op==="quote")Object.assign(payload,{point:$("ozPoint").value,qty:Number($("ozQty").value),
+    phone:$("ozPhone").value,amount:$("ozAmount").value.trim()});
+  const controls=[...$("ozPreview").elements,$("ozRemove"),$("ozConnect")];
+  controls.forEach(b=>b.disabled=true);
+  out.textContent="Запрашиваем данные Ozon…";
+  try{
+    const r=await api("ozon/setup",payload);
+    if(op==="points"){
+      $("ozPoint").replaceChildren(...r.points.map(p=>new Option(p.address,p.id)));
+      $("ozFields").hidden=false;
+      out.textContent="Выберите любой ПВЗ из выборки для пробного расчёта.";
+    }else{
+      $("ozPhone").value="";
+      out.textContent="Предварительно · доставка "+r.delivery+" ₽ · страховка "+r.insurance+" ₽ · срок в днях: "+r.days+". Метод сохранён.";
+    }
+  }catch(e){out.textContent=e.message;}
+  finally{controls.forEach(b=>b.disabled=false);}
+}
+$("ozPoints").onclick=()=>previewOzon("points");
+$("ozPreview").onsubmit=e=>{e.preventDefault();previewOzon("quote");};

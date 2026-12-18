@@ -51,3 +51,25 @@ class DeliverySetup(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(oz.read(),keys)
                 self.assertEqual((await send("disconnect")).status,200)
                 self.assertFalse(oz.path().exists())
+
+    async def test_preview(self):
+        method=1234567890123456
+        keys=dict(client_id="app",client_secret="secret")
+        price=dict(amount="240.00",currency_code="RUB")
+        data=dict(method=str(method),phone="+70000000000",point="12",qty=5,amount="3000")
+        with patch.object(oz,"read",return_value=keys),patch.object(oz,"authorize",return_value="token"),patch.object(oz,"save") as save,patch.object(oz,"query") as q:
+            q.side_effect=[dict(delivery_points=[dict(delivery_point_id=12,shipment_method_ids=[method])]),
+                           dict(delivery_points=[dict(delivery_point_id=12,full_address="test",is_active=True)]),
+                           dict(can_be_delivered=True),
+                           dict(results=[dict(request_id=101,posting=dict(estimated_delivery_cost=price,
+                                estimated_insurance_cost=price,estimated_delivery_days=2))]),dict(can_be_delivered=False)]
+            self.assertEqual(await oz.preview("points",data),dict(points=[dict(id="12",address="test")]))
+            save.assert_not_called()
+            self.assertEqual((await oz.preview("quote",data))["delivery"],"240.00")
+            self.assertEqual(q.call_args.args[1],"order/checkout")
+            posting=q.call_args.args[2]["postings"][0]
+            self.assertEqual(posting["dimensions"],dict(length_mm=330,width_mm=330,height_mm=30,weight_g=1100))
+            self.assertEqual(posting["shipment_method_id"],method)
+            with self.assertRaises(oz.web.HTTPConflict):
+                await oz.preview("quote",data)
+            save.assert_called_once_with(dict(keys,method=str(method)))
