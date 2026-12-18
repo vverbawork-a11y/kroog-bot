@@ -25,9 +25,10 @@ function setupParcel(order){
 function setupPickup(id,d){
   const oz=d.ozon;
   const root=oz?$(oz.buyer?"buyerMap":"ozMap"):$("pvzPicker"),city=oz?{}:$("deliveryCity"),address=oz?{}:$("deliveryPickup");
-  const label=oz?"Ozon":"СДЭК";
+  const postal=oz?.postal;
+  const label=postal?"Почты России":oz?"Ozon":"СДЭК";
   const title=p=>p.city?p.city+", "+p.address:p.address;
-  const path=oz?(oz.buyer?"ozon/buyer":"ozon/setup"):"delivery/"+id+"/cdek",abort=new AbortController();
+  const path=postal?"postal/buyer":oz?(oz.buyer?"ozon/buyer":"ozon/setup"):"delivery/"+id+"/cdek",abort=new AbortController();
   let refresh,geoTimer;
   const state={code:d.fields?.pvz,close(){
     abort.abort();clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
@@ -58,7 +59,11 @@ function setupPickup(id,d){
   const list=part(panel,"div","");list.className="pvzList";
   const fallback=part(panel,"a","Открыть справочник СДЭК ↗");
   fallback.href="https://www.cdek.ru/ru/offices/";fallback.target="_blank";fallback.rel="noopener noreferrer";
-  if(oz){fallback.remove();search.placeholder="Город, улица или ID пункта";search.setAttribute("aria-label",search.placeholder);}
+  if(oz){fallback.remove();search.placeholder=postal?"Индекс отделения · 6 цифр":"Город, улица или ID пункта";search.setAttribute("aria-label",search.placeholder);}
+  if(postal){
+    search.maxLength=6;search.inputMode="numeric";
+    btn(panel,"Искать в этой области",()=>{search.value="";clearTimeout(timer);loadPoints();});
+  }
   const norm=s=>s.toLowerCase().replaceAll("ё","е").replace(/[,.-]/g," ").trim();
   let points=[],results=[],center,z=13,chosen,geo,drag,timer;
   const pack=d.parcel,images=new Map();
@@ -72,12 +77,18 @@ function setupPickup(id,d){
     map.hidden=false;draw();
     if(pending&&!busy)loadPoints();
   }
+  let postalSeq=0;
   async function loadPoints(){
+    const seq=++postalSeq;
+    const code=search.value.trim();
+    if(postal&&code&&!/^[1-9][0-9]{5}$/.test(code)){
+      loading.textContent="Введите шестизначный индекс.";return;
+    }
     busy=true;
     loading.textContent="Загружаем пункты "+label+"…";
     try{
-      const data=await api(path,oz?{op:"directory",method:oz.method}:{op:"points"});
-      if(abort.signal.aborted)return;
+      const data=await api(path,postal?{op:"directory",...(code?{code}:{lat:+center.lat.toFixed(2),lon:+center.lon.toFixed(2)})}:oz?{op:"directory",method:oz.method}:{op:"points"});
+      if(abort.signal.aborted||postal&&seq!==postalSeq)return;
       pending=!!data.loading;
       const rows=Array.isArray(data)?data:data.points;
       loading.textContent=pending?"Справочник Ozon обновляется. Пункты появятся автоматически.":"";
@@ -89,14 +100,18 @@ function setupPickup(id,d){
       const saved=points.find(p=>p.code===state.code);
       if(!prev&&!geo&&!search.value)search.value=saved?.city||city.value||"";
       if(!prev&&saved&&!geo)center=saved;
-      filter(!!prev);
+      filter(!postal&&!!prev);
       if(saved&&!prev&&!geo)select(saved);
     }catch(e){
+      if(postal){
+        if(seq===postalSeq&&!abort.signal.aborted){points=[];pending=false;filter();loading.textContent=e.message;}
+        return;
+      }
       pending=!!oz;
       loading.textContent=oz?e.message+" Повторим автоматически.":"Справочник недоступен. Введите город и адрес пункта вручную ниже.";
     }finally{
       busy=false;
-      if(oz&&pending&&!abort.signal.aborted&&!panel.hidden)refresh=setTimeout(loadPoints,20000);
+      if(oz&&!postal&&pending&&!abort.signal.aborted&&!panel.hidden)refresh=setTimeout(loadPoints,20000);
     }
   }
   function locate(){
@@ -106,7 +121,7 @@ function setupPickup(id,d){
     const fail=error=>{
       if(seq!==geoSeq)return;
       geoSeq++;clearTimeout(geoTimer);
-      geoStatus.textContent=(error?.code===1?"Доступ к геолокации закрыт.":error?.code===3?"Устройство не ответило вовремя.":"Не удалось определить место.")+" Введите город и улицу или повторите поиск.";
+      geoStatus.textContent=(error?.code===1?"Доступ к геолокации закрыт.":error?.code===3?"Устройство не ответило вовремя.":"Не удалось определить место.")+(postal?" Введите индекс или переместите карту.":" Введите город и улицу или повторите поиск.");
     };
     geoTimer=setTimeout(()=>fail({code:3}),11000);
     function found(c){
@@ -114,7 +129,7 @@ function setupPickup(id,d){
       if(!c||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude))return fail();
       geoSeq++;clearTimeout(geoTimer);
       geoStatus.textContent="Местоположение определено.";
-      geo={lat:c.latitude,lon:c.longitude};center=geo;search.value="";z=14;clearTimeout(timer);filter();
+      geo={lat:c.latitude,lon:c.longitude};center=geo;search.value="";z=14;clearTimeout(timer);filter();if(postal)loadPoints();
     }
     function browserLocation(){
       if(seq!==geoSeq||abort.signal.aborted)return;
@@ -143,8 +158,10 @@ function setupPickup(id,d){
   search.oninput=()=>{
     geoSeq++;clearTimeout(geoTimer);
     if(!geo)geoStatus.textContent="";
-    clearTimeout(timer);timer=setTimeout(()=>filter(),250);};
-  search.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);filter();search.blur();}};
+    clearTimeout(timer);
+    if(postal){postalSeq++;chosen=null;card.hidden=true;filter();timer=setTimeout(loadPoints,450);return;}
+    timer=setTimeout(()=>filter(),250);};
+  search.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);if(postal)loadPoints();else filter();search.blur();}};
   function filter(refreshing=false){
     if(abort.signal.aborted||!center)return;
     if(!refreshing){chosen=null;card.hidden=true;}
@@ -216,7 +233,7 @@ function setupPickup(id,d){
       nearest.splice(i,0,{p,km});
       if(nearest.length>25)nearest.pop();
     }
-    message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending?"":"Пункты не найдены. Уточните город или улицу.";
+    message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending||postal?"":"Пункты не найдены. Уточните город или улицу.";
     if(geo){
       const [x,y]=xy(geo);
       const here=part(layer,"span","");here.className="pvzHere";here.title="Вы здесь";

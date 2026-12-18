@@ -126,6 +126,9 @@ function conditions(q){
 }
 let ozSelection, buyerMap, buyerRate, buyerEpoch=0;
 const usingOzon=()=>$("shippingMode").value==="ozon";
+const usingPost=()=>$("shippingMode").value==="postal";
+const prepaid=()=>usingOzon()||usingPost();
+const carrierName=o=>o.carrier==="postal"?"Почта России":"Ozon";
 function invalidateRate(){
   buyerEpoch++;buyerRate=null;
   $("buyerRate").textContent="";
@@ -134,11 +137,19 @@ function invalidateRate(){
 function shippingChoice(){
   invalidateRate();
   requestId=null;
-  $("buyerOzon").hidden=!usingOzon();
-  $("shippingNote").textContent=usingOzon()?"После согласования вы оплачиваете изготовление и доставку вместе.":"СДЭК оплачивается при получении. Самовывоз по договорённости.";
-  if(usingOzon()&&website&&!catalog.email_verified)openMail();
-  if(usingOzon()&&!buyerMap){
-    buyerMap=setupPickup(null,{ozon:{buyer:true,select(p){
+  buyerMap?.close();buyerMap=null;ozSelection=null;
+  $("buyerAddress").textContent="";
+  $("buyerPermit").checked=false;
+  $("buyerName").value=$("buyerPhone").value="";
+  $("buyerOzon").hidden=!prepaid();
+  $("ozHelp").hidden=$("ozPermitText").hidden=usingPost();
+  $("postHelp").hidden=$("postPermitText").hidden=!usingPost();
+  $("buyerNameLabel").textContent=usingPost()?"Фамилия, имя, отчество (если есть)":"Фамилия и имя получателя";
+  $("buyerPhoneLabel").textContent=usingPost()?"Телефон получателя":"Телефон из аккаунта Ozon";
+  $("shippingNote").textContent=prepaid()?"После согласования вы оплачиваете изготовление и доставку вместе.":"СДЭК оплачивается при получении. Самовывоз по договорённости.";
+  if(prepaid()&&website&&!catalog.email_verified)openMail();
+  if(prepaid()&&!buyerMap){
+    buyerMap=setupPickup(null,{ozon:{buyer:true,postal:usingPost(),select(p){
       ozSelection=p;
       $("buyerAddress").textContent=p.address;
       invalidateRate();requestId=null;
@@ -161,40 +172,46 @@ $("buyerOzon").addEventListener("input",e=>{
 $("buyerCalc").onclick=async()=>{
   if(website&&!catalog.email_verified)return openMail();
   if(!ozSelection){$("buyerRate").textContent="Выберите пункт выдачи.";return;}
-  if(!$("buyerPermit").checked){$("buyerRate").textContent="Подтвердите передачу данных в Ozon.";return;}
+  if(!$("buyerPermit").checked){$("buyerRate").textContent="Подтвердите передачу данных перевозчику.";return;}
   if($("promoCode").value.trim()&&!activePromo&&!(await applyPromo()))return;
   invalidateRate();
   const seq=buyerEpoch;
   $("buyerCalc").disabled=true;
-  $("buyerRate").textContent="Уточняем стоимость в Ozon…";
+  $("buyerRate").textContent="Уточняем стоимость доставки…";
   try{
-    const q=await api("ozon/buyer",{...orderPayload(),op:"quote",point:ozSelection.code,
-      phone:$("buyerPhone").value,name:$("buyerName").value,permission:"ozon-2026-12-18"});
+    const q=await api(usingPost()?"postal/buyer":"ozon/buyer",{...orderPayload(),op:"quote",point:ozSelection.code,
+      phone:$("buyerPhone").value,name:$("buyerName").value,permission:usingPost()?"postal-2026-12-18":"ozon-2026-12-18"});
     if(seq!==buyerEpoch)return;
     buyerRate=q;
     $("buyerAddress").textContent=q.address;
-    $("buyerRate").textContent="Изготовление · "+money(q.goods/100)+"\nДоставка · "+money(q.cost/100)+
+    $("buyerRate").textContent=usingPost()?"Почта России · "+q.count+" "+(q.count===1?"коробка":"коробки")+" · "+money(q.fee/100)+
+      (q.days?" · ориентировочно до "+q.days+" дн. после отправки":" · срок не указан")+"\nБез объявленной ценности. Доставка включена в итог.":"Изготовление · "+money(q.goods/100)+"\nДоставка · "+money(q.cost/100)+
       "\nСтрахование · "+money(q.insurance/100)+"\nОриентировочно дней после отгрузки · "+q.days;
     $("total").textContent=money((q.goods+q.fee)/100);
   }catch(e){if(seq===buyerEpoch)$("buyerRate").textContent=e.message;}
   finally{$("buyerCalc").disabled=false;}
 };
-const ozStatuses={created:"Создано",forming:"Подтверждается",forming_failed:"Ошибка подтверждения. Проверьте баланс Ozon",
+const ozStatuses={returned:"Возврат отправителю",created:"Создано",forming:"Подтверждается",forming_failed:"Ошибка подтверждения. Проверьте баланс Ozon",
   ready_for_shipping:"Готово к отгрузке",in_container:"В грузоместе",acceptance_in_progress:"На приёмке",
   on_way:"В пути",not_accepted_to_delivery:"Не принято",in_delivery_point:"В пункте выдачи",
   in_courier_service:"У курьера",delivered:"Получено",canceled:"Отменено"};
-const packageText=items=>items.map(p=>p.number+" · "+(ozStatuses[p.status]||"Статус уточняется")).join("\n");
+const packageText=items=>items.map(p=>p.number+" · "+(p.event||ozStatuses[p.status]||"Статус уточняется")).join("\n");
 function showTracking(card,o){
   const z=o.oz;
   if(!z)return;
-  part(card,"p","Ozon · "+z.address+" · "+money(z.fee/100));
-  if(!z.packages.length)return;
+  part(card,"p",carrierName(z)+" · "+z.address+" · "+money(z.fee/100));
+  if(z.carrier==="postal")for(const p of z.packages){
+    const link=part(card,"a","Отследить "+p.number+" ↗");
+    link.href="https://www.pochta.ru/tracking#"+p.number;
+    link.target="_blank";link.rel="noopener noreferrer";link.style.display="block";
+  }
+  if(!z.packages.length||!z.order)return;
   const note=part(card,"p",packageText(z.packages));
   note.style.whiteSpace="pre-line";
   if(o.completed_at||o.cancelled_at)return;
   const refresh=button("Обновить статус доставки",async()=>{
     refresh.disabled=true;
-    try{note.textContent=packageText((await api("ozon/buyer",{op:"track",ref:o.id})).packages);}
+    try{note.textContent=packageText((await api(z.carrier==="postal"?"postal/buyer":"ozon/buyer",{op:"track",ref:o.id})).packages);}
     catch(e){note.textContent=packageText(z.packages)+"\n"+e.message;}
     finally{refresh.disabled=false;}
   });
@@ -203,24 +220,26 @@ function showTracking(card,o){
 function shipmentActions(o){
   const z=o.oz,root=$("receiptFiles");
   if(!z)return;
-  $("receiptText").textContent+="\n\nOzon · "+money(z.fee/100)+" со страховкой\n"+z.address+" · "+z.point+"\n"+z.name+" · "+z.phone+
+  const postal=z.carrier==="postal";
+  $("receiptText").textContent+="\n\n"+carrierName(z)+" · "+money(z.fee/100)+(postal?" · до востребования":" со страховкой")+"\n"+z.address+" · "+z.point+"\n"+z.name+" · "+z.phone+
     "\n"+o.boxes.map(b=>b.length+" × "+b.width+" × "+b.height+" см · "+b.weight+" г").join("\n")+
-    (z.order?"\nЗаказ Ozon "+z.order+"\n"+packageText(z.packages):"");
+    (z.order?"\nЗаказ · "+carrierName(z)+" "+z.order+"\n"+packageText(z.packages):"");
   if(!o.paid||o.cancelled||o.completed_at)return;
-  const path="orders/"+o.id+"/ozon";
+  const path="orders/"+o.id+(postal?"/postal":"/ozon");
   const note=part(root,"p","");
   note.role="status";
   function action(title,op,number){
     const b=button(title,async()=>{
-      if(op==="create"&&!confirm("Пластинки упакованы? Создать и подтвердить отправление Ozon за счёт баланса мастерской? Отгрузка "+(z.cutoff?new Date(z.cutoff).toLocaleDateString("ru-RU"):"завтра")+" в 12:00 МСК."))return;
+      if(op==="create"&&postal&&!confirm(z.pending?"Проверить отправления и продолжить оформление недостающих коробок?":"Проверьте вес, размеры и ФИО. Оформить посылки до востребования без объявленной ценности за счёт мастерской?"))return;
+      if(op==="create"&&!postal&&!confirm("Пластинки упакованы? Создать и подтвердить отправление Ozon за счёт баланса мастерской? Отгрузка "+(z.cutoff?new Date(z.cutoff).toLocaleDateString("ru-RU"):"завтра")+" в 12:00 МСК."))return;
       if(op==="approve"&&!confirm("Подтвердить сборку в Ozon за счёт баланса мастерской?"))return;
-      b.disabled=true;note.textContent="Запрашиваем Ozon…";
+      b.disabled=true;note.textContent="Запрашиваем данные…";
       try{
         if(op==="label"){
           const r=await fetch("/api/"+path,{method:"POST",headers:{"X-Telegram-Init-Data":tg?.initData||"","Content-Type":"application/json"},body:JSON.stringify({op,number})});
           if(!r.ok)throw Error((await r.text()).slice(0,200));
           const link=document.createElement("a");
-          link.href=URL.createObjectURL(await r.blob());link.download="Ozon-"+number+".pdf";
+          link.href=URL.createObjectURL(await r.blob());link.download=(postal?"Post-":"Ozon-")+number+".pdf";
           document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(link.href),60000);
           note.textContent="Этикетка получена.";
         }else{
@@ -236,6 +255,14 @@ function shipmentActions(o){
       finally{b.disabled=false;}
     });
     root.append(b);
+  }
+  if(postal){
+    if(!z.order&&o.stage==="production")action(z.pending?"Проверить и продолжить оформление":"Создать отправление Почты России","create");
+    if(z.order){
+      action("Обновить статус Почты","status");
+      for(const p of z.packages)action("Ярлык Ф7-п · "+p.number+" · PDF","label",p.number);
+    }
+    return;
   }
   if(!z.order&&o.stage==="production")action(z.pending?"Повторить запрос с тем же номером":"Создать отправление Ozon","create");
   if(z.order){
@@ -312,7 +339,10 @@ function choose(c, fromClick=false) {
 }
 async function load() {
   catalog = await api("catalog");
-  $("shippingChoice").hidden=!catalog.ozon_available;
+  $("postalChoice").disabled=$("postalChoice").hidden=!catalog.postal_available;
+  $("ozChoice").disabled=$("ozChoice").hidden=!catalog.ozon_available;
+  $("shippingChoice").hidden=!catalog.ozon_available&&!catalog.postal_available;
+  if(!catalog.postal_available&&usingPost())resetShipping();
   if(!catalog.ozon_available&&usingOzon())resetShipping();
   if(website)syncLogin();
   offers(catalog.codes);
@@ -594,9 +624,9 @@ $("form").onsubmit=async e=>{
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
-    if(usingOzon()){
-      if(!buyerRate||!$("buyerPermit").checked)throw Error("Рассчитайте доставку Ozon перед оформлением.");
-      payload.carrier="ozon";payload.oz_quote=buyerRate.token;
+    if(prepaid()){
+      if(!buyerRate||!$("buyerPermit").checked)throw Error("Рассчитайте доставку перед оформлением.");
+      payload.carrier=$("shippingMode").value;payload.oz_quote=buyerRate.token;
     }
     if(!lastQuote){
       const q=await api("quote",orderPayload());lastQuote=q;
@@ -604,15 +634,15 @@ $("form").onsubmit=async e=>{
       if(!confirm(conditions(q)+" Итого "+money(buyerRate?(buyerRate.goods+buyerRate.fee)/100:q.total)+". Оформить заказ?"))return;
     }
     payload.reserve_hours=lastQuote.reserve_hours;
-    if(payload.carrier==="ozon"&&buyerRate?.token!==payload.oz_quote)throw Error("Повторите расчёт доставки.");
-    payload.expected_total=payload.carrier==="ozon"?(buyerRate.goods+buyerRate.fee)/100:lastQuote.total;
+    if(payload.carrier&&buyerRate?.token!==payload.oz_quote)throw Error("Повторите расчёт доставки.");
+    payload.expected_total=payload.carrier?(buyerRate.goods+buyerRate.fee)/100:lastQuote.total;
     const result=await api("orders",payload);
     const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
-    if(payload.carrier==="ozon")$("receiptText").textContent+="\nOzon · "+money(payload.expected_total)+" с доставкой.";
+    if(payload.carrier)$("receiptText").textContent+="\n"+carrierName(payload)+" · "+money(payload.expected_total)+" с доставкой.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
   } catch(error) {
     if(website && /Подтвердите .*почту/i.test(error.message)){catalog.email_verified=false;syncLogin();openMail();}
@@ -757,7 +787,7 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
   const emailOrder=o.user_id<0;
-  $("markPaid").textContent=o.oz_fee?"Подтвердить оплату с доставкой Ozon":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
+  $("markPaid").textContent=o.oz_fee?"Подтвердить оплату с доставкой":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
   if(!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
   if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
@@ -789,7 +819,7 @@ async function detail(id) {
   $("markPaid").hidden=o.cancelled||o.paid||o.rk_state==="review";
   $("markPaid").onclick=async()=>{
     if(o.rk_url&&!confirm("У клиента есть счёт Робокассы. Убедись, что он не платит по ссылке. Подтвердить отдельный перевод вручную?"))return;
-    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee?" с доставкой Ozon?":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
+    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee?" с доставкой?":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
@@ -1040,7 +1070,7 @@ function profileOrders(page){
     showTracking(card,order);
     if(order.delivery_form)card.append(button(order.delivery_form==="edit"?"Изменить доставку":"Указать доставку",()=>openDelivery(order.id).catch(e=>$("status").textContent=e.message)));
     const more=part(card,"details","");part(more,"summary","Состав и история");
-    part(more,"p",[(order.rpm||33)+" RPM",order.oz_fee?"Ozon":!order.pickup&&"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
+    part(more,"p",[(order.rpm||33)+" RPM",order.oz_fee?carrierName(order):!order.pickup&&"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
     for(const [i,tracks] of [order.tracklist_a,order.tracklist_b].entries()){
       const line=[order.durations?.[i],tracks?.join(", ")].filter(Boolean).join(" · ");
       if(line)part(more,"p",(i?"B · ":"A · ")+line);

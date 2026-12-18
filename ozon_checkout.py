@@ -12,6 +12,7 @@ import aiohttp
 from aiohttp import web
 from cryptography.fernet import InvalidToken
 import cdek
+import postal_checkout as post
 import database
 import finance
 import ozon_delivery as oz
@@ -153,13 +154,21 @@ def attach(data, totals, uid):
         return None
     if type(data.get("expected_total")) not in (int,float):
         raise web.HTTPConflict(text="Подтвердите сумму с доставкой.")
-    if data.get("carrier")!="ozon":
+    if data.get("carrier") not in ("ozon","postal"):
         raise web.HTTPBadRequest()
     try:
         token = data["oz_quote"].encode()
         rec = json.loads(oz.vault().decrypt(token,ttl=1800))
+        if data["carrier"]=="postal":
+            if (post.valid(rec) and rec["uid"]==uid and rec["qty"]==totals["quantity"] and totals["reserved"]
+                    and rec["goods"]==finance.cents(totals["total"])):
+                # Preserve the shared prepaid shipping fields used by existing accounting.
+                totals.update(carrier="postal",oz_fee=rec["fee"],oz_insurance=0,oz_days=rec["days"],
+                              total=(rec["goods"]+rec["fee"])/100)
+                return token
+            raise web.HTTPConflict(text="Обновите расчёт Почты.")
         keys = oz.read()
-        if (ready() and rec["uid"]==uid and rec["qty"]==totals["quantity"] and totals["reserved"]
+        if (not rec.get("carrier") and ready() and rec["uid"]==uid and rec["qty"]==totals["quantity"] and totals["reserved"]
             and rec["goods"]==finance.cents(totals["total"]) and rec["permission"]==_consent
             and rec["method"]==keys["method"] and rec["client"]==keys["client_id"]):
             totals.update(oz_fee=rec["fee"],oz_insurance=rec["insurance"],oz_days=rec["days"],
@@ -167,12 +176,13 @@ def attach(data, totals, uid):
             return token
     except (InvalidToken,KeyError,AttributeError,TypeError):
         pass
-    raise web.HTTPConflict(text="Обновите расчёт Ozon и проверьте итоговую сумму.")
+    raise web.HTTPConflict(text="Обновите расчёт доставки и проверьте итоговую сумму.")
 
 
 def store(db, ref, token):
     if token:
-        db.execute("INSERT INTO oz_shipping(ref,recipient,idem) VALUES(?,?,?)",(ref,token,str(uuid.uuid4())))
+        prefix = "post-" if json.loads(oz.vault().decrypt(token)).get("carrier")=="postal" else ""
+        db.execute("INSERT INTO oz_shipping(ref,recipient,idem) VALUES(?,?,?)",(ref,token,prefix+str(uuid.uuid4())))
 
 
 def record(db, ref):
@@ -186,6 +196,8 @@ def view(db,ref,manager=False):
     rec = json.loads(oz.vault().decrypt(row["recipient"]))
     result = dict(address=rec["address"],packages=json.loads(row["packages"]),fee=rec["fee"],
                   order=row["order_number"],pending=bool(row["cutoff"] and not row["order_number"]))
+    if rec.get("carrier")=="postal":
+        result.update(carrier="postal", packages=post.public(result["packages"]))
     if manager:
         result.update(name=rec["name"],phone=rec["phone"],point=rec["point"],cutoff=row["cutoff"])
     return result
@@ -194,7 +206,7 @@ def view(db,ref,manager=False):
 def guard(db, row):
     item = record(db,row["id"])
     if item and item["cutoff"] and not row["completed_at"] and not all_cancelled(item):
-        raise web.HTTPConflict(text="Сначала проверьте и отмените отправления в Ozon, затем обновите статус.")
+        raise web.HTTPConflict(text="Сначала проверьте и отмените отправления у перевозчика, затем обновите статус.")
 
 
 def all_cancelled(item):
@@ -253,7 +265,7 @@ async def track(uid,data):
     shop.limit_requests(uid,"oz-status",12)
     with closing(database.get_connection()) as db:
         raw = db.execute("""SELECT s.* FROM oz_shipping s JOIN live_orders o ON o.id=s.ref
-            WHERE s.ref=? AND o.user_id=? AND o.paid_at IS NOT NULL AND o.cancelled=0""",(ref,uid)).fetchone()
+            WHERE s.ref=? AND s.idem NOT LIKE 'post-%' AND o.user_id=? AND o.paid_at IS NOT NULL AND o.cancelled=0""",(ref,uid)).fetchone()
         if not raw or not raw["order_number"]:
             raise web.HTTPNotFound()
         packages = json.loads(raw["packages"])
@@ -276,22 +288,26 @@ async def manage(request):
         raise web.HTTPConflict(text="Запрос уже выполняется. Обновите карточку.")
     _busy.add(ref)
     try:
-        return await dispatch(ref,data)
+        return await dispatch(ref,data,request.path.endswith("/postal"))
     finally:
         _busy.discard(ref)
 
 
-async def dispatch(ref,data):
+async def dispatch(ref,data,postal=False):
     import profiles
     op = data.get("op")
     with closing(database.get_connection()) as db:
         row = db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
         raw = record(db,ref)
         if not raw or not row or not row["paid_at"] or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
-            raise web.HTTPConflict(text="Нужен действующий оплаченный заказ Ozon.")
+            raise web.HTTPConflict(text="Нужен действующий оплаченный заказ.")
         if op=="create" and profiles.stage(db,row)!="production":
             raise web.HTTPConflict(text="Сначала возьмите заказ в производство.")
         rec = json.loads(oz.vault().decrypt(raw["recipient"]))
+    if postal != (rec.get("carrier")=="postal"):
+        raise web.HTTPNotFound()
+    if postal:
+        return await post.dispatch(ref,data,raw,rec)
     keys = oz.read()
     if keys["client_id"]!=rec["client"]:
         raise web.HTTPConflict(text="Проверьте подключённый кабинет Ozon.")

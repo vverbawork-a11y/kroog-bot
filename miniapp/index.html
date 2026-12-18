@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-68">
+<meta name="kroog-release" content="2026-12-18-69">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=68">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=69">
 
 
-<script defer src="/assets/cdek.js?v=68"></script>
-<script defer src="/assets/shop.js?v=68"></script>
+<script defer src="/assets/cdek.js?v=69"></script>
+<script defer src="/assets/shop.js?v=69"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -117,13 +117,14 @@ window.kroogTimer=setTimeout(()=>{
 <div id="shippingChoice" hidden>
 <label class="contact">Получение заказа<select id="shippingMode">
 <option value="cdek">СДЭК · оплата при получении</option>
-<option value="ozon">Ozon · оплата вместе с заказом</option></select></label>
+<option id="postalChoice" value="postal" disabled hidden>Почта России · оплата вместе с заказом</option>
+<option id="ozChoice" value="ozon">Ozon · оплата вместе с заказом</option></select></label>
 <div id="buyerOzon" hidden>
-<p class="help">Для заказов с резервом до 10 пластинок. На каждые 5 пластинок нужна отдельная коробка. Код получения появится в приложении Ozon.</p>
-<div id="buyerMap"></div><p id="buyerAddress"></p>
-<label class="contact">Фамилия и имя получателя<input id="buyerName" autocomplete="name" maxlength="100"></label>
-<label class="contact">Телефон из аккаунта Ozon<input id="buyerPhone" type="tel" autocomplete="tel" maxlength="30" placeholder="+7"></label>
-<label class="consent-row"><input type="checkbox" id="buyerPermit"><span>Согласен на передачу данных в Ozon для расчёта и доставки. <a href="/assets/consent.html#ozon">Условия</a></span></label>
+<p class="help" id="ozHelp">Для заказов с резервом до 10 пластинок. На каждые 5 пластинок нужна отдельная коробка. Код получения появится в приложении Ozon.</p>
+<p class="help" hidden id="postHelp">До востребования в отделении. Укажите ФИО по документу. До 10 пластинок с резервом, по 5 в коробке. Для поиска рядом Почта получит округлённые координаты центра карты. Можно ввести индекс без геолокации.</p><div id="buyerMap"></div><p id="buyerAddress"></p>
+<label class="contact"><span id="buyerNameLabel">Фамилия и имя получателя</span><input id="buyerName" autocomplete="name" maxlength="100"></label>
+<label class="contact"><span id="buyerPhoneLabel">Телефон из аккаунта Ozon</span><input id="buyerPhone" type="tel" autocomplete="tel" maxlength="30" placeholder="+7"></label>
+<label class="consent-row"><input type="checkbox" id="buyerPermit"><span hidden id="postPermitText">Согласен на передачу данных Почте России для доставки. <a href="/assets/consent.html#postal">Условия</a></span><span id="ozPermitText">Согласен на передачу данных в Ozon для расчёта и доставки. <a href="/assets/consent.html#ozon">Условия</a></span></label>
 <button type="button" class="action" id="buyerCalc">Рассчитать доставку</button>
 <p id="buyerRate" role="status"></p></div></div>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>

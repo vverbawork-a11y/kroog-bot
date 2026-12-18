@@ -33,6 +33,7 @@ import cdek
 import ozon_delivery
 import ozon_checkout
 import postal_setup
+import postal_checkout
 import aiohttp
 import numbering
 import finance
@@ -41,7 +42,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-68"
+RELEASE = "2026-12-18-69"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -147,7 +148,7 @@ DAY = 86400
 FINANCIAL_FIELDS = {
     "color", "sleeve", "label", "rush", "rpm", "unit_price", "per_piece",
     "quantity", "urgent", "subtotal", "percent", "discount_rub", "total",
-    "oz_fee", "oz_days", "oz_insurance",
+    "carrier", "oz_fee", "oz_days", "oz_insurance",
     "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
     "consent_version", "offer_at_request", "items", "reserved", "reserve_hours"
 }
@@ -358,7 +359,7 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    if request.path.endswith("/cdek") or request.path in ("/api/ozon/setup","/api/ozon/buyer"):
+                    if request.path.endswith("/cdek") or request.path in ("/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
                         limit_requests(user["id"],"cdek-map",240)
                     else:
                         maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
@@ -433,7 +434,7 @@ async def catalog(request):
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
-        "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
+        "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -587,7 +588,7 @@ async def place(request):
                     raise web.HTTPConflict(text="Условия резерва изменились. Проверьте их и повторите оформление.")
                 deadline = int(time.time()) + (totals["reserve_hours"] or 24)*3600
                 details = dict(
-                    offer_at_request="2026-12-18-v3", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
+                    offer_at_request="2026-12-18-v4", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
@@ -898,7 +899,7 @@ async def complete_order(request):
             if json.loads(row["details"]).get("oz_fee"):
                 shipment=ozon_checkout.record(db,row["id"])
                 if not shipment or not shipment["order_number"] or any(p["status"]!="delivered" for p in json.loads(shipment["packages"])):
-                    raise web.HTTPConflict(text="Дождитесь получения всех отправлений и обновите статус Ozon.")
+                    raise web.HTTPConflict(text="Дождитесь получения всех отправлений и обновите статус доставки.")
             if row["user_id"] > 0 and not reviewed(db,row["user_id"]):
                 db.execute("INSERT OR IGNORE INTO reviews(order_id,state) VALUES(?,'invited')", (row["id"],))
             db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
@@ -1094,7 +1095,7 @@ async def notify_once(bot):
             message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
                        f"Итого {o.get('total', '—')} ₽")
             if o.get("oz_fee"):
-                message += f"\nВключена доставка Ozon · {o['oz_fee']/100:.2f} ₽"
+                message += f"\nВключена доставка {'Почтой России' if o.get('carrier')=='postal' else 'Ozon'} · {o['oz_fee']/100:.2f} ₽"
             if not o.get("reserved",True):
                 message += "\nБез резерва · списание при подтверждении оплаты"
             elif order["expires_at"]:
@@ -1222,7 +1223,7 @@ async def advance_order(request):
             if not shipment or not shipment["order_number"] or any(
                 p["status"] not in ("ready_for_shipping","in_container","acceptance_in_progress","on_way","in_delivery_point","in_courier_service","delivered")
                 for p in json.loads(shipment["packages"])):
-                raise web.HTTPConflict(text="Подтвердите сборку и обновите статус Ozon.")
+                raise web.HTTPConflict(text="Подтвердите сборку и обновите статус доставки.")
         current = profiles.stage(db,row)
         transitions = {"paid":"production","production":"ready" if row["pickup"] else "sent"}
         if target != transitions.get(current,"") or target not in profiles.STAGES:
@@ -1242,7 +1243,7 @@ async def set_pickup(request):
         if not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPConflict(text="Заказ закрыт.")
         if json.loads(row["details"]).get("oz_fee"):
-            raise web.HTTPConflict(text="В заказ уже включена доставка Ozon.")
+            raise web.HTTPConflict(text="В заказ уже включена доставка.")
         if bool(row["pickup"]) != pickup:
             if profiles.stage(db,row) in ("sent","ready"):
                 raise web.HTTPConflict(text="Способ получения уже зафиксирован.")
@@ -1501,7 +1502,7 @@ def application(bot=None, *, website=None):
                     "candidate_sha", "last_checked", "error") if key in saved}
             except (OSError, ValueError, TypeError):
                 status = {"enabled": True, "phase": "status_unavailable"}
-        return web.json_response({"release": RELEASE, "ozon_checkout":ozon_checkout.ready(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
+        return web.json_response({"release": RELEASE, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
                                   "commit": status.get("current_sha", os.getenv("KROOG_COMMIT")),
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -1538,6 +1539,8 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
+    app.router.add_post(r"/api/orders/{id:\d+}/postal",ozon_checkout.manage)
     app.router.add_post("/api/postal/setup", postal_setup.setup)
     app.router.add_post("/api/postal/quote", postal_quote)
     app.router.add_get("/cdek/status",cdek.status)
