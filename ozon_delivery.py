@@ -249,18 +249,12 @@ async def batch(session,endpoint,payload):
             await asyncio.sleep(2**(attempt+1))
 
 
-async def collect(session,method,pause=0.4,progress=None):
-    page={"limit":1000}
+async def collect(session,method,pause=0.16,progress=None):
+    page={"limit":100}
     seen=set()
     points={}
     for _ in range(2500):
-        try:
-            data=await batch(session,"delivery-point/list",dict(pagination=page.copy()))
-        except web.HTTPConflict as e:
-            if page["limit"]!=1000 or "HTTP 400" not in e.text:
-                raise
-            page["limit"]=100
-            continue
+        data=await batch(session,"delivery-point/list",dict(pagination=page.copy()))
         ids=set()
         for row in data["delivery_points"]:
             methods=row.get("shipment_method_ids",[])
@@ -269,6 +263,10 @@ async def collect(session,method,pause=0.4,progress=None):
         if ids:
             await asyncio.sleep(pause)
             info=await batch(session,"delivery-point/info",{"delivery_point_ids":sorted(ids)})
+            if progress and not points and info.get("delivery_points"):
+                first=info["delivery_points"][0]
+                _stats["coordinates"]=bool(first.get("coordinates"))
+                _stats["active"]=bool(first.get("is_active"))
             for row in info["delivery_points"]:
                 item=map_point(row)
                 if item and int(item["code"]) in ids:
@@ -371,7 +369,8 @@ async def worker(app):
                 retry=0
             except Exception as exc:
                 code=re.search(r"HTTP (\d{3})",exc.text or "") if isinstance(exc,web.HTTPConflict) else None
-                _stats.update(phase="retry_"+(code[1] if code else type(exc).__name__))
+                stage="info_" if code and "delivery-point/info" in exc.text else "list_" if code else ""
+                _stats.update(phase="retry_"+stage+(code[1] if code else type(exc).__name__))
                 logging.getLogger(__name__).warning("Ozon directory refresh: %s",type(exc).__name__)
                 retry=min(5,retry+1)
             await asyncio.sleep(20 if not retry else 15*2**retry)
