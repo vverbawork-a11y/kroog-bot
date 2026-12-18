@@ -42,7 +42,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-69"
+RELEASE = "2026-12-18-70"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -735,6 +735,36 @@ async def cancel_test_orders(request):
     return web.json_response({"ok": True, "cancelled": sweep_count, "already_cancelled": 7-sweep_count})
 
 
+def production_queue(db):
+    """Paid work across all journal pages. Never send customer contacts or files."""
+    rows = db.execute("""SELECT o.id,o.quantity,o.paid_at,o.pickup,o.details,
+        COALESCE((SELECT stage FROM order_progress WHERE order_id=o.id
+                  ORDER BY changed DESC,rowid DESC LIMIT 1),'paid') AS current_stage
+        FROM live_orders o WHERE o.cancelled=0 AND o.completed_at IS NULL
+        AND o.personal_erased_at IS NULL AND o.paid_at IS NOT NULL
+        ORDER BY o.paid_at,o.id""")
+    queue = []
+    for row in rows:
+        stage = row["current_stage"]
+        if stage not in ("paid","production"):
+            continue
+        try:
+            d = json.loads(row["details"])
+        except (ValueError,TypeError):
+            d = {}
+        if not isinstance(d,dict):
+            d = {}
+        carrier = ("pickup" if row["pickup"] else
+                   d.get("carrier","ozon") if d.get("oz_fee") else "cdek")
+        queue.append(dict(id=row["id"],stage=stage,paid_at=row["paid_at"],quantity=row["quantity"],
+                          color=d.get("color") or "Цвет не указан",rpm=d.get("rpm") or 33,
+                          durations=d.get("durations") if isinstance(d.get("durations"),list) else [],
+                          rush=bool(d.get("rush",d.get("urgent"))),sleeve=bool(d.get("sleeve")),
+                          label=bool(d.get("label")),carrier=carrier))
+    # Stable within each priority, including payments in the same second.
+    return sorted(queue,key=lambda item:(item["stage"]!="production",not item["rush"]))
+
+
 async def manager_orders(request):
     """Private order journal, independent of Telegram notification delivery."""
     admin(request)
@@ -751,6 +781,7 @@ async def manager_orders(request):
             "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
+        queue = production_queue(db) if not before else None
         count = db.execute("SELECT COUNT(*) FROM live_orders").fetchone()[0]
         active = db.execute("SELECT COUNT(*) FROM live_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
         test_count = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
@@ -769,7 +800,7 @@ async def manager_orders(request):
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
                            stage=stages[row["id"]], notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
                            completed_at=row["completed_at"]))
-    return web.json_response({"orders": orders, "count": count, "active": active,
+    return web.json_response({"orders": orders, "production_queue":queue, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
 

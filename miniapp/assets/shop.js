@@ -349,7 +349,7 @@ async function load() {
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
   $("ozonManager").hidden = !catalog.admin;
-  $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
+  $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
   $("rkTest").hidden=!catalog.rk_test;
@@ -685,17 +685,53 @@ async function loadInquiries(reset=true) {
 }
 $("inquiriesRefresh").onclick=()=>loadInquiries();
 $("inquiriesMore").onclick=()=>loadInquiries(false);
+let queueOrderId=null;
+function renderProduction(queue){
+  const list=$("productionList");
+  list.replaceChildren();
+  const running=queue.filter(o=>o.stage==="production");
+  const waiting=queue.filter(o=>o.stage==="paid");
+  const rush=waiting.filter(o=>o.rush).length;
+  $("productionCount").textContent="("+running.length+" в работе · "+waiting.length+" ждут)";
+  $("productionStatus").textContent=queue.length?
+    "Пластинок всего · "+queue.reduce((sum,o)=>sum+o.quantity,0)+(rush?" · вне очереди ждут "+rush:""):
+    "Нет оплаченных заказов для производства.";
+  const delivery={pickup:"Самовывоз",cdek:"СДЭК",postal:"Почта России",ozon:"Ozon"};
+  for(const [heading,group] of [["В производстве",running],["Ждут запуска",waiting]]){
+    if(!group.length)continue;
+    part(list,"h3",heading);
+    group.forEach((o,i)=>{
+      const row=button("",async()=>{
+        queueOrderId=o.id;
+        try{await detail(o.id);}catch(e){queueOrderId=null;$("productionStatus").textContent=e.message;}
+      });
+      row.className="journal-order production-item"+(o.rush?" priority":"");
+      const line=part(row,"span","");
+      if(o.stage==="paid")part(line,"b",i===0?"Следующий":"В очереди · "+(i+1));
+      if(o.rush)part(line,"b","Вне очереди");
+      part(row,"strong","№"+orderNumber(o.id)+" · "+o.color+" · "+o.quantity+" шт.");
+      const sides=["A","B"].map((side,j)=>side+" "+(o.durations[j]||"—"));
+      part(row,"small",[(o.rpm===33?"33⅓":"45")+" об/мин",...sides,o.sleeve&&"Конверт",o.label&&"Яблоко"].filter(Boolean).join(" · "));
+      const paid=new Date(o.paid_at*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+      part(row,"small",[delivery[o.carrier],"Оплата "+paid+" МСК"].filter(Boolean).join(" · "));
+      list.append(row);
+    });
+  }
+}
 let ordersCursor = null, ordersLoading = false;
 async function loadOrders(reset=true) {
   if (!catalog?.admin || ordersLoading) return;
   ordersLoading=true;
+  $("productionRefresh").disabled=true;
+  if(reset)$("productionStatus").textContent="Обновляем очередь…";
   $("ordersRefresh").disabled=true;$("ordersMore").disabled=true;
   try {
     const result=await api("orders"+(!reset && ordersCursor ? "?before="+ordersCursor : ""));
-    if (reset) $("ordersList").replaceChildren();
+    if (reset) {renderProduction(result.production_queue||[]);$("ordersList").replaceChildren();}
     for (const o of result.orders) {
       const status=stageNames[o.stage] || (o.cancelled ? "Отменён" : o.completed_at ? "Выполнен" : o.paid ? "Оплачен" : "Ожидает оплаты");
       const row=button("",async()=>{
+          queueOrderId=null;
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
       row.className="journal-order";
@@ -710,11 +746,13 @@ async function loadOrders(reset=true) {
     $("ordersStatus").textContent=$("ordersList").children.length ? "Нажмите на заказ, чтобы открыть карточку." : "Заказов пока нет.";
   } catch(e) {
     $("ordersStatus").textContent=e.message;
+    if(reset)$("productionStatus").textContent="Очередь не обновилась. "+e.message;
   } finally {
+    $("productionRefresh").disabled=false;
     ordersLoading=false;$("ordersRefresh").disabled=false;$("ordersMore").disabled=false;
   }
 }
-$("ordersRefresh").onclick=()=>loadOrders();
+$("productionRefresh").onclick=$("ordersRefresh").onclick=()=>loadOrders();
 $("cancelTests").onclick=async()=>{
   if(!confirm("Отменить только тестовые заказы №1–7? Остатки вернутся один раз, история и суммы сохранятся."))return;
   $("cancelTests").disabled=true;
@@ -725,9 +763,17 @@ $("cancelTests").onclick=async()=>{
   finally {$("cancelTests").disabled=false;}
 };
 $("ordersMore").onclick=()=>loadOrders(false);
-$("ordersBack").onclick=()=>{$("ordersManager").open=true;$("stockNav").click();};
+$("ordersBack").onclick=async()=>{
+  const section=$(queueOrderId!==null?"productionManager":"ordersManager");
+  queueOrderId=null;
+  section.open=true;
+  await $("stockNav").onclick();
+  section.scrollIntoView({block:"start"});
+};
 async function detail(id) {
   const o=await api("orders/"+id);
+  if(queueOrderId!==o.id)queueOrderId=null;
+  $("ordersBack").textContent=queueOrderId!==null?"К производственной очереди":"К списку заказов";
   display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");

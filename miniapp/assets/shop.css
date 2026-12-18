@@ -557,3 +557,11 @@ header nav{width:100%;justify-content:space-between}
 #buyerRate:not(:empty){border-radius:14px;background:#dad3ff;padding:14px}
 #buyerOzon .consent-row{margin:16px 0}
 #buyerOzon .consent-row a{text-decoration:underline}
+
+#productionManager{scroll-margin-top:5rem}
+#productionList h3{margin:1.15em 0 .45em;font-size:1em}
+#productionList .production-item{padding:14px 16px;margin:0 0 10px;line-height:1.4;text-align:left;white-space:normal;height:auto}
+#productionList .priority{border-left:4px solid var(--kroog-orange,#ef6128)}
+.production-item>span{display:flex;gap:8px;flex-wrap:wrap}
+.production-item b{font-size:.8rem;margin-bottom:6px;border-radius:20px;padding:3px 10px;background:#ded7ff;color:#481515}
+.production-item.priority b:last-child{background:#ffcfb7;color:#561a0a}
