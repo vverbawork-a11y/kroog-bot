@@ -40,13 +40,17 @@ def client_key(request,secret):
 
 
 def send(email,code):
+    mail_message(email,"Код подтверждения KROOG",f"Ваш код для магазина KROOG — {code}. Действует 10 минут. Никому не сообщайте код.")
+
+
+def mail_message(email,subject,body):
     host=os.environ["KROOG_SMTP_HOST"]
     user=os.environ["KROOG_SMTP_USER"]
     message=EmailMessage()
     message["From"]=os.getenv("KROOG_SMTP_FROM",user)
     message["To"]=email
-    message["Subject"]="Код подтверждения KROOG"
-    message.set_content(f"Ваш код для магазина KROOG — {code}. Действует 10 минут. Никому не сообщайте код.")
+    message["Subject"]=subject
+    message.set_content(body)
     with smtplib.SMTP_SSL(host,int(os.getenv("KROOG_SMTP_PORT","465")),context=ssl.create_default_context(),timeout=10) as mail:
         mail.login(user,os.environ["KROOG_SMTP_PASSWORD"])
         mail.send_message(message)

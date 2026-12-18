@@ -31,11 +31,12 @@ import reservations
 import verification
 import numbering
 import finance
+import robopay
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-55"
+RELEASE = "2026-12-18-56"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -118,6 +119,7 @@ def setup():
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
         numbering.setup(db)
         finance.setup(db)
+        robopay.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
             SELECT a.id FROM live_orders a JOIN live_orders b ON a.user_id=b.user_id
             JOIN reviews r ON b.id=r.order_id WHERE r.submitted IS NOT NULL)""")
@@ -406,8 +408,12 @@ async def catalog(request):
     with closing(database.get_connection()) as db:
         codes = profiles.active_codes(db, user["id"])
         finance_access = finance.permitted(request,db)
+        rk_test=False
+        if owner and robopay.mode()=="test":
+            last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
+            rk_test=last[0] if last else "ready"
     return web.json_response({
-        "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
+        "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -776,11 +782,30 @@ async def manager_order(request):
             db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
+        inv=robopay.invoice(db,row["id"])
         return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled,
+                                      rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
+                                      rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
+                                      rk_url=robopay.link(inv) if inv and robopay.current(row,inv) else None,
                                       stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
                                       expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
                                       materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
+
+
+def apply_payment(db,row):
+    if row["paid_at"] is None:
+        details = json.loads(row["details"])
+        if not details.get("reserved",True):
+            reservations.take(db,details["items"])
+        db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
+        finance.snapshot(db,row["id"])
+        if row["pickup"]:
+            profiles.record(db,row,"paid")
+    # Atomic with payment confirmation: retries must not enqueue duplicate requests.
+    if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
+        db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
+                   (row["id"], int(time.time())))
 
 
 async def mark_paid(request):
@@ -795,18 +820,7 @@ async def mark_paid(request):
             # Commit expiry before rejecting, so released stock is not rolled back.
             db.commit()
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
-        if row["paid_at"] is None:
-            details = json.loads(row["details"])
-            if not details.get("reserved",True):
-                reservations.take(db,details["items"])
-            db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
-            finance.snapshot(db,row["id"])
-            if row["pickup"]:
-                profiles.record(db,row,"paid")
-        # Atomic with payment confirmation: retries must not enqueue duplicate requests.
-        if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
-            db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
-                       (row["id"], int(time.time())))
+        apply_payment(db,row)
     return web.json_response({"ok": True})
 
 
@@ -1088,7 +1102,12 @@ async def my_profile(request):
             if set(data) != {"updates"}:
                 raise web.HTTPBadRequest(text="Доступно только изменение уведомлений.")
             profiles.save(db,user["id"],data)
-        return web.json_response(profiles.read(db,user,int(before)))
+        page=profiles.read(db,user,int(before))
+        for o in page["orders"]:
+            url=robopay.link(robopay.invoice(db,o["id"]))
+            if url and not o["paid_at"] and not o["cancelled_at"]:
+                o["payment_url"]=url
+        return web.json_response(page)
 
 
 async def advance_order(request):
@@ -1303,6 +1322,7 @@ async def notify_orders(bot):
             await notify_once(bot)
             await review_notifications(bot)
             await profiles.notify(bot)
+            await robopay.notify(bot)
         except Exception as exc:
             logging.warning("Notification worker will retry (%s)", type(exc).__name__)
         await asyncio.sleep(5)
@@ -1392,6 +1412,14 @@ def application(bot=None, *, website=None):
     app.router.add_get("/", home)
     app.router.add_get("/privacy", privacy)
     app.router.add_get("/offer", offer)
+    if website:
+        app.router.add_post("/robokassa/result",robopay.result)
+        app.router.add_post("/robokassa/start",robopay.start)
+        for path in ("pay","success","fail"):
+            app.router.add_get("/robokassa/"+path,robopay.page)
+    else:
+        app.router.add_post("/api/robokassa/test",robopay.issue)
+        app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_post(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_get(r"/api/orders/{id:\d+}/delivery", manager_delivery)

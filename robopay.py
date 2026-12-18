@@ -1,0 +1,211 @@
+"""Robokassa hosted checkout. Offline unless explicitly configured on the VPS."""
+import asyncio
+from contextlib import closing
+from datetime import datetime
+from decimal import Decimal
+from hashlib import sha256
+import hmac
+import json
+import os
+import re
+import secrets
+import time
+from urllib.parse import quote
+
+from aiohttp import web
+import config
+import database
+import finance
+import profiles
+
+BASE = "https://kroogvinyl.ru/robokassa/"
+HEADERS = {"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
+           "X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff"}
+
+
+def setup(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS rk_invoice(
+        id INTEGER PRIMARY KEY, ref INTEGER UNIQUE, amount INTEGER NOT NULL,
+        token TEXT UNIQUE NOT NULL, deadline INTEGER NOT NULL, state TEXT DEFAULT 'open',
+        received INTEGER, notified INTEGER DEFAULT 0, attempt INTEGER DEFAULT 0,
+        alerted INTEGER DEFAULT 0, alert_attempt INTEGER DEFAULT 0)""")
+
+
+def mode():
+    value = os.getenv("KROOG_RK_MODE")
+    if value not in ("test","live"):
+        return "off"
+    if value=="live" and os.getenv("KROOG_RK_SMZ")!="enabled":
+        return "off"
+    a,b = credentials(value)
+    return value if a and b and a!=b else "off"
+
+
+def credentials(kind):
+    return tuple(os.getenv(f"KROOG_RK_{kind.upper()}_{i}","") for i in (1,2))
+
+
+def sign(*fields):
+    return sha256(":".join(fields).encode()).hexdigest()
+
+
+def current(order,inv):
+    return (order and not order["cancelled"] and order["paid_at"] is None
+            and not order["completed_at"] and not order["personal_erased_at"]
+            and order["expires_at"] and order["expires_at"]>=inv["deadline"]
+            and finance.cents(json.loads(order["details"])["total"])==inv["amount"])
+
+
+def link(inv):
+    if (inv and inv["state"]=="open" and time.time()<inv["deadline"]
+            and mode()==("live" if inv["ref"] else "test")):
+        return BASE+"pay#"+inv["token"]
+    return None
+
+
+def invoice(db,ref):
+    return db.execute("SELECT * FROM rk_invoice WHERE ref=?",(ref,)).fetchone()
+
+
+def insert(db,ref,amount,deadline):
+    number=secrets.randbelow(1900000000)+10000000
+    db.execute("INSERT INTO rk_invoice(id,ref,amount,token,deadline) VALUES(?,?,?,?,?)",
+               (number,ref,amount,secrets.token_urlsafe(32),deadline))
+    return db.execute("SELECT * FROM rk_invoice WHERE id=?",(number,)).fetchone()
+
+
+async def issue(request):
+    import shop
+    shop.admin(request)
+    data=await shop.payload(request)
+    test="id" not in request.match_info
+    if mode()!=("test" if test else "live"):
+        raise web.HTTPConflict(text="Этот режим оплаты выключен.")
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        if test:
+            inv=insert(db,None,10000,int(time.time())+3600)
+        else:
+            ref=int(request.match_info["id"])
+            o=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
+            if not o or not o["expires_at"] or o["expires_at"]<=time.time()+120:
+                raise web.HTTPConflict(text="Срок заявки истёк или заканчивается.")
+            d=json.loads(o["details"])
+            if not d.get("reserved",True):
+                raise web.HTTPConflict(text="Для онлайн-оплаты нужна заявка с резервом.")
+            amount=finance.cents(d["total"])
+            if not amount or data.get("total")!=d["total"]:
+                raise web.HTTPConflict(text="Обновите сумму заказа.")
+            inv=invoice(db,ref) or insert(db,ref,amount,int(o["expires_at"])//60*60)
+            if not current(o,inv) or not link(inv):
+                raise web.HTTPConflict(text="Этот заказ нельзя оплатить.")
+        return web.json_response({"url":link(inv)})
+
+
+def params(inv):
+    test=inv["ref"] is None
+    amount=f'{Decimal(inv["amount"])/100:.2f}'
+    title="Тестовый платёж" if test else "Изготовление виниловых пластинок по индивидуальному заказу"
+    receipt=quote(json.dumps({"items":[{"name":title,"quantity":1,"sum":inv["amount"]/100,
+                       "tax":"none"}]},ensure_ascii=False,separators=(",",":")),safe="")
+    num=str(inv["id"])
+    pw=credentials("test" if test else "live")[0]
+    result=dict(MerchantLogin="kroogvinyl",InvId=num,OutSum=amount,Receipt=receipt,
+                Description=title,Culture="ru",Encoding="utf-8",
+                ExpirationDate=datetime.fromtimestamp(inv["deadline"],finance.MSK).strftime("%Y-%m-%dT%H:%M"),
+                SignatureValue=sign("kroogvinyl",amount,num,receipt,pw))
+    if test:
+        result["IsTest"]="1"
+    return result
+
+
+async def start(request):
+    if request.content_length is None or request.content_length>128:
+        raise web.HTTPBadRequest()
+    token=await request.read()
+    if not re.fullmatch(rb"[a-zA-Z0-9_-]{43}",token):
+        raise web.HTTPBadRequest()
+    with closing(database.get_connection()) as db:
+        inv=db.execute("SELECT * FROM rk_invoice WHERE token=?",(token.decode(),)).fetchone()
+        if not link(inv):
+            raise web.HTTPGone(text="Счёт закрыт или недоступен.")
+        o=None
+        if inv["ref"]:
+            o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
+            if not current(o,inv):
+                raise web.HTTPGone(text="Заказ уже закрыт.")
+        return web.json_response(dict(fields=params(inv),number=o["display_no"] if o else None),headers=HEADERS)
+
+
+async def result(request):
+    import shop
+    if (request.content_type!="application/x-www-form-urlencoded" or
+            request.content_length is None or request.content_length>16384):
+        raise web.HTTPBadRequest()
+    form=await request.post()
+    if any(k.lower().startswith("shp_") or len(form.getall(k))!=1 for k in form):
+        raise web.HTTPBadRequest()
+    num,raw,sig=[form.get(k,"") for k in ("InvId","OutSum","SignatureValue")]
+    if not (re.fullmatch(r"[1-9][0-9]{0,9}",num) and re.fullmatch(r"[0-9]{1,10}(?:\.[0-9]{1,6})?",raw)
+            and re.fullmatch(r"[0-9a-fA-F]{64}",sig)):
+        raise web.HTTPBadRequest()
+    with closing(database.get_connection()) as db,db:
+        inv=db.execute("SELECT * FROM rk_invoice WHERE id=?",(num,)).fetchone()
+        kind="live" if inv and inv["ref"] else "test"
+        key=credentials(kind)[1]
+        if (not key or not inv or not hmac.compare_digest(sig.lower(),sign(raw,num,key))
+                or Decimal(raw)*100!=inv["amount"] or (kind=="live" and form.get("IsTest")=="1")):
+            raise web.HTTPForbidden()
+        db.execute("BEGIN IMMEDIATE")
+        inv=db.execute("SELECT * FROM rk_invoice WHERE id=?",(num,)).fetchone()
+        if inv["state"]=="open":
+            now=int(time.time())
+            state="test"
+            if inv["ref"]:
+                shop.expire_orders(db)
+                order=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
+                if current(order,inv) and now<=inv["deadline"] and mode()=="live":
+                    shop.apply_payment(db,order)
+                    state="paid"
+                else:
+                    state="review"
+            db.execute("UPDATE rk_invoice SET state=?,received=? WHERE id=?",(state,now,num))
+    return web.Response(text="OK"+num,headers=HEADERS)
+
+
+async def page(request):
+    return web.FileResponse(__import__("shop").APP/"payment.html",headers=HEADERS)
+
+
+async def notify(bot):
+    import verification
+    now=int(time.time())
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        issue=db.execute("""SELECT * FROM rk_invoice WHERE state IN ('review','paid') AND alerted=0
+                            AND alert_attempt<? LIMIT 1""",(now-300,)).fetchone()
+        if issue:
+            db.execute("UPDATE rk_invoice SET alert_attempt=? WHERE id=?",(now,issue["id"]))
+        inv=db.execute("""SELECT * FROM rk_invoice WHERE state='open' AND ref IS NOT NULL
+                     AND deadline>? AND notified=0 AND attempt<? ORDER BY attempt LIMIT 1""",(now,now-180)).fetchone()
+        if inv:
+            db.execute("UPDATE rk_invoice SET attempt=? WHERE id=?",(now,inv["id"]))
+            o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
+            if not current(o,inv) or (o["user_id"]>0 and not profiles.enabled(db,o["user_id"])):
+                db.execute("UPDATE rk_invoice SET notified=-1 WHERE id=?",(inv["id"],))
+                inv=None
+    if issue:
+        status="Оплата учтена" if issue["state"]=="paid" else "Проверьте платёж вручную. Заказ не изменён"
+        with closing(database.get_connection()) as db:
+            order=db.execute("SELECT display_no FROM live_orders WHERE id=?",(issue["ref"],)).fetchone()
+        await bot.send_message(config.ADMIN_ID,f'{status}. Заказ №{order[0] if order else "—"}. Robokassa №{issue["id"]}, {issue["amount"]/100:.2f} ₽.',parse_mode=None)
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE rk_invoice SET alerted=1 WHERE id=?",(issue["id"],))
+    if inv and link(inv):
+        body=f'Круг · заказ №{o["display_no"]}. К оплате {inv["amount"]/100:.2f} ₽.\nОплатить через Робокассу\n'+link(inv)
+        if o["user_id"]>0:
+            await bot.send_message(o["user_id"],body,parse_mode=None,disable_web_page_preview=True)
+        else:
+            await asyncio.to_thread(verification.mail_message,json.loads(o["details"])["contact"],"Круг · Счёт на оплату",body)
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE rk_invoice SET notified=1 WHERE id=?",(inv["id"],))

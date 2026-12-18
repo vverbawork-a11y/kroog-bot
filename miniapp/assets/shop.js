@@ -12,7 +12,7 @@ let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
 function display(panel) {
-  $("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   if(panel!=="finance")$("finReport").replaceChildren();
@@ -194,6 +194,8 @@ async function load() {
   $("ordersManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.admin;
+  $("rkTest").hidden=!catalog.rk_test;
+  $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
   $("privacyManager").hidden = !catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
@@ -636,8 +638,20 @@ async function detail(id) {
       };
     } catch(e) {$("deliverySummary").textContent=e.message;}
   }
-  $("markPaid").hidden=o.cancelled||o.paid;
+  const issue=$("rkIssue");
+  if(o.rk_number)$("receiptText").textContent+="\nРобокасса №"+o.rk_number+" · "+(o.rk_state==="review"?"Оплата требует сверки":o.rk_state==="paid"?"Оплачено":!o.rk_url?"Счёт закрыт":o.rk_sent===1?"Счёт отправлен":o.rk_sent===-1?"Счёт в профиле":"Отправляем счёт");
+  issue.hidden=!o.rk_enabled||o.cancelled||o.paid||o.reserved===false||!o.total||!!(o.rk_number&&!o.rk_url);
+  issue.textContent=o.rk_url?"Скопировать ссылку на оплату":"Выставить счёт · "+money(o.total);
+  issue.onclick=async()=>{
+    if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
+    if(!confirm("Файлы, цена и срок согласованы? Отправить счёт на "+money(o.total)+" за заказ №"+orderNumber(id)+"?"))return;
+    issue.disabled=true;
+    try{await api("orders/"+id+"/invoice",{total:o.total});await detail(id);}
+    catch(e){alert(e.message);}finally{issue.disabled=false;}
+  };
+  $("markPaid").hidden=o.cancelled||o.paid||o.rk_state==="review";
   $("markPaid").onclick=async()=>{
+    if(o.rk_url&&!confirm("У клиента есть счёт Робокассы. Убедись, что он не платит по ссылке. Подтвердить отдельный перевод вручную?"))return;
     if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(emailOrder?"? Доставка согласуется по почте.":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
@@ -875,6 +889,7 @@ function profileOrders(page){
     part(card,"p",[order.color+" · всего "+order.quantity+" шт.",order.total!=null?money(order.total):""].join(" · "));
     if(!order.paid_at&&!order.cancelled_at&&!order.completed_at){
       if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
+      if(order.payment_url)card.append(button("Оплатить · "+money(order.total),()=>openCheckout(order.payment_url)));
       const cancel=button("Отменить заказ",async()=>{
         if(!confirm("Отменить неоплаченный заказ №"+orderNumber(order.id)+"?"))return;
         cancel.disabled=true;
@@ -1133,4 +1148,12 @@ $("profileFinance").onclick=$("stockFinance").onclick=async()=>{
     await financeScript;
     window.openFinance();
   }catch{financeScript=null;$("finStatus").textContent="Не удалось загрузить отчёт. Обновите страницу.";}
+};
+
+function openCheckout(url){
+  if(tg?.openLink)tg.openLink(url);else location.assign(url);
+}
+$("rkTest").onclick=async()=>{
+  try{const res=await api("robokassa/test",{});openCheckout(res.url);}
+  catch(e){alert(e.message);}
 };

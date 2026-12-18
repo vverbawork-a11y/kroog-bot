@@ -1,0 +1,64 @@
+"""Run as root on the KROOG VPS. Test credentials only."""
+import getpass, os, subprocess, tempfile, time, urllib.request, json
+from pathlib import Path
+
+os.umask(0o077)
+env=Path("/etc/kroog-rk-test.env")
+drop=Path("/etc/systemd/system/kroog.service.d/95-kroog-rk-test.conf")
+def cmd(*args):
+    subprocess.run(["systemctl",*args],check=True)
+def ready():
+    for port,path in [(3000,"/api/release"),(8091,"/robokassa/pay")]:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}"+path,timeout=3) as r:
+            if r.status!=200 or (port==3000 and json.load(r)["release"]<"2026-12-18-56"):
+                raise RuntimeError("Update KROOG before setting up payments.")
+def write(path,data):
+    if data is None:
+        path.unlink(missing_ok=True)
+        return
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        f.write(data)
+    os.replace(f.name,path)
+
+def main():
+    if os.geteuid() or not os.isatty(0):
+        raise SystemExit("Run from a root terminal")
+    cmd("is-active","--quiet","kroog")
+    ready()
+    if Path("/etc/kroog-rk-live.env").exists():
+        raise SystemExit("Live settings exist")
+    old={p:p.read_bytes() if p.exists() else None for p in (env,drop)}
+    keys=[]
+    print("Только тестовые пароли Робокассы. Ввод скрыт.")
+    for n in (1,2):
+        value=getpass.getpass(f"Тестовый пароль #{n}: ")
+        if not 8<=len(value)<=256 or not value.isprintable() or value!=value.strip() or value in keys:
+            raise SystemExit("Проверьте пароли. Настройки не изменены.")
+        keys.append(value)
+    data="KROOG_RK_MODE=test\n"
+    for n,value in enumerate(keys,1):
+        escaped=value.replace(chr(92),chr(92)*2).replace('"',chr(92)+'"')
+        data+=f'KROOG_RK_TEST_{n}="{escaped}"\n'
+    drop.parent.mkdir(exist_ok=True,parents=True)
+    try:
+        write(env,data.encode())
+        write(drop,b"[Service]\nEnvironmentFile=/etc/kroog-rk-test.env\n")
+        cmd("daemon-reload")
+        cmd("restart","kroog")
+        for _ in range(80):
+            time.sleep(2)
+            try:
+                ready()
+                print("KROOG TEST OK. Проверьте тест оплаты в разделе Склад.")
+                return
+            except (OSError,ValueError,RuntimeError):
+                pass
+        raise RuntimeError("Server startup timeout")
+    except BaseException:
+        for path,content in old.items():
+            write(path,content)
+        cmd("daemon-reload")
+        cmd("restart","kroog")
+        raise
+if __name__=="__main__":
+    main()

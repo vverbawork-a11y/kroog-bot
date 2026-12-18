@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-55">
+<meta name="kroog-release" content="2026-12-18-56">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -51,7 +51,7 @@ window.kroogTimer=setTimeout(()=>{
 <link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=53">
 
 
-<script defer src="/assets/shop.js?v=55"></script>
+<script defer src="/assets/shop.js?v=56"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -234,7 +234,7 @@ window.kroogTimer=setTimeout(()=>{
 <div id="finReport"></div>
 </section>
 <section id="inventory" hidden><h1>Склад</h1><details id="reviewManager" hidden><summary>Отзывы на проверке</summary><div id="pendingReviews"></div></details><p>Укажите фактический остаток. Цвет с нулём останется в каталоге с отметкой «Под заказ» и кнопкой запроса.</p>
-<button id="stockFinance" hidden>Финансы</button>
+<button id="rkTest" hidden>Тест оплаты</button><button id="stockFinance" hidden>Финансы</button>
 <details id="ordersManager" class="promo-manager" hidden>
 <summary>Заказы <small id="ordersCount"></small></summary>
 <p class="help">Последние 5 заказов. История сохраняется, даже после отмены.</p>
@@ -269,7 +269,7 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <label class="contact">ФИО получателя<input id="deliveryName" maxlength="150" required autocomplete="off"></label>
@@ -286,7 +286,7 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" id="closeMail" aria-label="Закрыть">×</button></div>
 <p>Введите почту, чтобы оформить заказ или открыть профиль.</p>
 <label>Электронная почта<input id="loginEmail" type="email" aria-describedby="mailPrivacy" required maxlength="254" autocomplete="email" placeholder="mail@example.ru" autocapitalize="none"></label>
-<small id="mailPrivacy">Только код входа. Без рекламы и спама.</small>
+<small id="mailPrivacy">Код входа и счёт по заказу. Без рекламы и спама.</small>
 <div id="verification" hidden>
 <div id="captchaBox" hidden><img id="captchaImage" alt="Проверочный код"><label>Введите цифры с картинки<input id="captchaInput" inputmode="numeric" maxlength="5"></label></div>
 <button type="button" id="sendCode">Получить код на почту</button>

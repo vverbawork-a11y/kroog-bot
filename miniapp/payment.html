@@ -1,0 +1,17 @@
+<!doctype html><html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Оплата заказа · Круг</title>
+<style>
+*{box-sizing:border-box}body{margin:0;padding:24px 18px;background:#f3efff;color:#30201f;font:17px/1.45 system-ui}
+main{max-width:460px;margin:6vh auto;padding:26px;background:white;border-radius:24px}
+header{font-weight:800;letter-spacing:.12em}h1{font-size:29px;line-height:1.1;margin-top:34px}p,small{color:#594d50}
+input,button{width:100%;padding:14px;margin:7px 0 15px;border:1px solid #ccc;border-radius:13px;font:inherit}button{font-weight:600;color:#2d1310;background:#ff9360;border:none;cursor:pointer}
+small{display:block;margin-bottom:12px}a{color:inherit}button:disabled{opacity:.55}
+</style><script src="/assets/payment.js?v=56" defer></script></head>
+<body><main><header>КРУГ</header><h1 id="heading">Оплата заказа</h1>
+<p id="message" role="status">Проверяем счёт…</p>
+<form id="checkout" action="https://auth.robokassa.ru/Merchant/Index.aspx" method="post" hidden>
+<label>Почта для чека<input name="Email" type="email" required maxlength="254" autocomplete="email"></label>
+<small>Почту для чека получит Робокасса. Оплачивая заказ, вы принимаете <a href="/offer" target="_blank" rel="noopener">оферту мастерской</a>.</small>
+<button id="submitPayment">Перейти к оплате</button></form>
+<a href="/">В магазин</a></main></body></html>
