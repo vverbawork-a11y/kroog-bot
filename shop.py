@@ -33,6 +33,7 @@ import cdek
 import ozon_delivery
 import ozon_checkout
 import print_labels
+import recovery
 import postal_setup
 import postal_checkout
 import aiohttp
@@ -43,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-73"
+RELEASE = "2026-12-19-74"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1545,6 +1546,8 @@ def application(bot=None, *, website=None):
     if not website:
         app.cleanup_ctx.append(reservation_worker)
         app.cleanup_ctx.append(privacy_worker)
+        if bot is not None and os.getenv("KROOG_WEB_SECRET"):
+            app.cleanup_ctx.append(recovery.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)
@@ -1606,7 +1609,7 @@ def application(bot=None, *, website=None):
                     "candidate_sha", "last_checked", "error") if key in saved}
             except (OSError, ValueError, TypeError):
                 status = {"enabled": True, "phase": "status_unavailable"}
-        return web.json_response({"release": RELEASE, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
+        return web.json_response({"release": RELEASE, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"backup_verified":recovery.healthy(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
                                   "commit": status.get("current_sha", os.getenv("KROOG_COMMIT")),
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -1645,6 +1648,7 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
+    app.router.add_post("/api/backups",recovery.handle)
     app.router.add_post("/api/labels",print_labels.handle)
     app.router.add_post(r"/api/orders/{id:\d+}/postal",ozon_checkout.manage)
     app.router.add_post("/api/postal/setup", postal_setup.setup)

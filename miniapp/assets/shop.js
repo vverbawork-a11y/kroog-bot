@@ -357,7 +357,7 @@ async function load() {
   $("stockFinance").hidden=!catalog.finance;
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
-  $("privacyManager").hidden = !catalog.admin;
+  $("backupManager").hidden = $("privacyManager").hidden = !catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
@@ -1664,7 +1664,7 @@ async function ozonSetup(op){
   finally{for(const b of controls)b.disabled=false;}
 }
 $("stockSettings").ontoggle=()=>{
-  if(!$("stockSettings").open){$("ozonManager").open=false;$("postalManager").open=false;}
+  if(!$("stockSettings").open){$("backupManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
 };
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
 $("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};
@@ -1790,3 +1790,51 @@ $("postSave").onclick=()=>postalSetup("connect");
 $("postCheck").onclick=()=>postalSetup("check");
 $("postDelete").onclick=()=>postalSetup("disconnect");
 window.addEventListener("pagehide",clearPostalKeys);
+
+(()=>{
+  const panel=$("backupManager"),list=$("backupList"),note=$("backupState");
+  let timer,seq=0;
+  async function download(item,b){
+    b.disabled=true;
+    try{
+      const response=await fetch("/api/backups",{method:"POST",cache:"no-store",
+        headers:{"X-Telegram-Init-Data":tg?.initData||"","Content-Type":"application/json"},
+        body:JSON.stringify({op:"download",name:item.name})});
+      if(!response.ok)throw Error("Не удалось скачать копию. Обновите список.");
+      const blob=await response.blob();
+      if(blob.size!==item.size)throw Error("Архив получен не полностью.");
+      const a=document.createElement("a");
+      a.href=URL.createObjectURL(blob);a.download=item.name;document.body.append(a);a.click();a.remove();
+      setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+      note.textContent="Если загрузка в Telegram недоступна, откройте «Склад» на сайте с компьютера.";
+    }catch(e){note.textContent=e.message;}
+    finally{b.disabled=false;}
+  }
+  async function refresh(op="list",name){
+    clearTimeout(timer);
+    const id=++seq;
+    $("backupCreate").disabled=true;
+    note.textContent="Проверяем состояние…";
+    try{
+      const r=await api("backups",{op,name});
+      if(id!==seq||!panel.open)return;
+      note.textContent=r.busy?"Идёт создание или проверка копии…":
+        [r.message,r.healthy?"Автоматическое копирование работает.":"Свежая автоматическая копия пока не подтверждена."].filter(Boolean).join(" ");
+      $("backupCreate").disabled=r.busy;
+      list.replaceChildren();
+      for(const entry of r.items){
+        const row=part(list,"div","");row.className="batch-row";
+        const date=new Date(entry.stamp*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"});
+        part(row,"small",date+" МСК · "+(entry.name.startsWith("auto-")?"Авто":"Вручную")+" · "+(entry.size/1048576).toFixed(1)+" МБ");
+        const save=button("Скачать",()=>download(entry,save));
+        const test=button("Проверить восстановление",()=>refresh("verify",entry.name));
+        test.disabled=r.busy;
+        row.append(save,test);
+      }
+      if(r.busy)timer=setTimeout(()=>refresh(),5000);
+    }catch(e){if(id===seq)note.textContent=e.message;}
+  }
+  panel.ontoggle=()=>{if(panel.open)refresh();else{clearTimeout(timer);seq++;}};
+  $("backupCreate").onclick=()=>refresh("create");
+  $("backupRefresh").onclick=()=>refresh();
+})();
