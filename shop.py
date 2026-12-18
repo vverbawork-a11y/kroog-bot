@@ -30,6 +30,7 @@ import profiles
 import reservations
 import verification
 import cdek
+import aiohttp
 import numbering
 import finance
 import robopay
@@ -37,7 +38,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-59"
+RELEASE = "2026-12-18-60"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -899,6 +900,50 @@ def delivery_state(d):
             "sent": d["request_sent"] == d["request_rev"], "submitted_at": d["submitted_at"]}
 
 
+async def postal_quote(request):
+    """Manager estimate only, no recipient details or shipment registration."""
+    admin(request)
+    data = await payload(request)
+    origin, destination = data.get("origin"), data.get("destination")
+    if not all(isinstance(s, str) and re.fullmatch(r"[1-9][0-9]{5}", s)
+               for s in (origin, destination)):
+        raise web.HTTPBadRequest(text="Проверьте оба шестизначных индекса.")
+    dimensions = [data.get(k) for k in ("length", "width", "height")]
+    weight = data.get("weight")
+    if (type(weight) is not int or not 1 <= weight <= 20000 or
+            any(type(n) is not int or not 1 <= n <= 300 for n in dimensions) or sum(dimensions)>300):
+        raise web.HTTPBadRequest(text="Укажите вес до 20 кг и целые размеры с суммой до 300 см.")
+    length, width, height = dimensions
+    # Postal tariff density is 200 kg/m³. Round up to integer grams.
+    volume = (length * width * height + 4) // 5
+    chargeable = max(weight, volume)
+    if chargeable > 20000:
+        raise web.HTTPBadRequest(text="Объёмный вес превышает 20 кг. Проверьте габариты.")
+    limit_requests(identity(request)["id"], "postal-quote", 15)
+    try:
+        url = ("https://tariff.pochta.ru/v2/calculate/tariff/delivery?json&object=4030"
+               f"&from={origin}&to={destination}&weight={chargeable}")
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
+            async with session.get(url, allow_redirects=False) as response:
+                if response.status == 400:
+                    raise web.HTTPBadRequest(text="Почта не рассчитала маршрут. Проверьте индексы отделений.")
+                if response.status != 200:
+                    raise ValueError()
+                result = await response.json(content_type=None)
+        if (not isinstance(result,dict) or result.get("errors") or result.get("id") != 4030 or
+                result.get("from") != int(origin) or result.get("to") != int(destination) or
+                result.get("weight") != chargeable or type(result.get("paynds")) is not int or
+                result["paynds"] <= 0):
+            raise ValueError()
+        delivery = result.get("delivery") or {}
+        days = [delivery.get("min"), delivery.get("max")] if isinstance(delivery,dict) else []
+        if not days or not all(type(n) is int for n in days) or not 0 <= days[0] <= days[1]:
+            days = None
+        return web.json_response(dict(kopecks=result["paynds"], days=days, volume=volume, weight=chargeable))
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+        raise web.HTTPBadGateway(text="Нет ответа от Почты России.")
+
+
 async def manager_delivery(request):
     admin(request)
     with closing(database.get_connection()) as db, db:
@@ -1445,6 +1490,7 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
+    app.router.add_post("/api/postal/quote", postal_quote)
     app.router.add_get("/cdek/status",cdek.status)
     app.router.add_post(r"/api/delivery/{id:\d+}/cdek",cdek.lookup)
     app.router.add_post(r"/api/orders/{id:\d+}/package",cdek.package)

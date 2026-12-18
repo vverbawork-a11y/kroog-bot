@@ -193,7 +193,7 @@ async function load() {
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
-  $("ordersManager").hidden = !catalog.admin;
+  $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
   $("rkTest").hidden=!catalog.rk_test;
@@ -1202,4 +1202,24 @@ function openCheckout(url){
 $("rkTest").onclick=async()=>{
   try{const res=await api("robokassa/test",{});openCheckout(res.url);}
   catch(e){alert(e.message);}
+};
+
+let postalRevision=0;
+$("postalForm").oninput=()=>{postalRevision++;$("postalResult").textContent="";};
+$("postalForm").onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,submit=form.querySelector("button"),result=$("postalResult");
+  const data=Object.fromEntries(new FormData(form));
+  for(const key of ["weight","length","width","height"])data[key]=Number(data[key]);
+  const revision=++postalRevision;
+  submit.disabled=true;result.textContent="Запрашиваем тариф…";
+  try{
+    const r=await api("postal/quote",data);
+    if(revision!==postalRevision)return;
+    const days=r.days?(r.days[0]===r.days[1]?r.days[0]:r.days.join("–")):null;
+    result.textContent=["Ориентировочно "+money(r.kopecks/100)+" с НДС",
+      days===null?"Срок не указан":"Срок в днях · "+days,
+      "Объёмный вес · "+r.volume+" г","Расчётный вес · "+r.weight+" г"].join("\n");
+  }catch(e){if(revision===postalRevision)result.textContent=e.message;}
+  finally{submit.disabled=false;}
 };

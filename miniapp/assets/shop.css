@@ -533,3 +533,11 @@ header nav{width:100%;justify-content:space-between}
 #parcelForm>*:not(label),#parcelTemplate{grid-column:1/-1}
 #parcelEditor input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
 #deliverySubmit{height:auto;white-space:normal;line-height:1.25;min-height:48px}
+
+#postalForm,#postalForm fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#postalForm>*:not(label),#postalForm label:has([name=weight]){grid-column:1/-1}
+#postalForm fieldset{grid-template-columns:repeat(3,minmax(0,1fr));border:0;padding:0;margin:0;min-width:0}
+#postalForm legend{margin-bottom:8px;font-size:14px}
+#postalForm label{font-size:15px}
+#postalForm input{display:block;width:100%;margin-top:5px;border:1px solid #4a151340;border-radius:10px;padding:10px;font-size:16px;background:white}
+#postalResult:not(:empty){white-space:pre-line;background:#dad3ff;border-radius:14px;padding:14px;line-height:1.55}
