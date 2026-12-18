@@ -193,7 +193,7 @@ async function load() {
   $("promoManager").hidden = !catalog.admin;
   $("ordersManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
-  $("stockFinance").hidden=!catalog.admin;
+  $("stockFinance").hidden=!catalog.finance;
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
   $("privacyManager").hidden = !catalog.admin;
@@ -418,7 +418,7 @@ function renderPromos(promos) {
     remove.className="promo-delete";
     remove.setAttribute("aria-label","Удалить промокод "+promo.code);
     remove.title="Удалить промокод";
-    actions.append(toggle,remove);
+    actions.append(copyButton(promo.code),toggle,remove);
     row.append(info,actions);$("promoList").append(row);
   }
 }
@@ -569,6 +569,7 @@ async function detail(id) {
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
   $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Истёк срок резерва":"Отменён"):stageNames[o.stage],o.color+" · всего "+o.quantity+" шт.",opts||"Без доплат",
     "Итого "+money(o.total),
+    ...(o.offer_at_request ? ["Оферта при заявке · "+o.offer_at_request] : []),
     ...(!o.cancelled && !o.paid && o.expires_at ? [(o.reserved===false?"Без резерва · заявка до ":"Резерв до ")+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
     ...(o.promo_applied ? ["Промокод: "+o.promo_code+" · "+o.promo_percent+"%"] : []),
     "Скорость: "+(o.rpm||33)+" RPM",
@@ -953,6 +954,7 @@ async function showProfile(promptLogin=true){
       const card=part($("myCodes"),"article","");
       part(card,"strong","Скидка "+code.percent+"%");
       part(card,"p",code.code);
+      card.append(copyButton(code.code));
       if(code.expires_at)part(card,"small","До "+new Date(code.expires_at*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК");
       card.append(button("Применить",async()=>{
         await openShop();
@@ -1061,10 +1063,46 @@ $("mailDialog").onkeydown=e=>{
 $("verification").hidden=!website;
 $("pairCode").hidden=!website;
 $("pairButton").textContent=website?"Связать":"Получить код";
+async function copyCode(target,value,field){
+  const original="Скопировать код";
+  try{
+    await navigator.clipboard.writeText(value);
+  }catch{
+    const source=field||document.createElement("input");
+    if(!field){source.readOnly=true;source.value=value;target.after(source);}
+    source.focus();source.select();source.setSelectionRange(0,value.length);
+    let ok=false;
+    try{ok=document.execCommand("copy");}catch{}
+    if(!field)source.remove();
+    if(!ok){prompt("Скопируйте код",value);return;}
+  }
+  target.textContent="Скопировано";
+  setTimeout(()=>target.textContent=original,1800);
+}
+function copyButton(code){
+  const b=button("Скопировать код",()=>copyCode(b,code));
+  return b;
+}
+let pairExpiry;
+$("pairCopy").onclick=()=>copyCode($("pairCopy"),$("pairValue").value,$("pairValue"));
+$("pairValue").onclick=()=> $("pairValue").select();
 $("pairButton").onclick=async()=>{
   try{
     const r=await api("pair",{code:$("pairCode").value});
-    $("pairStatus").textContent=website?"Аккаунты связаны.":"Код на 10 минут · "+r.code;
+    if(website){
+      $("pairCode").value="";
+      $("pairStatus").textContent="Аккаунты связаны.";
+      await load();
+    }else{
+      clearTimeout(pairExpiry);
+      $("pairValue").value=r.code;
+      $("pairResult").hidden=false;
+      $("pairStatus").textContent="Код действует 10 минут. Введите его только на kroogvinyl.ru.";
+      pairExpiry=setTimeout(()=>{
+        $("pairResult").hidden=true;$("pairValue").value="";
+        $("pairStatus").textContent="Срок действия кода истёк.";
+      },600000);
+    }
   }catch(e){$("pairStatus").textContent=e.message;}
 };
 $("sendCode").onclick=async()=>{

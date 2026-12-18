@@ -503,3 +503,8 @@ header nav{width:100%;justify-content:space-between}
 .finTrack .negative{background:var(--kroog-burgundy)}
 #finance .journal-actions{margin-top:24px}
 @media(max-width:375px){.finGrid{grid-template-columns:minmax(0,1fr)}}
+
+#pairResult:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+#pairResult>*{flex:1 1 144px;min-width:0;margin:0}
+#pairValue{font:18px monospace;text-align:center;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.promo-row-actions{flex-wrap:wrap;max-width:60%;justify-content:flex-end}

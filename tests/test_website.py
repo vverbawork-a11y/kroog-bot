@@ -146,3 +146,40 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r.status,200,await r.text())
             self.assertIn("challenge",await r.json())
             self.assertEqual(send.call_count,3)
+
+class OwnerWebsiteTests(unittest.IsolatedAsyncioTestCase):
+    asyncSetUp=BrowserTests.asyncSetUp
+    asyncTearDown=BrowserTests.asyncTearDown
+    open_shop=BrowserTests.open_shop
+    verify=BrowserTests.verify
+    headers=BrowserTests.headers
+    params=BrowserTests.params
+
+    async def test_paired_owner(self):
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        email='shop.owner@gmail.com'
+        await self.verify(server,h,email)
+        async def catalog():
+            return await (await server.get("/api/catalog",headers=h)).json()
+        with patch.object(website,"OWNER_EMAIL",email):
+            self.assertFalse((await catalog())['admin'])
+            code=await (await self.client.post('/api/pair',json={},headers=self.headers(42))).json()
+            r=await server.post('/api/pair',json=code,headers=h)
+            self.assertEqual(r.status,200)
+            self.assertTrue((await catalog())['admin'])
+            for path in ('orders','promos','inquiries','privacy/journal','reviews?pending=1'):
+                self.assertEqual((await server.get('/api/'+path,headers=h)).status,200,path)
+            self.assertEqual((await server.get('/api/release',headers=h)).status,404)
+            payload=dict(color=1,stock=4,previous=5)
+            self.assertEqual((await server.post('/api/stock',headers=h|dict(Origin='https://invalid.example'),json=payload)).status,403)
+            self.assertEqual((await server.post('/api/stock',headers=h,json=payload)).status,200)
+            self.assertEqual(database.get_color(1)['stock'],4)
+            self.assertEqual((await server.post('/api/orders',headers=h,json=self.params()|dict(contact=email))).status,201)
+            with patch.dict('os.environ',KROOG_RK_MODE='test',KROOG_RK_TEST_1='test1',KROOG_RK_TEST_2='test2'):
+                self.assertEqual((await server.post('/api/robokassa/test',headers=h,json={})).status,200)
+            with patch.object(website,'OWNER_EMAIL','shopowner@gmail.com'):
+                self.assertFalse((await catalog())['admin'])
+                self.assertEqual((await server.get('/api/orders',headers=h|self.headers(42))).status,404)
+            await server.post('/api/logout',headers=h,json={})
+            self.assertEqual((await server.get('/api/orders',headers=h)).status,404)

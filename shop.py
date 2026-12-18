@@ -36,7 +36,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-56"
+RELEASE = "2026-12-18-57"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -141,7 +141,7 @@ FINANCIAL_FIELDS = {
     "color", "sleeve", "label", "rush", "rpm", "unit_price", "per_piece",
     "quantity", "urgent", "subtotal", "percent", "discount_rub", "total",
     "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
-    "consent_version", "items", "reserved", "reserve_hours"
+    "consent_version", "offer_at_request", "items", "reserved", "reserve_hours"
 }
 MATERIAL_FIELDS = {"files", "audio_link", "tracklist_a", "tracklist_b"}
 
@@ -309,8 +309,14 @@ def identity(request):
         raise web.HTTPUnauthorized(text="Откройте приложение заново из Telegram.")
 
 
+def is_manager(request):
+    if isinstance(request,web.Request) and "web_guest" in request:
+        return request.get("web_manager") is True
+    return config.ADMIN_ID > 0 and identity(request)["id"] == config.ADMIN_ID
+
+
 def admin(request):
-    if identity(request)["id"] != config.ADMIN_ID:
+    if not is_manager(request):
         raise web.HTTPForbidden(text="Только для менеджера.")
 
 
@@ -381,7 +387,7 @@ def manager_telegram_url():
 
 async def catalog(request):
     user = identity(request)
-    owner = user["id"] == config.ADMIN_ID
+    owner = is_manager(request)
     sweep_expired_orders()
     rows = database.get_all_colors()
     products = []
@@ -566,7 +572,7 @@ async def place(request):
                     raise web.HTTPConflict(text="Условия резерва изменились. Проверьте их и повторите оформление.")
                 deadline = int(time.time()) + (totals["reserve_hours"] or 24)*3600
                 details = dict(
-                    consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
+                    offer_at_request="2026-12-18-v2", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
@@ -1238,7 +1244,7 @@ async def review_photo(request):
     with closing(database.get_connection()) as db:
         row = db.execute("""SELECT image,state FROM review_photos JOIN reviews USING(order_id)
             WHERE order_id IN (SELECT id FROM live_orders) AND id=?""", (request.match_info["id"],)).fetchone()
-        if not row or (row["state"] != "published" and identity(request)["id"] != config.ADMIN_ID):
+        if not row or (row["state"] != "published" and not is_manager(request)):
             raise web.HTTPNotFound()
         return web.Response(body=row["image"], content_type="image/jpeg")
 
@@ -1417,9 +1423,8 @@ def application(bot=None, *, website=None):
         app.router.add_post("/robokassa/start",robopay.start)
         for path in ("pay","success","fail"):
             app.router.add_get("/robokassa/"+path,robopay.page)
-    else:
-        app.router.add_post("/api/robokassa/test",robopay.issue)
-        app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
+    app.router.add_post("/api/robokassa/test",robopay.issue)
+    app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_post(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_get(r"/api/orders/{id:\d+}/delivery", manager_delivery)

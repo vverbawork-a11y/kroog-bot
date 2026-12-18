@@ -1,6 +1,7 @@
 """Standalone KROOG storefront. Run behind HTTPS, on a separate loopback port."""
 from contextlib import closing
 import database
+import config
 import verification
 import hmac
 import os
@@ -16,6 +17,22 @@ PUBLIC = {
     "GET": re.compile(r"/api/(finance|catalog|profile|reviews|review-photo/[0-9]+)"),
     "POST": re.compile(r"/api/(finance|quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
+
+
+# Paired limits use a normalised address. Never use that alone for permissions.
+OWNER_EMAIL = os.getenv("KROOG_WEB_ADMIN_EMAIL", "v.verba.work@gmail.com").strip().lower()
+MANAGER = {
+    "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z_]+)?)?|promos|inquiries|privacy/journal)"),
+    "POST": re.compile(r"/api/(stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
+}
+
+
+def owner_session(request):
+    if not OWNER_EMAIL or config.ADMIN_ID <= 0 or not request["email_matches"](OWNER_EMAIL):
+        return False
+    with closing(database.get_connection()) as db:
+        return bool(db.execute("SELECT 1 FROM buyer_links WHERE telegram=? AND browser=?",
+                               (config.ADMIN_ID,request["limit_owner"])).fetchone())
 
 
 def contact(data):
@@ -57,11 +74,14 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
     @web.middleware
     async def browser(request, handler):
         if request.path.startswith("/api/"):
-            # Allow only customer paths and methods.
+            manager = MANAGER.get(request.method)
+            protected = bool(manager and manager.fullmatch(request.path))
             allowed = PUBLIC.get(request.method)
-            if not allowed or not allowed.fullmatch(request.path):
+            if not protected and (not allowed or not allowed.fullmatch(request.path)):
                 raise web.HTTPNotFound()
             uid = read_session(request)
+            if uid is None and protected:
+                raise web.HTTPNotFound()
             if uid is None:
                 raise web.HTTPUnauthorized(text="Обновите страницу, чтобы продолжить.")
             if request.method == "POST" and request.headers.get("Origin") != origin:
@@ -73,6 +93,10 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                     raise web.HTTPBadRequest()
                 return await verification.challenge(request,secret,uid,ip)
             verified=verification.verified(request,secret,uid)
+            if verified and owner_session(request):
+                request["web_manager"]=True
+            elif protected:
+                raise web.HTTPNotFound()
             if request.path == "/api/logout":
                 if verified is not None:
                     with closing(database.get_connection()) as db, db:
