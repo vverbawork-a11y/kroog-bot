@@ -103,11 +103,20 @@ def setup(db):
     db.execute("CREATE TABLE IF NOT EXISTS cdek_packages (ref INTEGER PRIMARY KEY, parcel TEXT NOT NULL)")
 
 
+def boxes(quantity):
+    """Estimated gross weight. Keep the last partial carton separate."""
+    return [dict(weight=100+200*min(5,quantity-i),length=33,width=33,height=3)
+            for i in range(0,quantity,5)]
+
+
 def parcel(db,row):
     item=db.execute("SELECT parcel FROM cdek_packages WHERE ref=?",(row["id"],)).fetchone()
     if item is None and row["quantity"]==1:
         item=db.execute("SELECT parcel FROM cdek_packages WHERE ref=0").fetchone()
-    return json.loads(item[0]) if item else None
+    if item:
+        return json.loads(item[0])
+    # A single-parcel quote must never use only part of a larger order.
+    return boxes(row["quantity"])[0] if 1<=row["quantity"]<=5 else None
 
 
 def fits(p,pack):

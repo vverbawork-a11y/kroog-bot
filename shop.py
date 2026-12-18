@@ -30,6 +30,7 @@ import profiles
 import reservations
 import verification
 import cdek
+import ozon_delivery
 import aiohttp
 import numbering
 import finance
@@ -38,7 +39,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-60"
+RELEASE = "2026-12-18-61"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -796,6 +797,7 @@ async def manager_order(request):
             cancelled = True
         inv=robopay.invoice(db,row["id"])
         return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled, parcel=cdek.parcel(db,row),
+                                      boxes=cdek.boxes(row["quantity"]),
                                       rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
                                       rk_url=robopay.link(inv) if inv and robopay.current(row,inv) else None,
@@ -1490,6 +1492,8 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
+    if website:
+        app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post("/api/postal/quote", postal_quote)
     app.router.add_get("/cdek/status",cdek.status)
     app.router.add_post(r"/api/delivery/{id:\d+}/cdek",cdek.lookup)

@@ -3,6 +3,10 @@ function setupParcel(order){
   const editor=$("parcelEditor"),form=$("parcelForm"),note=form.querySelector("small");
   editor.hidden=false;editor.open=false;form.reset();note.textContent="";
   $("parcelTemplate").hidden=order.quantity!==1;
+  const boxes=order.boxes||[];
+  $("boxPlan").textContent=boxes.length?"Оценка для коробок 33 × 33 × 3 см · "+
+    (boxes.length>1?(boxes.length-1)+" × 1100 г + ":"")+boxes.at(-1).weight+" г"+
+    (boxes.length>1?". Авторасчёт нескольких мест пока выключен. Для отправки одной коробкой введите её фактические размеры.":". Уточните вес на весах."):"";
   const keys=["weight","length","width","height"];
   for(const key of keys)form.elements.namedItem(key).value=order.parcel?.[key]??"";
   form.onsubmit=async e=>{

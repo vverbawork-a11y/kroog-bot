@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-60">
+<meta name="kroog-release" content="2026-12-18-61">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=60">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=61">
 
 
-<script defer src="/assets/cdek.js?v=59"></script>
-<script defer src="/assets/shop.js?v=60"></script>
+<script defer src="/assets/cdek.js?v=61"></script>
+<script defer src="/assets/shop.js?v=61"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -244,12 +244,26 @@ window.kroogTimer=setTimeout(()=>{
 <div id="ordersList"></div>
 <button type="button" id="ordersMore" hidden>Показать ещё</button>
 </details>
+<details id="ozonManager" class="promo-manager" hidden>
+<summary>Ozon Доставка · подключение</summary>
+<p class="help">В кабинете Ozon Доставки откройте «Настройки» → «Управление частными приложениями». Для проверки нужны права delivery-api.delivery, delivery-api.delivery-point и delivery-api.order.</p>
+<p class="help">Здесь проверяется доступ к API. Доставка для покупателей пока выключена.</p>
+<button type="button" id="ozCheck" hidden>Проверить подключение</button>
+<details id="ozEditor"><summary>Ввести ключи приложения</summary>
+<label>Client ID<input id="ozId" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label>Client Secret<input id="ozSecret" type="password" maxlength="2048" autocomplete="new-password" spellcheck="false"></label>
+<button type="button" class="action" id="ozConnect">Проверить и сохранить</button>
+</details>
+<p id="ozResult" role="status"></p>
+<button type="button" id="ozRemove" hidden>Удалить ключи с сервера</button>
+</details>
 <details id="postalManager" class="promo-manager" hidden>
 <summary>Почта России · расчёт доставки</summary>
 <form id="postalForm" autocomplete="off">
 <p class="help">Базовая посылка в своей коробке. Укажи индексы отделений и размеры упакованной пластинки. Расчёт не создаёт отправление.</p>
 <label>Откуда<input name="origin" placeholder="Индекс" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required></label>
 <label>Куда<input name="destination" placeholder="Индекс" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required></label>
+<label style="grid-column:1/-1">Пластинок в коробке · примерный вес<select id="postalQty"><option value="">Ввести замеры</option><option value="1">1 шт. · 300 г</option><option value="2">2 шт. · 500 г</option><option value="3">3 шт. · 700 г</option><option value="4">4 шт. · 900 г</option><option value="5">5 шт. · 1100 г</option></select></label>
 <label>Вес с коробкой, г<input name="weight" type="number" min="1" max="20000" inputmode="numeric" required></label>
 <fieldset><legend>Внешние размеры в см, округли вверх</legend>
 <label>Длина<input name="length" type="number" min="1" max="300" inputmode="numeric" required></label>
@@ -287,8 +301,8 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <div id="stocks"></div></section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><details id="parcelEditor" hidden><summary>Упаковка СДЭК · из Москвы</summary>
-<form id="parcelForm"><p>Укажите вес вместе с упаковкой и внешние размеры коробки.</p>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><details id="parcelEditor" hidden><summary>Упаковка · из Москвы</summary>
+<p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
 <button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>

@@ -23,7 +23,7 @@ PUBLIC = {
 OWNER_EMAIL = os.getenv("KROOG_WEB_ADMIN_EMAIL", "v.verba.work@gmail.com").strip().lower()
 MANAGER = {
     "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z_]+)?)?|promos|inquiries|privacy/journal)"),
-    "POST": re.compile(r"/api/(postal/quote|stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
+    "POST": re.compile(r"/api/(ozon/setup|postal/quote|stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
 }
 
 

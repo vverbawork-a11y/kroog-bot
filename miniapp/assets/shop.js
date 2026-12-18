@@ -193,6 +193,7 @@ async function load() {
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
+  $("ozonManager").hidden = !website || !catalog.admin;
   $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
@@ -1223,3 +1224,44 @@ $("postalForm").onsubmit=async event=>{
   }catch(e){if(revision===postalRevision)result.textContent=e.message;}
   finally{submit.disabled=false;}
 };
+
+$("postalQty").onchange=()=>{
+  const qty=Number($("postalQty").value);
+  if(!qty)return;
+  const fields=$("postalForm").elements;
+  for(const [key,value] of Object.entries({length:33,width:33,height:3,weight:100+200*qty})){
+    fields.namedItem(key).value=value;
+  }
+  $("postalForm").dispatchEvent(new Event("input"));
+};
+$("postalForm").addEventListener("input",e=>{
+  if(["weight","length","width","height"].includes(e.target.name))$("postalQty").value="";
+});
+
+function clearOzon(){ $("ozId").value="";$("ozSecret").value=""; }
+async function ozonSetup(op){
+  if(!website||!catalog?.admin)return;
+  const payload={op},note=$("ozResult"),controls=[$("ozConnect"),$("ozCheck"),$("ozRemove")];
+  if(op==="connect"){
+    payload.client_id=$("ozId").value.trim();
+    payload.client_secret=$("ozSecret").value.trim();
+    if(!payload.client_id||!payload.client_secret){note.textContent="Заполните оба поля.";return;}
+    clearOzon();
+  }
+  if(op==="disconnect"&&!confirm("Удалить сохранённые ключи Ozon с сервера мастерской?"))return;
+  for(const b of controls)b.disabled=true;
+  note.textContent="Проверяем…";
+  try{
+    const r=await api("ozon/setup",payload);
+    $("ozCheck").hidden=$("ozRemove").hidden=!r.saved;
+    $("ozEditor").open=!r.saved;
+    note.textContent=r.verified?"Ozon подтвердил доступ к API.":r.saved?"Ключи сохранены.":"Ключей на сервере нет.";
+  }catch(e){note.textContent=e.message;}
+  finally{for(const b of controls)b.disabled=false;}
+}
+$("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
+$("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};
+$("ozConnect").onclick=()=>ozonSetup("connect");
+$("ozRemove").onclick=()=>ozonSetup("disconnect");
+$("ozCheck").onclick=()=>ozonSetup("check");
+window.addEventListener("pagehide",clearOzon);
