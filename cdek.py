@@ -21,6 +21,7 @@ API="https://api.cdek.ru/v2/"
 HEADERS={"User-Agent":"KroogVinyl/1.0 (+https://kroogvinyl.ru/offer)"}
 _lock=asyncio.Lock()
 _timestamp=_attempt=0
+_health="idle"
 _points={}
 _bundle=b""
 
@@ -57,27 +58,33 @@ def parse(raw):
 
 
 async def refresh():
-    global _points,_timestamp,_attempt,_bundle
+    global _points,_timestamp,_attempt,_bundle,_health
     async with _lock:
         now=time.time()
         if now-_timestamp<14400 or now-_attempt<120:
             return
         _attempt=now
+        _health="loading"
         try:
             async with aiohttp.ClientSession(headers=HEADERS,timeout=aiohttp.ClientTimeout(total=48)) as s:
                 async with s.get(DIRECTORY,allow_redirects=False) as r:
                     if r.status!=200:
+                        _health=str(r.status)
                         return
                     raw=bytearray()
                     async for chunk in r.content.iter_chunked(131072):
                         raw.extend(chunk)
-                        if len(raw)>48*1024*1024:
+                        if len(raw)>80*1024*1024:
+                            _health="size"
                             return
             result,packed=await asyncio.to_thread(parse,raw)
             if len(result)<100 or len({p["city_id"] for p in result.values()})<15:
+                _health="partial"
                 return
             _points,_bundle,_timestamp=result,packed,time.time()
-        except (aiohttp.ClientError,asyncio.TimeoutError,XML.ParseError,ValueError,OSError):
+            _health="ok"
+        except (aiohttp.ClientError,asyncio.TimeoutError,XML.ParseError,ValueError,OSError) as exc:
+            _health=type(exc).__name__
             return
 
 
@@ -89,7 +96,7 @@ async def status(request):
     if not available() and not _lock.locked():
         await refresh()
     return web.json_response({"points":len(_points) if available() else 0,
-                              "updated":int(_timestamp)},headers={"Cache-Control":"no-store"})
+                              "state":_health,"updated":int(_timestamp)},headers={"Cache-Control":"no-store"})
 
 
 def setup(db):

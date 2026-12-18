@@ -4,10 +4,10 @@ function setupParcel(order){
   editor.hidden=false;editor.open=false;form.reset();note.textContent="";
   $("parcelTemplate").hidden=order.quantity!==1;
   const keys=["weight","length","width","height"];
-  for(const key of keys)form.elements[key].value=order.parcel?.[key]??"";
+  for(const key of keys)form.elements.namedItem(key).value=order.parcel?.[key]??"";
   form.onsubmit=async e=>{
     e.preventDefault();
-    const data=Object.fromEntries(keys.map(k=>[k,form.elements[k].valueAsNumber]));
+    const data=Object.fromEntries(keys.map(k=>[k,form.elements.namedItem(k).valueAsNumber]));
     data.template=form.elements.template.checked;
     note.textContent="Сохраняем…";
     try{
