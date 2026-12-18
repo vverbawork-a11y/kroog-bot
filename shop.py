@@ -32,6 +32,7 @@ import verification
 import cdek
 import ozon_delivery
 import ozon_checkout
+import postal_setup
 import aiohttp
 import numbering
 import finance
@@ -40,7 +41,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-67"
+RELEASE = "2026-12-18-68"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1537,6 +1538,7 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post("/api/postal/setup", postal_setup.setup)
     app.router.add_post("/api/postal/quote", postal_quote)
     app.router.add_get("/cdek/status",cdek.status)
     app.router.add_post(r"/api/delivery/{id:\d+}/cdek",cdek.lookup)

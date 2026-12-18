@@ -1489,3 +1489,44 @@ $("ozPreview").onsubmit=e=>{e.preventDefault();previewOzon("quote");};
   document.addEventListener("visibilitychange",checkVersion);
   setInterval(checkVersion,120000);
 }
+
+function clearPostalKeys(){
+  $("postToken").value=$("postKey").value="";
+}
+let postRequest=0;
+async function postalSetup(op){
+  if(!catalog?.admin)return;
+  const note=$("postState"),payload={op};
+  const origin=$("postalForm").elements.namedItem("origin");
+  if(op==="connect"){
+    payload.token=$("postToken").value.trim();
+    payload.key=$("postKey").value.trim();
+    if(!payload.token||!payload.key){note.textContent="Заполните оба поля.";return;}
+    clearPostalKeys();
+  }
+  if(op==="disconnect"&&!confirm("Удалить сохранённые ключи Почты России с сервера мастерской?"))return;
+  const seq=++postRequest;
+  const controls=[$("postSave"),$("postDelete"),$("postCheck")];
+  controls.forEach(b=>b.disabled=true);
+  note.textContent=op==="status"?"Проверяем настройки…":"Проверяем подключение…";
+  try{
+    const r=await api("postal/setup",payload);
+    if(seq!==postRequest)return;
+    $("postCheck").hidden=$("postDelete").hidden=!r.saved;
+    $("postEditor").open=!r.saved;
+    $("postOffices").replaceChildren(...r.offices.map(n=>new Option(n,n)));
+    if(r.offices.length===1&&(!origin.value||origin.value===origin.dataset.auto)){
+      origin.value=origin.dataset.auto=r.offices[0];
+      origin.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    note.textContent=r.saved?(r.verified?"Подключение подтверждено. ":"Ключи сохранены. ")+"ОПС сдачи · "+r.offices.join(", "):
+      "Подключите кабинет «Отправка» для проверки отделений сдачи. Расчёт по индексам доступен отдельно.";
+  }catch(e){if(seq===postRequest)note.textContent=e.message;}
+  finally{if(seq===postRequest)controls.forEach(b=>b.disabled=false);}
+}
+$("postalManager").ontoggle=()=>{if($("postalManager").open)postalSetup("status");else clearPostalKeys();};
+$("postEditor").ontoggle=()=>{if(!$("postEditor").open)clearPostalKeys();};
+$("postSave").onclick=()=>postalSetup("connect");
+$("postCheck").onclick=()=>postalSetup("check");
+$("postDelete").onclick=()=>postalSetup("disconnect");
+window.addEventListener("pagehide",clearPostalKeys);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-18-67">
+<meta name="kroog-release" content="2026-12-18-68">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -48,11 +48,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=67">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=18"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=68">
 
 
-<script defer src="/assets/cdek.js?v=67"></script>
-<script defer src="/assets/shop.js?v=67"></script>
+<script defer src="/assets/cdek.js?v=68"></script>
+<script defer src="/assets/shop.js?v=68"></script>
 <script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -286,10 +286,20 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" id="ozRemove" hidden>Удалить ключи с сервера</button>
 </details>
 <details id="postalManager" class="promo-manager" hidden>
-<summary>Почта России · расчёт доставки</summary>
+<summary>Почта России · подключение и расчёт</summary>
+<p id="postState" class="help" role="status"></p>
+<details id="postEditor"><summary>Ввести ключи</summary>
+<p class="help">Скопируйте токен из настроек API и готовый ключ из генератора Почты России. Пароль здесь не нужен.</p>
+<label class="contact">Токен авторизации приложения<input id="postToken" type="password" maxlength="525" autocomplete="new-password" spellcheck="false"></label>
+<label class="contact">Ключ авторизации пользователя<input id="postKey" type="password" maxlength="4120" autocomplete="new-password" spellcheck="false"></label>
+<button id="postSave" type="button" class="action">Проверить и сохранить</button>
+</details>
+<div class="journal-actions"><button type="button" id="postCheck" hidden>Проверить подключение</button>
+<button type="button" id="postDelete" hidden>Удалить ключи с сервера</button></div>
+<datalist id="postOffices"></datalist>
 <form id="postalForm" autocomplete="off">
 <p class="help">Базовая посылка в своей коробке. Укажи индексы отделений и размеры упакованной пластинки. Расчёт не создаёт отправление.</p>
-<label>Откуда<input name="origin" placeholder="Индекс" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required></label>
+<label>Откуда<input name="origin" list="postOffices" placeholder="Индекс" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required></label>
 <label>Куда<input name="destination" placeholder="Индекс" inputmode="numeric" pattern="[1-9][0-9]{5}" maxlength="6" required></label>
 <label style="grid-column:1/-1">Пластинок в коробке · примерный вес<select id="postalQty"><option value="">Ввести замеры</option><option value="1">1 шт. · 300 г</option><option value="2">2 шт. · 500 г</option><option value="3">3 шт. · 700 г</option><option value="4">4 шт. · 900 г</option><option value="5">5 шт. · 1100 г</option></select></label>
 <label>Вес с коробкой, г<input name="weight" type="number" min="1" max="20000" inputmode="numeric" required></label>
