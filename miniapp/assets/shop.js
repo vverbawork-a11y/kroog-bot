@@ -11,7 +11,9 @@ const panels = ["shop","finance","inventory","about","receipt","inquiry","works"
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
+let picker;
 function display(panel) {
+  picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
@@ -622,14 +624,15 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
   const emailOrder=o.user_id<0;
-  $("markPaid").textContent=emailOrder?"Подтвердить оплату":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
-  if(!emailOrder && !o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
+  $("markPaid").textContent=o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
+  if(!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
+  if(!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
     $("deliverySummary").textContent="Загружаем данные доставки…";
     $("requestDelivery").hidden=true;
     try {
       const d=await api("orders/"+id+"/delivery");
-      $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup].join("\n") : d.requested ? (d.sent?"Запрос отправлен. Ожидаем данные.":"Запрос поставлен в очередь. Бот повторит попытку.") : "Данные ещё не запрошены.";
+      $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup,d.fields.pvz].filter(Boolean).join("\n") : d.requested ? (d.sent?"Запрос отправлен. Ожидаем данные.":"Запрос поставлен в очередь. Повторим попытку.") : "Данные ещё не запрошены.";
       $("requestDelivery").hidden=!!d.fields||!!o.completed_at;
       $("requestDelivery").textContent=d.requested?"Отправить запрос повторно":"Запросить данные доставки";
       $("requestDelivery").onclick=async()=>{
@@ -653,7 +656,7 @@ async function detail(id) {
   $("markPaid").hidden=o.cancelled||o.paid||o.rk_state==="review";
   $("markPaid").onclick=async()=>{
     if(o.rk_url&&!confirm("У клиента есть счёт Робокассы. Убедись, что он не платит по ссылке. Подтвердить отдельный перевод вручную?"))return;
-    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(emailOrder?"? Доставка согласуется по почте.":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
+    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
     $("markPaid").disabled=true;
     try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
     finally {$("markPaid").disabled=false;}
@@ -729,17 +732,20 @@ async function openDelivery(id){
   $("deliveryConsent").disabled=d.readonly;
   $("deliverySubmit").hidden=d.readonly;
   $("deliverySaved").textContent=d.readonly?"Заказ выполнен.":d.fields?"Данные сохранены. До завершения заказа их можно изменить.":"";
+  if($("delivery").hidden)return;
+  const selection=picker=setupPickup(id,d);
   $("deliveryForm").hidden=false;
   $("deliveryForm").onsubmit=async event=>{
     event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySubmit").textContent="Оформляем…";$("deliverySaved").textContent="";
     try{
       const data=Object.fromEntries(Object.entries(fields).map(([key,element])=>[key,$(element).value]));
+      if(selection.code)data.pvz=selection.code;
       data.consent_version=$("deliveryConsent").checked?"2026-12-12-delivery":null;
       await api("delivery/"+id,data);
       $("deliveryReceiptOrder").textContent="Заказ №"+orderNumber(id);
       display("deliveryReceipt");
     }catch(e){$("deliverySaved").textContent=e.message;}
-    finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Оформить доставку";}
+    finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Подтвердить данные доставки";}
   };
 }
 function reviewStar(){
@@ -898,6 +904,7 @@ function profileOrders(page){
         catch(e){cancel.disabled=false;part(card,"small",e.message);}
       });card.append(cancel);
     }
+    if(order.delivery_form)card.append(button(order.delivery_form==="edit"?"Изменить доставку":"Указать доставку",()=>openDelivery(order.id).catch(e=>$("status").textContent=e.message)));
     const more=part(card,"details","");part(more,"summary","Состав и история");
     part(more,"p",[(order.rpm||33)+" RPM",!order.pickup&&"СДЭК",order.sleeve&&"Конверт",order.label&&"Яблоко",order.rush&&"Вне очереди"].filter(Boolean).join(" · "));
     for(const [i,tracks] of [order.tracklist_a,order.tracklist_b].entries()){
@@ -1146,6 +1153,7 @@ async function start(){
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
     await load();
+    if(website && params.get("profile")==="orders"){await showProfile(true);return;}
     if(website && params.get("profile")==="guest"){
       history.replaceState(null,"","/");
       await showProfile(false);

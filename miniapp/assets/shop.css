@@ -508,3 +508,28 @@ header nav{width:100%;justify-content:space-between}
 #pairResult>*{flex:1 1 144px;min-width:0;margin:0}
 #pairValue{font:18px monospace;text-align:center;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .promo-row-actions{flex-wrap:wrap;max-width:60%;justify-content:flex-end}
+
+/* СДЭК */
+#pvzPicker button,#parcelEditor input,#pvzPicker input{border:1px solid #4a151330;border-radius:12px;background:white;color:#4a1513;font:inherit;font-size:16px;padding:12px;width:100%;height:auto;line-height:1.2}
+#pvzPicker .openMap,#pvzPicker .pvzCard button{background:#4a1513;color:white;font-weight:600;margin:10px 0}
+#pvzPicker input{margin-bottom:6px}
+#pvzPicker small,#parcelEditor small,#pvzPicker a{font-size:13px;line-height:1.3;display:block;margin:8px 0;color:#4a1513}
+#pvzPicker .pvzMap{overflow:hidden;position:relative;isolation:isolate;border-radius:16px;height:260px;touch-action:none;background:#dad3ff}
+.pvzLayer{position:absolute;inset:0}
+#pvzPicker .pvzLayer img{position:absolute;width:256px;height:256px;max-width:none;pointer-events:none;border-radius:0}
+#pvzPicker .pvzLayer button{position:absolute;transform:translate(-50%,-50%);border:3px solid white;box-shadow:0 1px 5px #0005;width:25px;height:25px;padding:0;border-radius:50%;background:#4a1513}
+#pvzPicker .pvzLayer button.selected{background:#fc3e09}
+#pvzPicker .pvzMap a{position:absolute;bottom:0;right:0;background:#fff;padding:3px 6px;margin:0;font-size:11px}
+.pvzZoom{position:absolute;top:10px;right:10px}
+#pvzPicker .pvzZoom button{display:block;width:40px;height:40px;font-size:24px;padding:0;margin-bottom:4px}
+.pvzList{max-height:210px;overflow:auto;overscroll-behavior:contain}
+#pvzPicker .pvzList button{display:block;text-align:left;margin:6px 0}
+#pvzPicker .pvzList small{margin:4px 0 0}
+.pvzCard{background:#dad3ff;padding:14px 14px 4px;margin-top:8px;border-radius:14px}
+#pvzPicker .pvzCard p{font-size:15px;margin:4px 0}
+#parcelEditor{margin:20px 0;font-size:16px}
+#parcelEditor summary{cursor:pointer}
+#parcelForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#parcelForm>*:not(label),#parcelTemplate{grid-column:1/-1}
+#parcelEditor input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+#deliverySubmit{height:auto;white-space:normal;line-height:1.25;min-height:48px}

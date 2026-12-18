@@ -29,6 +29,7 @@ import promotions
 import profiles
 import reservations
 import verification
+import cdek
 import numbering
 import finance
 import robopay
@@ -36,7 +37,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-57"
+RELEASE = "2026-12-18-58"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -120,6 +121,7 @@ def setup():
         numbering.setup(db)
         finance.setup(db)
         robopay.setup(db)
+        cdek.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
             SELECT a.id FROM live_orders a JOIN live_orders b ON a.user_id=b.user_id
             JOIN reviews r ON b.id=r.order_id WHERE r.submitted IS NOT NULL)""")
@@ -347,9 +349,12 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
-                    limit_requests(user["id"], request.path if request.path in {
-                        "/api/orders", "/api/inquiries", "/api/quote"} else "admin", maximum)
+                    if request.path.endswith("/cdek"):
+                        limit_requests(user["id"],"cdek-map",240)
+                    else:
+                        maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
+                        limit_requests(user["id"], request.path if request.path in {
+                            "/api/orders", "/api/inquiries", "/api/quote"} else "admin", maximum)
                     if request.content_type == "multipart/form-data":
                         if request.path != "/api/orders":
                             raise web.HTTPUnsupportedMediaType()
@@ -789,7 +794,7 @@ async def manager_order(request):
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         inv=robopay.invoice(db,row["id"])
-        return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled,
+        return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled, parcel=cdek.parcel(db,row),
                                       rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
                                       rk_url=robopay.link(inv) if inv and robopay.current(row,inv) else None,
@@ -809,7 +814,7 @@ def apply_payment(db,row):
         if row["pickup"]:
             profiles.record(db,row,"paid")
     # Atomic with payment confirmation: retries must not enqueue duplicate requests.
-    if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and row["user_id"] > 0:
+    if not row["pickup"] and row["completed_at"] is None and row["personal_erased_at"] is None and (row["user_id"]>0 or row["user_id"]<=-(1<<61)):
         db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
                    (row["id"], int(time.time())))
 
@@ -905,7 +910,7 @@ async def manager_delivery(request):
         if row["cancelled"] or row["personal_erased_at"] is not None:
             return web.json_response({"requested": False, "fields": None})
         if request.method == "POST":
-            if row["pickup"] or not row["paid_at"] or row["completed_at"] or row["user_id"] <= 0:
+            if row["pickup"] or not row["paid_at"] or row["completed_at"] or -(1<<61)<row["user_id"]<=0:
                 raise web.HTTPConflict(text="Доставку можно запросить только для оплаченного активного заказа.")
             if not d:
                 db.execute("INSERT INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
@@ -927,7 +932,7 @@ async def customer_delivery(request):
         if not row or row["cancelled"] or row["personal_erased_at"] is not None:
             raise web.HTTPNotFound(text="Форма доставки недоступна.")
         d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        if not d or not row["paid_at"]:
+        if not d or row["pickup"] or not row["paid_at"]:
             raise web.HTTPNotFound(text="Менеджер ещё не запросил данные доставки.")
         if request.method == "POST":
             if row["completed_at"]:
@@ -942,12 +947,15 @@ async def customer_delivery(request):
                 fields[key] = value.strip()
             if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\D","",fields["phone"])) <= 15:
                 raise web.HTTPBadRequest(text="Проверьте номер телефона.")
+            if data.get("pvz"):
+                point=cdek.selected(data["pvz"],cdek.parcel(db,row))
+                fields.update(city=point["city"],pickup=point["address"],pvz=point["code"])
             encoded = json.dumps(fields,ensure_ascii=False)
             if encoded != d["fields"]:
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
+        return web.json_response(dict(delivery_state(d),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):
@@ -1044,7 +1052,7 @@ async def notify_once(bot):
     # Retry delivery messages independently. Never include recipient details in Telegram.
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        deliveries = db.execute("SELECT o.display_no,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+        deliveries = db.execute("SELECT o.display_no,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,o.details,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
                                 "FROM shop_delivery d JOIN live_orders o ON o.id=d.order_id "
                                 "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
                                 "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
@@ -1071,8 +1079,14 @@ async def notify_once(bot):
             title="Заполнить данные доставки" if customer else "Открыть заказ"
             message=(f"Оплата заказа №{number} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
                      if customer else f"Клиент заполнил или обновил данные доставки для заказа №{number}.")
-            await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
+            if customer and d["user_id"]<0:
+                await asyncio.to_thread(verification.mail_message,json.loads(d["details"])["contact"],
+                    f"Круг · Доставка заказа №{number}",
+                    f"Заказ №{number} оплачен. Откройте https://kroogvinyl.ru/?profile=orders и войдите по этой почте. "
+                    "В профиле нажмите «Указать доставку» и выберите пункт СДЭК. Доставка оплачивается при получении.")
+            else:
+                await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
             with closing(database.get_connection()) as db, db:
                 db.execute(f"UPDATE shop_delivery SET {col}_sent=MAX({col}_sent,?) WHERE order_id=?", (rev,ref))
         except Exception as exc:
@@ -1110,6 +1124,10 @@ async def my_profile(request):
             profiles.save(db,user["id"],data)
         page=profiles.read(db,user,int(before))
         for o in page["orders"]:
+            if o["paid_at"] and not (o["pickup"] or o["completed_at"] or o["cancelled_at"]):
+                delivery=db.execute("SELECT fields IS NOT NULL FROM shop_delivery WHERE order_id=?",(o["id"],)).fetchone()
+                if delivery:
+                    o["delivery_form"]="edit" if delivery[0] else "new"
             url=robopay.link(robopay.invoice(db,o["id"]))
             if url and not o["paid_at"] and not o["cancelled_at"]:
                 o["payment_url"]=url
@@ -1374,7 +1392,7 @@ def application(bot=None, *, website=None):
         return page
 
     scripts = {name:(APP/"assets"/name).read_bytes() for name in
-               ("shop.js","shop.css","ambient.js","brand.css","typography.js")}
+               ("cdek.js","shop.js","shop.css","ambient.js","brand.css","typography.js")}
 
     async def startup_asset(request):
         name = request.path.rsplit("/",1)[1]
@@ -1425,6 +1443,11 @@ def application(bot=None, *, website=None):
             app.router.add_get("/robokassa/"+path,robopay.page)
     app.router.add_post("/api/robokassa/test",robopay.issue)
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
+    if website and os.getenv("KROOG_COMMIT"):
+        app.cleanup_ctx.append(cdek.worker)
+    app.router.add_get("/cdek/status",cdek.status)
+    app.router.add_post(r"/api/delivery/{id:\d+}/cdek",cdek.lookup)
+    app.router.add_post(r"/api/orders/{id:\d+}/package",cdek.package)
     app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_post(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_get(r"/api/orders/{id:\d+}/delivery", manager_delivery)

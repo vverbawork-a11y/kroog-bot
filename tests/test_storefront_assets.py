@@ -65,7 +65,7 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertNotIn('#requestDelivery{margin-top:', CSS)
         self.assertIn('border-radius:50%;background:#fff', CSS)
         self.assertIn('Заказ оформлен.\\n\\nМенеджер', JS)
-        self.assertIn('Оформить доставку', HTML)
+        self.assertIn('Подтвердить данные доставки', HTML)
         self.assertIn('display("deliveryReceipt")', JS)
         self.assertLess(HTML.index('id="markPaid"'), HTML.index('id="ordersBack"'))
         self.assertLess(HTML.index('id="markComplete"'), HTML.index('id="requestDelivery"'))

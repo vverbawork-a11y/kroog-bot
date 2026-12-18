@@ -14,8 +14,8 @@ COOKIE = "__Host-kroog"
 LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
-    "GET": re.compile(r"/api/(finance|catalog|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(finance|quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
+    "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|profile|reviews|review-photo/[0-9]+)"),
+    "POST": re.compile(r"/api/(finance|delivery/[0-9]+(?:/cdek)?|quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
 
 
@@ -23,7 +23,7 @@ PUBLIC = {
 OWNER_EMAIL = os.getenv("KROOG_WEB_ADMIN_EMAIL", "v.verba.work@gmail.com").strip().lower()
 MANAGER = {
     "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z_]+)?)?|promos|inquiries|privacy/journal)"),
-    "POST": re.compile(r"/api/(stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
+    "POST": re.compile(r"/api/(stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
 }
 
 
@@ -110,7 +110,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                 return response
             if request.path in {"/api/orders","/api/inquiries","/api/pair"}:
                 shop.limit_requests(ip,"website-writes",30,600)
-            if request.path=="/api/orders" and not verified:
+            if (request.path=="/api/orders" or request.path.startswith("/api/delivery/")) and not verified:
                 raise web.HTTPForbidden(text="Подтвердите электронную почту.")
             request["web_guest"] = verified or uid
         response = await handler(request)
