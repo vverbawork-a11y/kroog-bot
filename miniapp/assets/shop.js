@@ -478,6 +478,17 @@ $("inquiryForm").onsubmit=async e=>{
 $("inquiryBack").onclick=()=>openShop();
 
 
+function filterStocks(){
+  const normalize=s=>s.toLowerCase().replaceAll("ё","е").trim();
+  const query=normalize($("stockSearch").value);
+  let matches=0;
+  for(const row of $("stocks").children){
+    row.hidden=!normalize(row.firstElementChild.textContent).includes(query);
+    if(!row.hidden)matches++;
+  }
+  $("stockEmpty").hidden=matches>0;
+}
+$("stockSearch").oninput=()=>{filterStocks();$("stockFeedback").textContent="";};
 function renderStock() {
   $("stocks").replaceChildren();
   for (const c of catalog.colors) {
@@ -504,12 +515,13 @@ function renderStock() {
       try {
         await api("stock",{color:c.id,stock:input.valueAsNumber,previous:c.stock,
           incoming:checkbox.checked,previous_incoming:Boolean(c.incoming)});
-        await load();$("status").textContent=c.name+" · сохранено";
-      } catch(e) {await load().catch(()=>{});$("status").textContent=e.message;}
+        await load();$("stockFeedback").textContent=c.name+" · сохранено";
+      } catch(e) {await load().catch(()=>{});$("stockFeedback").textContent=e.message;}
       finally {save.disabled=false;}
     });
     row.append(label,input,arrival,save);$("stocks").append(row);
   }
+  filterStocks();
 }
 function orderPayload() {
   const items=lines();
@@ -689,7 +701,7 @@ async function loadInquiries(reset=true) {
       });
       row.append(info,remove);$("inquiriesList").append(row);
     }
-    $("inquiriesCount").textContent="("+result.count+")";
+    $("inquiriesCount").textContent=result.count?String(result.count):"";
     inquiriesCursor=result.next_before;
     $("inquiriesMore").hidden=!inquiriesCursor;
     $("inquiriesStatus").textContent=$("inquiriesList").children.length ? "" : "Запросов пока нет.";
@@ -847,7 +859,7 @@ function renderProduction(queue,labels=[]){
   const running=queue.filter(o=>o.stage==="production");
   const waiting=queue.filter(o=>o.stage==="paid");
   const rush=waiting.filter(o=>o.rush).length;
-  $("productionCount").textContent="("+running.length+" в работе · "+waiting.length+" ждут)";
+  $("productionCount").textContent=queue.length?String(queue.length):"";
   $("productionStatus").textContent=queue.length?
     "Пластинок всего · "+queue.reduce((sum,o)=>sum+o.quantity,0)+(rush?" · вне очереди ждут "+rush:""):
     "Нет оплаченных заказов для производства.";
@@ -896,7 +908,9 @@ async function loadOrders(reset=true) {
       const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.cancelled&&!o.paid&&o.reserved===false?" · без резерва":"")+(!o.notified&&!o.cancelled?" · без уведомления":"");
       row.append(title,sub);$("ordersList").append(row);
     }
-    $("ordersCount").textContent="("+result.active+" активных / "+result.count+")";
+    $("ordersCount").title="Активных заказов · "+result.active+" из "+result.count;
+    $("orderTotals").textContent="Активных заказов · "+result.active+" из "+result.count+". ";
+    $("ordersCount").textContent=result.active?String(result.active):"";
     $("cancelTests").hidden=!result.can_cancel_tests;
     ordersCursor=result.next_before;
     $("ordersMore").hidden=!ordersCursor;
@@ -1553,6 +1567,7 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
     history.replaceState(null,"",location.pathname);
     $("ozMethod").value=method[1];
     $("stockNav").click();
+    $("stockSettings").open=true;
     $("ozonManager").open=true;
     $("ozonManager").scrollIntoView();
   }
@@ -1648,6 +1663,9 @@ async function ozonSetup(op){
   }catch(e){note.textContent=e.message;}
   finally{for(const b of controls)b.disabled=false;}
 }
+$("stockSettings").ontoggle=()=>{
+  if(!$("stockSettings").open){$("ozonManager").open=false;$("postalManager").open=false;}
+};
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
 $("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};
 $("ozConnect").onclick=()=>ozonSetup("connect");

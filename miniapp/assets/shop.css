@@ -598,3 +598,40 @@ header nav{width:100%;justify-content:space-between}
 #productionStats strong{font-size:30px;font-weight:500}
 #productionStats small{font-size:14px}
 @media(max-width:520px){#productionStats{grid-template-columns:1fr 1fr}}
+
+/* Compact management menu, shared by the website and Telegram. */
+#inventory>h1{margin-bottom:16px}
+#inventory>details,#stockSettings>details{margin:0;border-bottom:1px solid #4a15132b}
+#inventory>details:first-of-type{border-top:1px solid #4a15132b}
+#inventory>details>summary,#stockSettings>details>summary,#inventory>#stockFinance{
+  display:flex;align-items:center;gap:10px;list-style:none;cursor:pointer;
+  padding:12px 2px;min-height:50px;width:100%;font-size:18px;font-weight:500;line-height:1.25;
+}
+#inventory>#stockFinance{border:0;border-bottom:1px solid #4a15132b;border-radius:0;background:transparent}
+#inventory>details>summary::-webkit-details-marker,#stockSettings>details>summary::-webkit-details-marker{display:none}
+#inventory>details>summary::after,#stockSettings>details>summary::after,#inventory>#stockFinance::after{
+  content:"";width:8px;height:8px;flex:none;margin:0 6px 4px auto;
+  border:solid currentColor;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);
+}
+#inventory>details[open]>summary::after,#stockSettings>details[open]>summary::after{transform:rotate(225deg);margin-block:4px 0}
+#inventory>#stockFinance::after{transform:rotate(-45deg);margin-bottom:0}
+#inventory>details>summary small{font-size:13px;font-weight:500;line-height:22px;min-width:22px;padding:0 6px;text-align:center;border-radius:16px;background:var(--kroog-lilac)}
+#inventory>details>summary small:empty{display:none}
+#inventory>details[open],#stockSettings>details[open]{padding-bottom:14px}
+#stockSettings>details>summary{font-size:16px}
+#stockSettings>button{margin-top:16px}
+#stockSettings #shopVersion{display:block;margin-top:16px}
+#stockSearch{width:100%;margin-top:4px}
+#stocks .stockrow:last-child{border-bottom:0}
+#stocks .stockrow{display:grid;grid-template-columns: minmax(0,1fr) 74px auto auto;gap:10px}
+#stocks .stockrow input[type=number]{width:100%;padding-inline:3px}
+#stocks .stockrow button{min-height:42px}
+@media(max-width:560px){
+  #stocks .stockrow{grid-template-columns:72px minmax(0,1fr) auto;gap:8px}
+  #stocks .stockrow>label:first-child{grid-column:1/-1}
+  #stocks .stockrow button{padding-inline:8px}
+}
+#stockSearch+.help{margin:12px 0}
+#stockFeedback:empty{display:none}
+#stocks .arrival-toggle input{appearance:auto;flex:none;margin:0}
+#stocks .arrival-toggle{gap:6px}

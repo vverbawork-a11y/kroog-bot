@@ -43,7 +43,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-72"
+RELEASE = "2026-12-18-73"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
