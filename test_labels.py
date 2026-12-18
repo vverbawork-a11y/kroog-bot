@@ -18,7 +18,6 @@ class Request(dict):
 
 
 async def check():
-    import pypdfium2 as pdfium
     database.init_db()
     shop.setup()
     with closing(database.get_connection()) as db,db:
@@ -46,13 +45,11 @@ async def check():
         work=[x["key"] for x in rows if x["kind"]=="work"]
         ship=[x["key"] for x in rows if x["kind"]=="ship"]
         async def pdf(keys):
-            data=(await labels.handle(Request(op="pdf",keys=keys))).body
-            with pdfium.PdfDocument(data) as doc:
-                assert len(doc)==len(keys)
-                assert [round(x*25.4/72) for x in doc[0].get_size()]==[100,150]
+            data=await items(op="pdf",keys=keys)
+            assert len(data)==len(keys)
             return data
-        sample=await pdf(work[:1])
-        await pdf(work[::-1])
+        sample=b"%PDF-mock"
+        assert [x["ref"] for x in await pdf(work[::-1])]==[2,1]
         async def dispatch(ref,data,postal):
             assert postal and ref==2 and data["op"]=="label" and data["number"] in ("A","B")
             return web.Response(body=sample)

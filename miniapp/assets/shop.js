@@ -757,8 +757,8 @@ const printQueue=(()=>{
         headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg?.initData||""},
         body:JSON.stringify({op:"pdf",keys})});
       if(!response.ok)throw Error(response.status>=500?"Ошибка подготовки PDF. Повторите попытку.":(await response.text()).slice(0,240));
-      const blob=await response.blob();
-      if(blob.type!=="application/pdf")throw Error("Не удалось получить PDF.");
+      const {makeLabels}=await import("/assets/labels.js?v=71");
+      const blob=await makeLabels((await response.json()).items);
       const name="KROOG-"+mode.value+"-100x150.pdf";
       const link=document.createElement("a");
       link.download=name;link.href=URL.createObjectURL(blob);
