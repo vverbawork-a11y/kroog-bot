@@ -22,7 +22,7 @@ class DeliverySetup(unittest.IsolatedAsyncioTestCase):
     async def test_setup(self):
         site,h=await self.open_shop()
         url="/api/ozon/setup"
-        self.assertEqual((await self.client.post(url,headers=self.headers(42),json={})).status,404)
+        self.assertEqual((await self.client.post(url,headers=self.headers(42),json={"op":"status"})).status,200)
         email="owner@example.com"
         await self.verify(site,h,email)
         async def send(op,**kw):
@@ -84,3 +84,16 @@ class DeliverySetup(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(q.call_args_list[2].args[2]["pagination"]["cursor"],"a")
         self.assertIsNone(oz.map_point(row|dict(is_active=False)))
         self.assertIsNone(oz.map_point(row|dict(coordinates={})))
+
+    async def test_parity_and_access(self):
+        import gzip,json,asyncio
+        url="/api/ozon/setup"
+        for op in ("status","directory","disconnect","quote","tile","connect"):
+            self.assertEqual((await self.client.post(url,headers=self.headers(43),json=dict(op=op))).status,404)
+        with patch.object(oz,"read",return_value=dict(method="123",client_id="x")),patch.object(oz,"_directory",None):
+            async def fetch():
+                return await self.client.post(url,headers=self.headers(42),json=dict(op="directory",method="123"))
+            self.assertTrue((await (await fetch()).json())["loading"])
+            body=dict(points=[dict(code="1")],loading=False)
+            oz._directory=(("x","123"),asyncio.get_running_loop().time(),gzip.compress(json.dumps(body).encode()),True)
+            self.assertEqual(await (await fetch()).json(),body)

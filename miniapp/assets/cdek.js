@@ -28,8 +28,9 @@ function setupPickup(id,d){
   const label=oz?"Ozon":"СДЭК";
   const title=p=>p.city?p.city+", "+p.address:p.address;
   const path=oz?"ozon/setup":"delivery/"+id+"/cdek",abort=new AbortController();
+  let refresh,geoTimer;
   const state={code:d.fields?.pvz,close(){
-    abort.abort();root.replaceChildren();city.oninput=address.oninput=null;
+    abort.abort();clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
   }};
   root.replaceChildren();
   if(d.readonly)return state;
@@ -44,6 +45,7 @@ function setupPickup(id,d){
   const search=part(panel,"input","");search.placeholder="Город, улица, метро или код";search.type="search";
   search.setAttribute("aria-label",search.placeholder);
   const near=btn(panel,"Найти рядом со мной",locate);
+  const geoStatus=part(panel,"small",""),loading=part(panel,"small","");
   const message=part(panel,"small","");message.role="status";
   const map=part(panel,"div","");map.className="pvzMap";map.hidden=true;
   const layer=part(map,"div","");layer.className="pvzLayer";
@@ -59,34 +61,58 @@ function setupPickup(id,d){
   const norm=s=>s.toLowerCase().replaceAll("ё","е").replace(/[,.-]/g," ").trim();
   let points=[],results=[],center,z=13,chosen,geo,drag,timer;
   const pack=d.parcel,images=new Map();
-  async function open(){
+  let busy=false,pending=true,geoSeq=0;
+  function open(){
     panel.hidden=!panel.hidden;
+    clearTimeout(refresh);
     if(panel.hidden){caption();return;}
     toggle.textContent="Свернуть карту";
-    if(points.length){draw();return;}
-    toggle.disabled=near.disabled=true;
-    message.textContent="Загружаем пункты "+label+"…";
+    center??={lat:55.752,lon:37.62};
+    map.hidden=false;draw();
+    if(pending&&!busy)loadPoints();
+  }
+  async function loadPoints(){
+    busy=true;
+    loading.textContent="Загружаем пункты "+label+"…";
     try{
       const data=await api(path,oz?{op:"directory",method:oz.method}:{op:"points"});
       if(abort.signal.aborted)return;
-      points=data.filter(p=>!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000)));
+      pending=!!data.loading;
+      const rows=Array.isArray(data)?data:data.points;
+      loading.textContent=pending?"Справочник Ozon обновляется. Пункты появятся автоматически.":"";
+      if(!rows.length&&pending)return;
+      const prev=points.length;
+      points=rows.filter(p=>!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000)));
       for(const p of points)p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
-      if(!points.length)throw Error();
       const saved=points.find(p=>p.code===state.code);
-      if(!search.value)search.value=saved?.city||city.value||"";
-      center=saved||{lat:55.752,lon:37.62};
-      map.hidden=false;filter();
-      if(saved)select(saved);
-    }catch(e){message.textContent=oz?e.message:"Справочник недоступен. Введите город и адрес пункта вручную ниже.";}
-    finally{toggle.disabled=near.disabled=false;}
+      if(!prev&&!geo&&!search.value)search.value=saved?.city||city.value||"";
+      if(!prev&&saved&&!geo)center=saved;
+      if(!chosen)filter();
+      if(saved&&!prev&&!geo)select(saved);
+    }catch(e){
+      pending=!!oz;
+      loading.textContent=oz?e.message+" Повторим автоматически.":"Справочник недоступен. Введите город и адрес пункта вручную ниже.";
+    }finally{
+      busy=false;
+      if(oz&&pending&&!abort.signal.aborted&&!panel.hidden)refresh=setTimeout(loadPoints,20000);
+    }
   }
   function locate(){
-    message.textContent="Запрашиваем местоположение…";
-    const fail=()=>{message.textContent="Не удалось определить место. Введите город или улицу.";};
+    const seq=++geoSeq;
+    geoStatus.textContent="Запрашиваем местоположение…";
+    clearTimeout(geoTimer);
+    const fail=()=>{
+      if(seq!==geoSeq)return;
+      geoSeq++;clearTimeout(geoTimer);
+      geoStatus.textContent="Не удалось определить место. Разрешите геолокацию или введите город и улицу.";
+    };
+    geoTimer=setTimeout(fail,11000);
     function found(c){
-      if(abort.signal.aborted)return;
+      if(abort.signal.aborted||seq!==geoSeq)return;
       if(!c||!Number.isFinite(c.latitude)||!Number.isFinite(c.longitude))return fail();
-      geo={lat:c.latitude,lon:c.longitude};search.value="";z=14;filter();
+      geoSeq++;clearTimeout(geoTimer);
+      geoStatus.textContent="Местоположение определено.";
+      geo={lat:c.latitude,lon:c.longitude};center=geo;search.value="";z=14;filter();
     }
     try{
       const lm=tg?.LocationManager;
@@ -103,7 +129,7 @@ function setupPickup(id,d){
   search.oninput=()=>{clearTimeout(timer);timer=setTimeout(filter,250);};
   search.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();clearTimeout(timer);filter();search.blur();}};
   function filter(){
-    if(!points.length||abort.signal.aborted)return;
+    if(abort.signal.aborted||!center)return;
     chosen=null;card.hidden=true;
     const words=norm(search.value).split(/\s+/);
     results=points.filter(p=>words.every(w=>p.key.includes(w)));
@@ -111,9 +137,9 @@ function setupPickup(id,d){
       const ref=geo||center;
       for(const p of results)p.dist=distance(p,ref);
       results.sort((a,b)=>a.dist-b.dist);
-      center=results[0];
+      if(search.value.trim()||(!geo&&!pending))center=results[0];
     }
-    map.hidden=!results.length;draw();
+    map.hidden=false;draw();
   }
   function select(p){
     chosen=p;center=p;z=Math.max(z,14);draw();
@@ -151,7 +177,7 @@ function setupPickup(id,d){
   function draw(){
     if(abort.signal.aborted||panel.hidden)return;
     layer.replaceChildren();list.replaceChildren();
-    if(!results.length){message.textContent="Пункты не найдены. Уточните город или введите адрес вручную.";return;}
+
     const w=map.clientWidth,h=map.clientHeight,[cx,cy]=xy(center),left=cx-w/2,top=cy-h/2;
     const position=(node,x,y)=>{node.style.left=x+"px";node.style.top=y+"px";layer.append(node);};
     for(let x=Math.floor(left/256);x*256<left+w;x++)for(let y=Math.floor(top/256);y*256<top+h;y++){
@@ -162,7 +188,12 @@ function setupPickup(id,d){
     while(images.size>48)images.delete(images.keys().next().value);
     for(const p of results)p.dist=distance(p,center);
     results.sort((a,b)=>a.dist-b.dist);
-    message.textContent="Найдено "+results.length+" · ближайшие к центру карты в списке";
+    message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending?"":"Пункты не найдены. Уточните город или улицу.";
+    if(geo){
+      const [x,y]=xy(geo);
+      const here=part(layer,"span","");here.className="pvzHere";here.title="Вы здесь";
+      position(here,x-left,y-top);
+    }
     const marks=[];
     for(const p of results){
       if(Math.abs(p.lon-center.lon)>w*180/(256*2**z)||Math.abs(p.lat-center.lat)>h*180/(256*2**z))continue;
@@ -191,6 +222,6 @@ function setupPickup(id,d){
       lat:Math.max(-85,Math.min(85,Math.atan(Math.sinh(Math.PI*(1-2*(y+drag.clientY-e.clientY)/size)))*180/Math.PI))};
     drag=null;layer.style.transform="";draw();
   };
-  window.addEventListener("resize",()=>{if(results.length)draw();},{signal:abort.signal});
+  window.addEventListener("resize",()=>{if(center)draw();},{signal:abort.signal});
   return state;
 }

@@ -88,9 +88,8 @@ async def authorize(keys):
 
 async def setup_app(request):
     import shop
-    if not request.get("web_manager"):
+    if not shop.is_manager(request):
         raise web.HTTPNotFound()
-    shop.admin(request)
     data = await shop.payload(request)
     op = data.get("op")
     if op=="tile":
@@ -240,13 +239,23 @@ def map_point(p):
         return dict(code=code,city="",address=address,lat=lat,lon=lon)
 
 
-async def collect(session,method,pause=0.4):
+async def batch(session,endpoint,payload):
+    for attempt in range(4):
+        try:
+            return await query(session,endpoint,payload)
+        except (aiohttp.ClientError,TimeoutError,web.HTTPConflict) as exc:
+            if attempt==3 or (isinstance(exc,web.HTTPConflict) and any(f"HTTP {n}" in exc.text for n in (400,401,403,404))):
+                raise
+            await asyncio.sleep(2**(attempt+1))
+
+
+async def collect(session,method,pause=0.4,progress=None):
     page={"limit":1000}
     seen=set()
     points={}
     for _ in range(2500):
         try:
-            data=await query(session,"delivery-point/list",dict(pagination=page.copy()))
+            data=await batch(session,"delivery-point/list",dict(pagination=page.copy()))
         except web.HTTPConflict as e:
             if page["limit"]!=1000 or "HTTP 400" not in e.text:
                 raise
@@ -259,11 +268,13 @@ async def collect(session,method,pause=0.4):
                 ids.add(identifier(row["delivery_point_id"]))
         if ids:
             await asyncio.sleep(pause)
-            info=await query(session,"delivery-point/info",{"delivery_point_ids":sorted(ids)})
+            info=await batch(session,"delivery-point/info",{"delivery_point_ids":sorted(ids)})
             for row in info["delivery_points"]:
                 item=map_point(row)
                 if item and int(item["code"]) in ids:
                     points[item["code"]]=item
+        if progress and points:
+            await progress(points)
         cursor=data.get("next_cursor")
         if not cursor:
             if not points:
@@ -284,16 +295,22 @@ def directory(data):
         raise web.HTTPConflict(text="Сначала сохраните метод расчётом на тестовом ПВЗ.")
     cache=_directory
     if not cache or cache[0]!=(keys["client_id"],method) or asyncio.get_running_loop().time()-cache[1]>86400:
-        raise web.HTTPConflict(text="Справочник Ozon ещё не готов. Повторите через несколько минут или используйте тестовые ПВЗ.")
+        return web.json_response({"loading":True,"points":[]})
     return web.Response(body=cache[2],content_type="application/json",headers={"Content-Encoding":"gzip"})
 
 
 _directory=None
+_stats={"count":0,"phase":"idle"}
+
+
+def health():
+    return dict(_stats)
 
 
 async def worker(app):
     import gzip
     import logging
+    import time
     async def loop():
         global _directory
         loop=asyncio.get_running_loop()
@@ -303,24 +320,61 @@ async def worker(app):
                 keys=read() if path().is_file() else {}
                 if not keys.get("method"):
                     _directory=None
+                    _stats.update(count=0,phase="idle")
                 else:
                     tag=(keys["client_id"],keys["method"])
-                    if not _directory or _directory[0]!=tag or loop.time()-_directory[1]>21600:
+                    digest=hashlib.sha256(repr(tag).encode()).hexdigest()
+                    target=path().with_name(".oz-pvz-"+digest+".gz")
+                    if not _directory or _directory[0]!=tag:
+                        _directory=None
+                        _stats.update(count=0,phase="loading")
+                        if target.exists() and 0<=time.time()-target.stat().st_mtime<86400:
+                            def restore():
+                                blob=target.read_bytes()
+                                return blob,len(json.loads(gzip.decompress(blob))["points"])
+                            try:
+                                blob,n=await asyncio.to_thread(restore)
+                                _directory=(tag,loop.time()-(time.time()-target.stat().st_mtime),blob,True)
+                                _stats.update(count=n,phase="ready")
+                            except (OSError,ValueError,KeyError,EOFError):
+                                pass
+                    if not _directory or not _directory[3] or loop.time()-_directory[1]>21600:
+                        _stats.update(phase="loading")
                         token=await authorize(keys)
+                        last=0
+                        async def publish(items,complete=False):
+                            global _directory
+                            nonlocal last
+                            if not complete and (loop.time()-last<15 or (_directory and _directory[3] and loop.time()-_directory[1]<86400)):
+                                return
+                            rows=list(items) if complete else list(items.values())
+                            def encode():
+                                raw=json.dumps(dict(points=rows,loading=not complete),ensure_ascii=False,separators=(",",":")).encode()
+                                return gzip.compress(raw,3)
+                            body=await asyncio.to_thread(encode)
+                            if read()!=keys:
+                                raise ValueError()
+                            last=loop.time()
+                            _directory=(tag,last,body,complete)
+                            _stats.update(count=len(rows),phase="ready" if complete else "loading")
+                            if complete:
+                                def persist():
+                                    tmp=target.with_suffix(".tmp")
+                                    tmp.write_bytes(body)
+                                    os.replace(tmp,target)
+                                await asyncio.to_thread(persist)
                         async with asyncio.timeout(1500),aiohttp.ClientSession(
                             headers={"Authorization":"Bearer "+token},timeout=aiohttp.ClientTimeout(total=25)) as session:
-                            points=await collect(session,tag[1])
-                        def encode():
-                            return gzip.compress(json.dumps(points,ensure_ascii=False,separators=(",",":")).encode(),3)
-                        body=await asyncio.to_thread(encode)
-                        if read()==keys:
-                            _directory=(tag,loop.time(),body)
+                            points=await collect(session,tag[1],progress=publish)
+                        await publish(points,True)
                         del points
                 retry=0
             except Exception as exc:
+                code=re.search(r"HTTP (\d{3})",exc.text or "") if isinstance(exc,web.HTTPConflict) else None
+                _stats.update(phase="retry_"+(code[1] if code else type(exc).__name__))
                 logging.getLogger(__name__).warning("Ozon directory refresh: %s",type(exc).__name__)
-                retry=min(6,retry+1)
-            await asyncio.sleep(20 if not retry else 30*2**retry)
+                retry=min(5,retry+1)
+            await asyncio.sleep(20 if not retry else 15*2**retry)
     task=asyncio.create_task(loop())
     try:
         yield

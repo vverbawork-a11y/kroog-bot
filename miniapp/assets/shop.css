@@ -550,3 +550,4 @@ header nav{width:100%;justify-content:space-between}
 #ozPreview label,#ozOut{display:block;margin:12px 0;font-size:15px}
 #ozPreview input,#ozPreview select{display:block;width:100%;margin-top:5px;border:1px solid #4a151340;border-radius:10px;padding:10px;font-size:16px;background:white;color:inherit}
 #ozOut{font-weight:600;line-height:1.45}
+.pvzHere{position:absolute;width:15px;height:15px;border-radius:50%;background:#116de8;border:2px solid white;box-shadow:0 0 0 7px #116de833;transform:translate(-50%,-50%);pointer-events:none;z-index:1}

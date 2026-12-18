@@ -193,7 +193,7 @@ async function load() {
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
-  $("ozonManager").hidden = !website || !catalog.admin;
+  $("ozonManager").hidden = !catalog.admin;
   $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
@@ -1248,7 +1248,7 @@ $("postalForm").addEventListener("input",e=>{
 
 function clearOzon(){ $("ozId").value="";$("ozSecret").value=""; }
 async function ozonSetup(op){
-  if(!website||!catalog?.admin)return;
+  if(!catalog?.admin)return;
   const payload={op},note=$("ozResult"),controls=[$("ozConnect"),$("ozCheck"),$("ozRemove")];
   if(op==="connect"){
     payload.client_id=$("ozId").value.trim();
@@ -1297,7 +1297,7 @@ function resetSample(){
 $("ozMethod").oninput=resetSample;
 $("ozPreview").oninput=()=>{$("ozOut").textContent="";};
 async function previewOzon(op){
-  if(!website||!catalog?.admin)return;
+  if(!catalog?.admin)return;
   const out=$("ozOut"), method=$("ozMethod").value.trim();
   if(op==="points"){
     $("ozFields").hidden=true;

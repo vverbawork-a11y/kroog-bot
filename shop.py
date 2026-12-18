@@ -39,7 +39,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-63"
+RELEASE = "2026-12-18-64"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1460,7 +1460,7 @@ def application(bot=None, *, website=None):
                     "candidate_sha", "last_checked", "error") if key in saved}
             except (OSError, ValueError, TypeError):
                 status = {"enabled": True, "phase": "status_unavailable"}
-        return web.json_response({"release": RELEASE,
+        return web.json_response({"release": RELEASE, "pickup_directory":ozon_delivery.health(),
                                   "commit": status.get("current_sha", os.getenv("KROOG_COMMIT")),
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -1493,8 +1493,7 @@ def application(bot=None, *, website=None):
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
         app.cleanup_ctx.append(ozon_delivery.worker)
-    if website:
-        app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post("/api/postal/quote", postal_quote)
     app.router.add_get("/cdek/status",cdek.status)
     app.router.add_post(r"/api/delivery/{id:\d+}/cdek",cdek.lookup)
