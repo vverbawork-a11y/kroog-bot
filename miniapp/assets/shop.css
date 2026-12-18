@@ -579,3 +579,22 @@ header nav{width:100%;justify-content:space-between}
 .batch-row input{width:20px;height:20px;flex:none;accent-color:var(--kroog-burgundy)}
 #batchPdf{background:var(--kroog-burgundy);color:var(--kroog-cream)}
 #printManager button:disabled{opacity:.5}
+
+#buyerMap .serviceTabs{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px}
+#buyerMap [data-service=cdek]{--pin:#007537}
+#buyerMap [data-service=ozon]{--pin:#0756da}
+#buyerMap [data-service=postal]{--pin:#6d37a4}
+#buyerMap .serviceTabs button{width:auto;flex:auto;padding:9px 7px;font-size:14px;border:1px solid var(--pin,#4a1513);color:var(--pin,#4a1513);font-weight:500}
+#buyerMap .serviceTabs button[aria-pressed=true]{color:white;background:var(--pin,#4a1513)}
+#buyerMap .pvzLayer button[data-service]{color:white;font-size:13px;font-weight:600;background:var(--pin);border:2px solid white}
+#buyerMap .pvzLayer button.selected{box-shadow:0 0 0 4px #fc3e09;z-index:2}
+#buyerMap .pvzList button{border-left:5px solid var(--pin)}
+#buyerMap .pvzMap{height:clamp(265px,42vh,415px)}
+#buyerAddress:not(:empty){border-radius:12px;padding:14px;background:var(--kroog-lilac)}
+#productionManager summary{font-size:24px;font-weight:500}
+#productionManager summary small{display:block;font-weight:400}
+#productionStats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+#productionStats div{display:grid;padding:12px;background:#fff9;border-radius:12px}
+#productionStats strong{font-size:30px;font-weight:500}
+#productionStats small{font-size:14px}
+@media(max-width:520px){#productionStats{grid-template-columns:1fr 1fr}}

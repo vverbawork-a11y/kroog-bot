@@ -134,11 +134,12 @@ function invalidateRate(){
   $("buyerRate").textContent="";
   if(lastQuote)$("total").textContent=money(lastQuote.total);
 }
-function shippingChoice(){
+function shippingChoice(point=null){
   invalidateRate();
   requestId=null;
-  buyerMap?.close();buyerMap=null;ozSelection=null;
-  $("buyerAddress").textContent="";
+  ozSelection=point;
+  $("clearPoint").hidden=!point;
+  $("buyerAddress").textContent=point?[(prepaid()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):"";
   $("buyerPermit").checked=false;
   $("buyerName").value=$("buyerPhone").value="";
   $("buyerOzon").hidden=!prepaid();
@@ -146,13 +147,12 @@ function shippingChoice(){
   $("postHelp").hidden=$("postPermitText").hidden=!usingPost();
   $("buyerNameLabel").textContent=usingPost()?"Фамилия, имя, отчество (если есть)":"Фамилия и имя получателя";
   $("buyerPhoneLabel").textContent=usingPost()?"Телефон получателя":"Телефон из аккаунта Ozon";
-  $("shippingNote").textContent=prepaid()?"После согласования вы оплачиваете изготовление и доставку вместе.":"СДЭК оплачивается при получении. Самовывоз по договорённости.";
+  $("shippingNote").textContent=prepaid()?"После согласования вы оплачиваете изготовление и доставку вместе.":point?"СДЭК · оплата при получении. После оплаты заказа подтвердите пункт и данные получателя.":"Без выбора пункта оформим заказ со СДЭК. Пункт и данные получателя можно подтвердить после оплаты заказа. СДЭК оплачивается при получении. Самовывоз по договорённости.";
   if(prepaid()&&website&&!catalog.email_verified)openMail();
-  if(prepaid()&&!buyerMap){
-    buyerMap=setupPickup(null,{ozon:{buyer:true,postal:usingPost(),select(p){
-      ozSelection=p;
-      $("buyerAddress").textContent=p.address;
-      invalidateRate();requestId=null;
+  if(!buyerMap){
+    buyerMap=setupPickup(null,{ozon:{buyer:true,combined:true,services:{postal:catalog.postal_available,ozon:catalog.ozon_available},select(p){
+      if(p.service)$("shippingMode").value=p.service;
+      shippingChoice(p);
     }}});
   }
 }
@@ -164,7 +164,9 @@ function resetShipping(){
   $("buyerPermit").checked=false;
   shippingChoice();
 }
-$("shippingMode").onchange=shippingChoice;
+$("clearPoint").onclick=resetShipping;
+$("shippingMode").onchange=()=>shippingChoice();
+$("buyerMap").addEventListener("input",e=>e.stopPropagation());
 $("buyerOzon").addEventListener("input",e=>{
   e.stopPropagation();
   if(!e.target.closest("#buyerMap")){invalidateRate();requestId=null;}
@@ -341,7 +343,8 @@ async function load() {
   catalog = await api("catalog");
   $("postalChoice").disabled=$("postalChoice").hidden=!catalog.postal_available;
   $("ozChoice").disabled=$("ozChoice").hidden=!catalog.ozon_available;
-  $("shippingChoice").hidden=!catalog.ozon_available&&!catalog.postal_available;
+  $("shippingChoice").hidden=false;
+  if(!buyerMap||(!ozSelection&&!prepaid()))resetShipping();
   if(!catalog.postal_available&&usingPost())resetShipping();
   if(!catalog.ozon_available&&usingOzon())resetShipping();
   if(website)syncLogin();
@@ -442,26 +445,34 @@ function showInquiry(c) {
   $("inquiryConsent").checked=false;
   interestRequestId=null;
   $("inquiryColor").textContent=c.name+" · "+(c.incoming ? "Скоро в наличии" : "Под заказ") +" · от "+money(c.price)+" за пластинку";
-  if (!$("inquiryContact").value) $("inquiryContact").value=catalog?.contact || "";
+  if (!$("inquiryContact").value) $("inquiryContact").value=$("contact").value||catalog?.contact||"";
   display("inquiry");
 }
 $("inquiryForm").onsubmit=async e=>{
   e.preventDefault();
   if(!interestColor || busy) return;
+  if(website&&(!catalog.email_verified||$("contact").value&&$("contact").value.trim().toLowerCase()!==$("inquiryContact").value.trim().toLowerCase())){
+    $("loginEmail").value=$("inquiryContact").value.trim();$("loginEmail").oninput();return openMail();
+  }
   busy=true;$("inquirySubmit").disabled=true;
   interestRequestId ||= crypto.randomUUID();
   try {
     const response=await api("inquiries",{
-      color:interestColor.id,contact:$("inquiryContact").value,consent_version:$("inquiryConsent").checked ? $("inquiryConsent").value : null,request_id:interestRequestId
+      arrival:true,color:interestColor.id,contact:$("inquiryContact").value,consent_version:$("inquiryConsent").checked ? $("inquiryConsent").value : null,request_id:interestRequestId
     });
     display("receipt");
     $("receiptTitle").textContent="Запрос №"+response.id;
     $("receiptText").textContent="Запрос по цвету «"+interestColor.name+
-      "» отправлен. Мы свяжемся с вами по указанному контакту.";
+      "» принят. О поступлении сообщим "+(website?"на почту.":"в Telegram.");
     $("receiptFiles").replaceChildren();
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;
     interestRequestId=null;
-  } catch(error) {$("status").textContent=error.message;}
+  } catch(error) {
+    $("status").textContent=error.message;
+    if(website&&error.message.includes("Подтвердите указанную почту")){
+      $("loginEmail").value=$("inquiryContact").value.trim();$("loginEmail").oninput();openMail();
+    }
+  }
   finally {busy=false;$("inquirySubmit").disabled=false;}
 };
 $("inquiryBack").onclick=()=>openShop();
@@ -624,6 +635,7 @@ $("form").onsubmit=async e=>{
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
+    if(!prepaid()&&ozSelection)payload.cdek_point=ozSelection.code;
     if(prepaid()){
       if(!buyerRate||!$("buyerPermit").checked)throw Error("Рассчитайте доставку перед оформлением.");
       payload.carrier=$("shippingMode").value;payload.oz_quote=buyerRate.token;
@@ -642,6 +654,7 @@ $("form").onsubmit=async e=>{
     extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
+    if(payload.cdek_point)$("receiptText").textContent+="\n"+$("buyerAddress").textContent;
     if(payload.carrier)$("receiptText").textContent+="\n"+carrierName(payload)+" · "+money(payload.expected_total)+" с доставкой.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
   } catch(error) {
@@ -666,7 +679,7 @@ async function loadInquiries(reset=true) {
       const row=document.createElement("div");row.className="journal-row";
       const info=document.createElement("div");
       const title=document.createElement("strong");title.textContent="№"+q.id+" · "+q.color;
-      const sub=document.createElement("small");sub.textContent=q.contact+" · "+q.created_at;
+      const sub=document.createElement("small");sub.textContent=q.contact+" · "+q.created_at+" · "+(q.arrival==null?"Ручная связь":q.arrival?"Уведомление отправлено":"Ждёт поступления");
       info.append(title,sub);
       const remove=button("Удалить",async()=>{
         if(!confirm("Удалить обработанный запрос №"+q.id+"?"))return;
@@ -744,7 +757,7 @@ const printQueue=(()=>{
   }
   function mark(keys,printed){
     return run(async()=>{
-      items=(await api("labels",{op:"mark",keys,printed})).items;draw();
+      items=(await api("labels",{op:"mark",keys,printed})).items;draw();refreshProduction();
       status.textContent=printed?"Отмечено как напечатанные · "+keys.length:"Этикетка возвращена в очередь.";
     });
   }
@@ -784,7 +797,51 @@ const printQueue=(()=>{
 })();
 
 let queueOrderId=null;
-function renderProduction(queue){
+function productionStats(queue,labels){
+  const stats=$("productionStats");
+  stats.replaceChildren();
+  const total=queue.reduce((n,o)=>n+o.quantity,0);
+  let seconds=0,partial=false;
+  for(const order of queue){
+    for(const i of [0,1]){
+      const raw=order.durations[i];
+      if(!raw){partial=true;continue;}
+      const [m,s=0]=String(raw).split(":").map(Number);
+      if(Number.isFinite(m+s))seconds+=(60*m+s)*order.quantity;
+    }
+  }
+  for(const [caption,value] of [
+    ["Заказов",queue.length],["Пластинок",total],["Вне очереди",queue.filter(o=>o.rush).length],
+    ["В работе",queue.filter(o=>o.stage==="production").length]]){
+    const cell=part(stats,"div","");part(cell,"strong",value);part(cell,"small",caption);
+  }
+  $("productionAudio").textContent=!queue.length?"":!seconds?"Длительность сторон пока не указана.":
+    "Музыка с учётом тиража · "+Math.floor(seconds/60)+" мин "+seconds%60+" с"+(partial?" · учтены только заполненные стороны":"");
+  for(const [key,caption] of [["work","Этикетки"],["ship","Ярлыки доставки"]]){
+    const b=$(key+"Print");
+    b.textContent=caption+" · "+labels.filter(x=>x.kind===key&&!x.printed).length;
+    b.onclick=()=>{
+      $("batchMode").value=key;
+      if($("printManager").open)printQueue.refresh();
+      else $("printManager").open=true;
+      $("printManager").scrollIntoView({block:"start"});
+    };
+  }
+}
+let productionEpoch=0;
+async function refreshProduction(){
+  if(!catalog?.admin||document.hidden||$("inventory").hidden||!$("productionManager").open)return;
+  const epoch=++productionEpoch;
+  try{
+    const result=await api("orders");
+    if(epoch===productionEpoch)renderProduction(result.production_queue||[],result.print_queue||[]);
+  }catch(e){if(epoch===productionEpoch)$("productionStatus").textContent=e.message;}
+}
+$("productionManager").ontoggle=refreshProduction;
+document.addEventListener("visibilitychange",refreshProduction);
+setInterval(refreshProduction,60000);
+function renderProduction(queue,labels=[]){
+  productionStats(queue,labels);
   const list=$("productionList");
   list.replaceChildren();
   const running=queue.filter(o=>o.stage==="production");
@@ -812,6 +869,8 @@ function renderProduction(queue){
       part(row,"small",[(o.rpm===33?"33⅓":"45")+" об/мин",...sides,o.sleeve&&"Конверт",o.label&&"Яблоко"].filter(Boolean).join(" · "));
       const paid=new Date(o.paid_at*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
       part(row,"small",[delivery[o.carrier],"Оплата "+paid+" МСК"].filter(Boolean).join(" · "));
+      const packages=labels.filter(x=>x.ref===o.id&&x.kind==="ship");
+      if(packages.length)part(row,"small","Коробок к сдаче · "+packages.length+" · ярлыков напечатано "+packages.filter(x=>x.printed).length);
       list.append(row);
     });
   }
@@ -825,7 +884,7 @@ async function loadOrders(reset=true) {
   $("ordersRefresh").disabled=true;$("ordersMore").disabled=true;
   try {
     const result=await api("orders"+(!reset && ordersCursor ? "?before="+ordersCursor : ""));
-    if (reset) {renderProduction(result.production_queue||[]);$("ordersList").replaceChildren();}
+    if (reset) {productionEpoch++;renderProduction(result.production_queue||[],result.print_queue||[]);$("ordersList").replaceChildren();}
     for (const o of result.orders) {
       const status=stageNames[o.stage] || (o.cancelled ? "Отменён" : o.completed_at ? "Выполнен" : o.paid ? "Оплачен" : "Ожидает оплаты");
       const row=button("",async()=>{
@@ -880,6 +939,7 @@ async function detail(id) {
     ...(o.offer_at_request ? ["Оферта при заявке · "+o.offer_at_request] : []),
     ...(!o.cancelled && !o.paid && o.expires_at ? [(o.reserved===false?"Без резерва · заявка до ":"Резерв до ")+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
     ...(o.promo_applied ? ["Промокод: "+o.promo_code+" · "+o.promo_percent+"%"] : []),
+    ...(o.cdek_point&&!o.pickup?["Выбран при заказе · СДЭК · "+[o.cdek_point.city,o.cdek_point.address,o.cdek_point.code].join(" · ")]:[]),
     "Скорость: "+(o.rpm||33)+" RPM",
     (o.tracklist_a?.length ? "A: "+o.tracklist_a.join("; ") : "A: треклист позже"),
     (o.tracklist_b?.length ? "B: "+o.tracklist_b.join("; ") : "B: треклист позже"),
@@ -1031,16 +1091,17 @@ async function openDelivery(id){
   display("delivery");$("deliveryOrder").textContent="Заказ №"+orderNumber(id);
   $("deliveryForm").hidden=true;
   const d=await api("delivery/"+id);
+  const preferred=!d.fields&&d.preferred?{city:d.preferred.city,pickup:d.preferred.address,pvz:d.preferred.code}:null;
   const fields={name:"deliveryName",phone:"deliveryPhone",city:"deliveryCity",pickup:"deliveryPickup"};
   for(const [key,element] of Object.entries(fields)){
-    $(element).value=d.fields?.[key]||(key==="phone"?"+7":"");$(element).readOnly=d.readonly;
+    $(element).value=d.fields?.[key]||preferred?.[key]||(key==="phone"?"+7":"");$(element).readOnly=d.readonly;
   }
   if(d.manager_url)$("deliveryManagerLink").href=d.manager_url;
   $("deliveryConsent").disabled=d.readonly;
   $("deliverySubmit").hidden=d.readonly;
   $("deliverySaved").textContent=d.readonly?"Заказ выполнен.":d.fields?"Данные сохранены. До завершения заказа их можно изменить.":"";
   if($("delivery").hidden)return;
-  const selection=picker=setupPickup(id,d);
+  const selection=picker=setupPickup(id,preferred?{...d,fields:preferred}:d);
   $("deliveryForm").hidden=false;
   $("deliveryForm").onsubmit=async event=>{
     event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySubmit").textContent="Оформляем…";$("deliverySaved").textContent="";
@@ -1444,6 +1505,7 @@ $("verifyCode").onclick=async()=>{
     $("loginEmail").oninput();syncLogin();$("mailDialog").close();
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
+    if(document.body.dataset.panel==="inquiry"){$("inquiryContact").value=$("contact").value;$("status").textContent="Почта подтверждена. Нажмите «Узнать о поступлении».";return;}
     if(document.body.dataset.panel==="profile")$("profileNav").click();
     else prices();
   }catch(e){$("mailStatus").textContent=e.message;}

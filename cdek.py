@@ -220,6 +220,22 @@ async def tile(data):
     return web.Response(body=raw,content_type="image/png")
 
 
+async def buyer(request):
+    """Only public pickup data, independent of any previous paid order."""
+    import shop
+    data=await shop.payload(request)
+    if data.get("op")=="tile":
+        return await tile(data)
+    if data.get("op")!="points":
+        raise web.HTTPBadRequest()
+    shop.limit_requests(shop.identity(request)["id"],"cdek-directory",12)
+    if not available():
+        await refresh()
+    if not available():
+        raise web.HTTPServiceUnavailable()
+    return web.Response(body=_bundle,content_type="application/json",headers={"Content-Encoding":"gzip"})
+
+
 async def lookup(request):
     import shop
     uid=shop.identity(request)["id"]

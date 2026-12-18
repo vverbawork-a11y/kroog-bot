@@ -24,11 +24,11 @@ def key(ref, kind, number=""):
     return f"{ref}-{kind}-{stamp}"
 
 
-def queue(db):
+def queue(db,production=None):
     import shop
     marks = {f"{r[0]}-{r[1]}-{r[2]}" for r in db.execute("SELECT ref,kind,stamp FROM label_prints")}
     items = []
-    for row in shop.production_queue(db):
+    for row in (shop.production_queue(db) if production is None else production):
         ref = row["id"]
         def add(kind, number=""):
             token = key(ref,kind,number)

@@ -23,15 +23,15 @@ function setupParcel(order){
 }
 
 function setupPickup(id,d){
-  const oz=d.ozon;
+  const oz=d.ozon,combined=oz?.combined;
   const root=oz?$(oz.buyer?"buyerMap":"ozMap"):$("pvzPicker"),city=oz?{}:$("deliveryCity"),address=oz?{}:$("deliveryPickup");
   const postal=oz?.postal;
   const label=postal?"Почты России":oz?"Ozon":"СДЭК";
-  const title=p=>p.city?p.city+", "+p.address:p.address;
-  const path=postal?"postal/buyer":oz?(oz.buyer?"ozon/buyer":"ozon/setup"):"delivery/"+id+"/cdek",abort=new AbortController();
-  let refresh,geoTimer;
+  const title=p=>(combined?names[p.service]+" · ":"")+(p.city?p.city+", "+p.address:p.address);
+  const path=combined?"cdek/buyer":postal?"postal/buyer":oz?(oz.buyer?"ozon/buyer":"ozon/setup"):"delivery/"+id+"/cdek",abort=new AbortController();
+  let refresh,geoTimer,postTimer,timer;
   const state={code:d.fields?.pvz,close(){
-    abort.abort();clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
+    abort.abort();clearTimeout(postTimer);clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
   }};
   root.replaceChildren();
   if(d.readonly)return state;
@@ -40,7 +40,7 @@ function setupPickup(id,d){
   }
   const toggle=btn(root,"",open),panel=part(root,"div","");
   toggle.className="openMap";panel.hidden=true;
-  const caption=()=>toggle.textContent=state.code?"Изменить пункт · "+state.code:"Выбрать пункт "+label+" на карте";
+  const caption=()=>toggle.textContent=state.code?"Изменить пункт · "+state.code:combined?"Выбрать пункт на общей карте":"Выбрать пункт "+label+" на карте";
   caption();
   city.oninput=address.oninput=()=>{state.code=null;caption();};
   const search=part(panel,"input","");search.placeholder="Город, улица, метро или код";search.type="search";
@@ -65,16 +65,101 @@ function setupPickup(id,d){
     btn(panel,"Искать в этой области",()=>{search.value="";clearTimeout(timer);loadPoints();});
   }
   const norm=s=>s.toLowerCase().replaceAll("ё","е").replace(/[,.-]/g," ").trim();
-  let points=[],results=[],center,z=13,chosen,geo,drag,timer;
+  let points=[],results=[],center,z=13,chosen,geo,drag;
   const pack=d.parcel,images=new Map();
   let busy=false,pending=true,geoSeq=0;
+  // Combine two nationwide directories with the postal lookup for this area.
+  const pools={}, hints={}, tabs={}, names={cdek:"СДЭК",ozon:"Ozon",postal:"Почта России"};
+  let active="all",lastArea="",areaEpoch=0,searchCenter=false;
+  const enabled=k=>k==="cdek"||!!oz?.services?.[k];
+  if(combined){
+    const choices=part(panel,"div","");choices.className="serviceTabs";panel.insertBefore(choices,search);
+    for(const k of ["all","cdek","ozon","postal"]){
+      if(k!=="all"&&!enabled(k))continue;
+      const t=tabs[k]=btn(choices,names[k]||"Все",()=>{
+        active=k;
+        for(const [key,tab] of Object.entries(tabs))tab.setAttribute("aria-pressed",String(key===k));
+        filter();scheduleArea();
+      });
+      t.dataset.service=k;t.setAttribute("aria-pressed",String(k===active));
+    }
+    search.placeholder="Город, улица, метро, индекс или код";
+    search.setAttribute("aria-label",search.placeholder);
+    const hint=part(panel,"small",enabled("postal")?"Для поиска отделений Почта получает округлённые координаты центра карты.":"Выберите пункт на карте или в списке.");
+    panel.insertBefore(hint,near);
+  }
+  function report(k,text){
+    hints[k]=text;loading.textContent=Object.values(hints).filter(Boolean).join(" · ");
+  }
+  function fill(k,rows){
+    pools[k]=rows.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+    for(const p of pools[k]){
+      p.service=k;
+      p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
+    }
+    points=[...(pools.cdek||[]),...(pools.ozon||[]),...(pools.postal||[])];
+  }
+  async function nationwide(k){
+    report(k,names[k]+" · загрузка…");
+    try{
+      const data=await api(k+"/buyer",{op:k==="cdek"?"points":"directory"});
+      if(abort.signal.aborted)return;
+      fill(k,Array.isArray(data)?data:data.points);
+      report(k,data.loading?"Ozon · список обновляется":"");
+      if(data.loading)refresh=setTimeout(()=>{if(!panel.hidden)nationwide(k);else pending=true;},20000);
+      filter(true);
+    }catch{
+      if(!abort.signal.aborted){report(k,names[k]+" · временно недоступно");pending=true;}
+    }
+  }
+  function scheduleArea(){
+    if(!combined||!enabled("postal")||!center||panel.hidden||abort.signal.aborted)return;
+    const code=search.value.trim();
+    const area=/^[1-9][0-9]{5}$/.test(code)?{code}:{lat:+center.lat.toFixed(2),lon:+center.lon.toFixed(2)};
+    const key=JSON.stringify(area);
+    if(key===lastArea)return;
+    clearTimeout(postTimer);lastArea=key;
+    const seq=++areaEpoch;
+    postTimer=setTimeout(async()=>{
+      if(abort.signal.aborted)return;
+      report("postal","Почта · поиск отделений…");
+      try{
+        const data=await api("postal/buyer",{op:"directory",...area});
+        if(seq!==areaEpoch||abort.signal.aborted)return;
+        fill("postal",data.points);
+        if(area.code&&data.points.length){center=data.points[0];z=15;searchCenter=true;}
+        report("postal","");filter(true);
+      }catch(e){
+        if(seq!==areaEpoch||abort.signal.aborted)return;
+        lastArea="";fill("postal",[]);filter(true);report("postal","Почта · "+e.message);
+      }
+    },500);
+  }
+  function combinedFilter(words){
+    const matches=words[0]?points.filter(p=>words.every(w=>p.key.includes(w))):points;
+    if(words[0]&&matches.length&&!searchCenter){
+      const ref=geo||center;
+      center=matches.reduce((best,p)=>distance(p,ref)<distance(best,ref)?p:best);
+      z=Math.max(z,14);searchCenter=true;
+    }
+    const pool=active==="all"?points:(pools[active]||[]);
+    results=words[0]?pool.filter(p=>words.every(w=>p.key.includes(w))||(searchCenter&&distance(p,center)<4)):pool;
+    if(!searchCenter&&!matches.length&&words[0])results=[];
+    if(!words[0]||searchCenter||/^\d{6}$/.test(search.value.trim()))scheduleArea();
+    draw();
+  }
   function open(){
+    if(combined&&website&&!catalog.email_verified){openMail();return;}
     panel.hidden=!panel.hidden;
-    clearTimeout(refresh);
+    if(!combined)clearTimeout(refresh);
     if(panel.hidden){caption();return;}
     toggle.textContent="Свернуть карту";
     center??={lat:55.752,lon:37.62};
     map.hidden=false;draw();
+    if(combined){
+      if(pending){pending=false;for(const k of ["cdek","ozon"])if(enabled(k))nationwide(k);}
+      scheduleArea();return;
+    }
     if(pending&&!busy)loadPoints();
   }
   let postalSeq=0;
@@ -157,6 +242,7 @@ function setupPickup(id,d){
   }
   search.oninput=()=>{
     geoSeq++;clearTimeout(geoTimer);
+    if(combined){searchCenter=false;areaEpoch++;clearTimeout(postTimer);lastArea="";}
     if(!geo)geoStatus.textContent="";
     clearTimeout(timer);
     if(postal){postalSeq++;chosen=null;card.hidden=true;filter();timer=setTimeout(loadPoints,450);return;}
@@ -166,6 +252,7 @@ function setupPickup(id,d){
     if(abort.signal.aborted||!center)return;
     if(!refreshing){chosen=null;card.hidden=true;}
     const words=norm(search.value).split(/\s+/);
+    if(combined)return combinedFilter(words);
     const hadResults=results.length;
     results=words[0]?points.filter(p=>(oz&&words.length===1&&String(p.code).toLowerCase().includes(words[0]))||words.every(w=>p.key.includes(w))):points;
     if(results.length&&words[0]&&(!refreshing||!hadResults)){
@@ -183,6 +270,7 @@ function setupPickup(id,d){
     card.replaceChildren();card.hidden=false;
     part(card,"strong",title(p));
     part(card,"small",[p.code,p.metro,p.hours].filter(Boolean).join(" · "));
+    if(combined)part(card,"small",p.service==="cdek"?"Оплата при получении. Данные получателя подтвердите после оплаты заказа.":p.service==="postal"?"До востребования · оплата вместе с заказом":"Оплата вместе с заказом · нужен аккаунт Ozon");
     if(!oz){
     const rate=part(card,"p","Стоимость уточнит мастерская. Доставка оплачивается при получении.");
     if(d.rates&&pack)api(path,{op:"quote",code:p.code}).then(({rate:r})=>{
@@ -234,6 +322,8 @@ function setupPickup(id,d){
       if(nearest.length>25)nearest.pop();
     }
     message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending||postal?"":"Пункты не найдены. Уточните город или улицу.";
+    if(combined&&results.length)message.textContent="Ближайшие пункты к центру карты";
+    if(combined&&!results.length&&!loading.textContent)message.textContent="В этой области пункты не найдены. Проверьте адрес или смените фильтр.";
     if(geo){
       const [x,y]=xy(geo);
       const here=part(layer,"span","");here.className="pvzHere";here.title="Вы здесь";
@@ -246,10 +336,12 @@ function setupPickup(id,d){
       const [x,y]=xy(p),a=x-left,b=y-top;
       if(a<0||a>w||b<0||b>h||marks.some(([u,v])=>Math.hypot(u-a,v-b)<26))continue;
       const marker=btn(layer,"",()=>select(p));marker.className=p===chosen?"selected":"";
+      if(combined){marker.dataset.service=p.service;marker.textContent={cdek:"С",ozon:"O",postal:"П"}[p.service];}
       marker.setAttribute("aria-label",title(p));position(marker,a,b);marks.push([a,b]);
     }
     for(const {p} of nearest){
       const row=btn(list,title(p),()=>select(p));
+      if(combined)row.dataset.service=p.service;
       part(row,"small",p.code+(geo?" · "+distance(geo,p).toFixed(1)+" км от вас":""));
     }
     list.scrollTop=0;
@@ -266,7 +358,11 @@ function setupPickup(id,d){
     const [x,y]=xy(center),size=256*2**z;
     center={lon:Math.max(-180,Math.min(180,(x+drag.clientX-e.clientX)/size*360-180)),
       lat:Math.max(-85,Math.min(85,Math.atan(Math.sinh(Math.PI*(1-2*(y+drag.clientY-e.clientY)/size)))*180/Math.PI))};
-    drag=null;layer.style.transform="";draw();
+    drag=null;layer.style.transform="";
+    if(combined){
+      if(search.value){search.value="";searchCenter=false;}
+      clearTimeout(timer);filter();scheduleArea();
+    }else draw();
   };
   window.addEventListener("resize",()=>{if(center)draw();},{signal:abort.signal});
   return state;

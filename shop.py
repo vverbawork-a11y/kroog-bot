@@ -43,7 +43,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-18-71"
+RELEASE = "2026-12-18-72"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -79,10 +79,29 @@ def setup():
             UNIQUE(user_id, request_id))""")
 
         inquiry_columns = {r[1] for r in db.execute("PRAGMA table_info(shop_inquiries)")}
+        if "arrival" not in inquiry_columns:
+            db.execute("ALTER TABLE shop_inquiries ADD COLUMN arrival INTEGER")
+        if "retry_at" not in inquiry_columns:
+            db.execute("ALTER TABLE shop_inquiries ADD COLUMN retry_at INTEGER DEFAULT 0")
         if "consent_version" not in inquiry_columns:
             db.execute("ALTER TABLE shop_inquiries ADD COLUMN consent_version TEXT")
         if "deleted_at" not in inquiry_columns:
             db.execute("ALTER TABLE shop_inquiries ADD COLUMN deleted_at INTEGER")
+        if "arrival" not in inquiry_columns:
+            # Import only still-waiting requests that identify a verified channel.
+            secret=os.getenv("KROOG_WEB_SECRET","").encode()
+            seen=set()
+            for q in db.execute("""SELECT q.* FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+                    WHERE c.stock=0 AND q.deleted_at IS NULL AND q.consent_version IS NOT NULL
+                    AND q.created_at>datetime('now','-90 days') ORDER BY q.id DESC""").fetchall():
+                key=(q["user_id"],q["color_id"])
+                if key in seen:
+                    continue
+                verified_mail=(len(secret)>=32 and q["user_id"]==-(1<<61)-int(
+                    verification.digest(secret,"email:"+q["contact"].lower())[:15],16))
+                if q["user_id"]>0 or verified_mail:
+                    db.execute("UPDATE shop_inquiries SET arrival=0 WHERE id=?",(q["id"],))
+                    seen.add(key)
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
         for name, declaration in (("pickup","INTEGER NOT NULL DEFAULT 0"), ("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
                                   ("cancel_reason", "TEXT"), ("cancelled_at", "INTEGER"),
@@ -256,6 +275,9 @@ def sweep_privacy(now=None):
                                    "OR o.completed_at<=?)", (now-30*DAY,)).fetchall()
         for row in delivery_rows:
             erase_delivery(db,row,now,"delivery_retention")
+        db.execute("""UPDATE shop_orders SET details=json_remove(details,'$.cdek_point')
+                   WHERE privacy_hold=0 AND cancelled=1 AND json_valid(details)
+                   AND details LIKE '%"cdek_point"%'""")
         # Remove recipient IDs from expired/deleted personal promo codes without
         # ever turning a personal promo into an active public promo.
         targets = db.execute("SELECT id,user_id FROM promotions WHERE user_id IS NOT NULL AND "
@@ -362,7 +384,7 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    if request.path.endswith("/cdek") or request.path in ("/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
+                    if request.path.endswith("/cdek") or request.path in ("/api/cdek/buyer","/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
                         limit_requests(user["id"],"cdek-map",240)
                     else:
                         maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
@@ -596,6 +618,13 @@ async def place(request):
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
                 )
+                if data.get("cdek_point"):
+                    if oz_token or data.get("carrier","cdek")!="cdek":
+                        raise web.HTTPBadRequest(text="Выберите одну службу доставки.")
+                    point=cdek.selected(data["cdek_point"],None)
+                    if any(not cdek.fits(point,box) for box in cdek.boxes(qty)):
+                        raise web.HTTPConflict(text="Этот пункт не подходит по весу. Измените пункт выдачи.")
+                    details["cdek_point"]={k:point[k] for k in ("code","address","city")}
                 if "limit_owner" in request:
                     details["reserve_owner"] = request["limit_owner"]
                 if totals["reserved"]:
@@ -629,6 +658,9 @@ async def inquiry(request):
     require_consent(data)
     color_id = number(data, "color", 1)
     contact = username_contact(data, request)
+    subscribe = data.get("arrival") is True
+    if subscribe and "web_guest" in request and not request.get("email_matches",lambda _:False)(contact):
+        raise web.HTTPForbidden(text="Подтвердите указанную почту для уведомления.")
     try:
         request_id = str(uuid.UUID(str(data.get("request_id"))))
     except (ValueError, TypeError):
@@ -645,6 +677,11 @@ async def inquiry(request):
             raise web.HTTPNotFound(text="Такого цвета нет в каталоге.")
         if color["stock"] > 0:
             raise web.HTTPConflict(text="Цвет появился в наличии — можно оформить заказ.")
+        if subscribe:
+            active=db.execute("""SELECT id FROM shop_inquiries WHERE user_id=? AND color_id=?
+                AND deleted_at IS NULL AND arrival=0""",(user["id"],color_id)).fetchone()
+            if active:
+                return web.json_response({"id":active["id"]})
         count = db.execute(
             "SELECT COUNT(*) FROM shop_inquiries WHERE user_id=? "
             "AND created_at > datetime('now', '-1 day')", (user["id"],)
@@ -652,8 +689,8 @@ async def inquiry(request):
         if count >= 5:
             raise web.HTTPTooManyRequests(text="Слишком много запросов за день. Напишите менеджеру напрямую.")
         result = db.execute(
-            "INSERT INTO shop_inquiries(user_id,color_id,contact,request_id,consent_version) VALUES(?,?,?,?,?)",
-            (user["id"], color_id, contact.strip(), request_id, CONSENT_VERSION)
+            "INSERT INTO shop_inquiries(user_id,color_id,contact,request_id,consent_version,arrival) VALUES(?,?,?,?,?,?)",
+            (user["id"], color_id, contact.strip(), request_id, CONSENT_VERSION,0 if subscribe else None)
         )
     return web.json_response({"id": result.lastrowid}, status=201)
 
@@ -692,7 +729,7 @@ async def manager_inquiries(request):
         raise web.HTTPBadRequest(text="Некорректный номер запроса.")
     with closing(database.get_connection()) as db:
         rows = db.execute(
-            "SELECT q.id,q.contact,q.created_at,q.notified,c.name AS color "
+            "SELECT q.id,q.contact,q.created_at,q.notified,q.arrival,c.name AS color "
             "FROM shop_inquiries q JOIN colors c ON c.id=q.color_id "
             "WHERE q.deleted_at IS NULL AND (?=0 OR q.id<?) ORDER BY q.id DESC LIMIT 6", (before,before)).fetchall()
         count = db.execute("SELECT COUNT(*) FROM shop_inquiries WHERE deleted_at IS NULL").fetchone()[0]
@@ -785,6 +822,7 @@ async def manager_orders(request):
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
         queue = production_queue(db) if not before else None
+        print_queue = print_labels.queue(db,queue) if not before else None
         count = db.execute("SELECT COUNT(*) FROM live_orders").fetchone()[0]
         active = db.execute("SELECT COUNT(*) FROM live_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
         test_count = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
@@ -803,7 +841,7 @@ async def manager_orders(request):
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
                            stage=stages[row["id"]], notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
                            completed_at=row["completed_at"]))
-    return web.json_response({"orders": orders, "production_queue":queue, "count": count, "active": active,
+    return web.json_response({"orders": orders, "production_queue":queue, "print_queue":print_queue, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
 
@@ -945,6 +983,8 @@ DELIVERY_FIELDS = {"name": 150, "phone": 32, "city": 100, "pickup": 250}
 
 
 def erase_delivery(db, row, now, reason):
+    db.execute("""UPDATE shop_orders SET details=json_remove(details,'$.cdek_point')
+                  WHERE id=? AND json_valid(details) AND details LIKE '%"cdek_point"%'""",(row["id"],))
     if db.execute("DELETE FROM oz_shipping WHERE ref=?",(row["id"],)).rowcount:
         privacy_event(db,now,"order",row["id"],row["user_id"],"delivery_contact",reason)
     d = db.execute("SELECT fields FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
@@ -1061,7 +1101,7 @@ async def customer_delivery(request):
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
+        return web.json_response(dict(delivery_state(d),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):
@@ -1458,6 +1498,35 @@ async def review_notifications(bot):
             db.execute("UPDATE reviews SET sent=1 WHERE order_id=? AND state=?", (ref,state))
 
 
+async def notify_arrivals(bot):
+    """One requested availability notice per verified subscription."""
+    now=int(time.time())
+    with closing(database.get_connection()) as db:
+        ids=db.execute("""SELECT q.id FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+            WHERE q.arrival=0 AND q.deleted_at IS NULL AND q.retry_at<=? AND c.stock>0
+            AND q.created_at>datetime('now','-90 days') ORDER BY q.id LIMIT 10""",(now,)).fetchall()
+    for entry in ids:
+        with closing(database.get_connection()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("""SELECT q.*,c.name FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+                WHERE q.id=? AND q.arrival=0 AND q.deleted_at IS NULL AND q.retry_at<=? AND c.stock>0""",
+                (entry["id"],now)).fetchone()
+            if not row:
+                continue
+            db.execute("UPDATE shop_inquiries SET retry_at=? WHERE id=?",(now+900,row["id"]))
+        message=f'В «Круге» появился винил цвета «{row["name"]}». Заказать пластинку можно на https://kroogvinyl.ru/ или в Mini App. Цвет не зарезервирован.'
+        try:
+            if row["user_id"]>0:
+                await bot.send_message(row["user_id"],message,parse_mode=None)
+            else:
+                await asyncio.to_thread(verification.mail_message,row["contact"],"Круг · винил в наличии",message)
+        except Exception as exc:
+            logging.warning("Restock %s pending (%s)",row["id"],type(exc).__name__)
+            continue
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE shop_inquiries SET arrival=? WHERE id=? AND deleted_at IS NULL",(int(time.time()),row["id"]))
+
+
 async def notify_orders(bot):
     while True:
         try:
@@ -1465,6 +1534,7 @@ async def notify_orders(bot):
             await review_notifications(bot)
             await profiles.notify(bot)
             await robopay.notify(bot)
+            await notify_arrivals(bot)
         except Exception as exc:
             logging.warning("Notification worker will retry (%s)", type(exc).__name__)
         await asyncio.sleep(5)
@@ -1573,6 +1643,7 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
     app.router.add_post("/api/labels",print_labels.handle)
     app.router.add_post(r"/api/orders/{id:\d+}/postal",ozon_checkout.manage)
