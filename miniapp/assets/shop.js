@@ -43,7 +43,7 @@ async function api(path,data) {
 // Legal documents stay inside the app; form state is not reset.
 const legalDialog=$("legalDialog"), legalFrame=$("legalFrame");
 document.addEventListener("click",event=>{
-  const link=event.target.closest('a[href="/privacy"],a[href^="/assets/consent.html"]');
+  const link=event.target.closest('a[href="/offer"],a[href="/privacy"],a[href^="/assets/consent.html"]');
   if(!link)return;
   event.preventDefault();
   legalFrame.src=link.getAttribute("href");

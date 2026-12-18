@@ -35,7 +35,7 @@ import finance
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-17-54"
+RELEASE = "2026-12-18-55"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1374,6 +1374,10 @@ def application(bot=None, *, website=None):
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
         })
+    async def offer(request):
+        return web.FileResponse(APP / "offer.html", headers={"Cache-Control": "no-store",
+                                "X-Content-Type-Options": "nosniff"})
+
     async def privacy(request):
         return web.FileResponse(APP / "privacy.html", headers={"Cache-Control": "no-store",
                                 "X-Content-Type-Options": "nosniff"})
@@ -1387,6 +1391,7 @@ def application(bot=None, *, website=None):
     app.router.add_get(r"/api/review-photo/{id:\d+}", review_photo)
     app.router.add_get("/", home)
     app.router.add_get("/privacy", privacy)
+    app.router.add_get("/offer", offer)
     app.router.add_get(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_post(r"/api/delivery/{id:\d+}", customer_delivery)
     app.router.add_get(r"/api/orders/{id:\d+}/delivery", manager_delivery)
