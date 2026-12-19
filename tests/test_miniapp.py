@@ -233,6 +233,34 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             saved = await self.client.get(url+"/artwork/"+key, headers=self.headers(42))
             self.assertEqual(await saved.read(), data)
 
+    async def test_audio_attached_by_side_private_and_bounded(self):
+        async def send(key, filename, content):
+            form = FormData()
+            form.add_field("payload", json.dumps(dict(self.params(), duration_b="0:02", rpm=45)))
+            form.add_field(key, content, filename=filename)
+            return await self.client.post("/api/orders", data=form, headers=self.headers(43))
+
+        wav = b"RIFF" + bytes(4) + b"WAVEfmt " + bytes(44)
+        for key, name, data in [("audio_a_31", "test.wav", wav), ("label_a", "test.wav", wav),
+                                ("audio_a_01", "test.jpg", wav), ("audio_b_01", "test.wav", b"bad")]:
+            self.assertEqual((await send(key, name, data)).status, 400)
+        from unittest.mock import patch
+        with patch("artwork.MAX_TOTAL", 32):
+            self.assertEqual((await send("audio_a_01", "test.wav", wav)).status, 413)
+        result = await send("audio_b_01", "test.wav", wav)
+        self.assertEqual(result.status, 201, await result.text())
+        path = "/api/orders/" + str((await result.json())["id"]) + "/artwork/audio_b_01"
+        self.assertEqual((await self.client.get(path, headers=self.headers(43))).status, 403)
+        self.assertEqual(await (await self.client.get(path, headers=self.headers(42))).read(), wav)
+
+    async def test_studio_module(self):
+        response = await self.client.get("/assets/builder.js")
+        self.assertEqual(response.status, 200)
+        module = await response.text()
+        self.assertIn("export function createStudio", module)
+        self.assertIn("return studioAPI", module)
+        self.assertNotIn("for(const i of textured)readyStock", module)
+
     async def test_artwork_order_is_saved_and_private(self):
         response = await self.submit(self.params())
         self.assertEqual(response.status, 201, await response.text())

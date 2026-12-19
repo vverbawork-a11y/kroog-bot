@@ -647,3 +647,20 @@ body:has(#studioDialog[open]){overflow:hidden}
 #studioResult:not([hidden]){position:absolute;inset:58px 0 0;background:#f4f3f6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:22px;z-index:1}
 #studioResult button,#studioResult a{border:0;border-radius:24px;padding:14px 18px;font:inherit;text-decoration:none;background:white;text-align:center;width:min(100%,320px);color:#291c30}
 #studioResult #pdfDownload{background:#291c30;color:white}
+
+/* The order preview shares the normal page scroll and safe areas. */
+body[data-building] #ambientBg{visibility:hidden}
+#checkoutStep{margin:0;padding:0;border:none;min-width:0}
+#builderStep{max-width:510px;margin:0 auto}
+#studioHost{position:relative;min-width:0}
+#builderStep .batch{margin:10px 0;border-top:1px solid #281c3022}
+#builderStep .batchLinks{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+#builderStep .package-details{padding:0;margin:0;max-width:100%;font-size:15px}
+#builderStep .package-details[open]{width:100%}
+#builderStep .package-details summary{cursor:pointer}
+#builderStep #addColor{font-size:15px;margin:0}
+#builderStep #changeColor{display:block;margin:10px auto}
+#buildStatus:empty{display:none}
+#buildStatus{margin:14px 0;text-align:center}
+#orderRecap{line-height:1.55;white-space:pre-line}
+#builderStep #toDelivery{margin:4px 0;min-height:50px}

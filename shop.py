@@ -44,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-19-76"
+RELEASE = "2026-12-19-77"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1199,7 +1199,7 @@ async def notify_once(bot):
                 from zoneinfo import ZoneInfo
                 message += datetime.fromtimestamp(order["expires_at"],ZoneInfo("Europe/Moscow")).strftime("\nРезерв до %d.%m %H:%M МСК")
             if o.get("sleeve") or o.get("label"):
-                message += f"\nМакеты прикреплены: {len(o.get('files') or {})}"
+                message += f"\nФайлов прикреплено: {len(o.get('files') or {})}"
             if o.get("promo_applied"):
                 message += f"\nПромокод: {o.get('promo_code', '')} ({o.get('promo_percent', '')}%)"
             message += f"\nСкорость: {o.get('rpm', 33)} RPM"
@@ -1563,6 +1563,21 @@ async def notify_orders(bot):
         await asyncio.sleep(5)
 
 
+def builder_module():
+    """Reuse the print studio in the buyer's page without a frame or extra requests."""
+    folder = APP / "assets" / "studio"
+    page = (folder / "index.html").read_text(encoding="utf-8")
+    style, body = page.split("<style>", 1)[1].split("</style>", 1)
+    style = style.replace(":root", ":host").replace("body{", ":host{")
+    markup = "<style>" + style + "</style>" + body.split("<script", 1)[0]
+    sources = [(folder / (name + ".js")).read_text(encoding="utf-8")
+               for name in ("print", "preview", "studio", "export", "bridge")]
+    return ("export function createStudio(host, config){\n"
+            "const mount={...config,root:host.shadowRoot||host.attachShadow({mode:'open'})};\n"
+            "mount.root.innerHTML=" + json.dumps(markup, ensure_ascii=False) + ";\n"
+            + "\n;\n".join(sources) + "\nreturn studioAPI;\n}").encode()
+
+
 def application(bot=None, *, website=None):
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[website, api_security] if website else [api_security])
     if not website:
@@ -1606,6 +1621,8 @@ def application(bot=None, *, website=None):
 
     scripts = {name:(APP/"assets"/name).read_bytes() for name in
                ("cdek.js","shop.js","shop.css","ambient.js","brand.css","typography.js")}
+
+    scripts["builder.js"] = builder_module()
 
     async def startup_asset(request):
         name = request.path.rsplit("/",1)[1]

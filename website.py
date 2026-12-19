@@ -22,7 +22,7 @@ PUBLIC = {
 # Paired limits use a normalised address. Never use that alone for permissions.
 OWNER_EMAIL = os.getenv("KROOG_WEB_ADMIN_EMAIL", "v.verba.work@gmail.com").strip().lower()
 MANAGER = {
-    "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z_]+)?)?|promos|inquiries|privacy/journal)"),
+    "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z0-9_]+)?)?|promos|inquiries|privacy/journal)"),
     "POST": re.compile(r"/api/(backups|labels|ozon/setup|postal/quote|postal/setup|stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|postal|ozon|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
 }
 

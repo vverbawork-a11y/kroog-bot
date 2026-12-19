@@ -8,7 +8,7 @@ function startBackground() {
   const fallback = () => backdrop.classList.remove("is-playing");
   let pending = false;
   const play = () => {
-    if (motion?.matches || navigator.connection?.saveData || document.hidden || pending) return;
+    if (document.body.dataset.building || motion?.matches || navigator.connection?.saveData || document.hidden || pending) return;
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -26,6 +26,9 @@ function startBackground() {
   document.addEventListener("pointerdown", () => { if (video.paused) play(); }, {passive:true});
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) { video.pause(); fallback(); } else play();
+  });
+  document.addEventListener("buildervisibility",()=>{
+    if(document.body.dataset.building)video.pause();else play();
   });
   window.addEventListener("pageshow", play);
   motion?.addEventListener?.("change", () => {

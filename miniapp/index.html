@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-19-76">
+<meta name="kroog-release" content="2026-12-19-77">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=76">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=77">
 
 
 <script defer src="/assets/cdek.js?v=76"></script>
-<script defer src="/assets/shop.js?v=76"></script>
-<script async src="/assets/ambient.js?v=15" onload="if(window.kroogStarted)startBackground()"></script>
+<script defer src="/assets/shop.js?v=77"></script>
+<script async src="/assets/ambient.js?v=77" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
@@ -77,36 +77,30 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 </div><button type="button" class="text-back" id="returnMix" hidden>← Вернуться к тиражу</button><div id="colors" class="grid"></div>
 <form id="form" hidden>
-<h2 id="selectedName"></h2>
-<button type="button" id="changeColor" class="text-back">← Другой цвет</button>
-<details class="package-details">
-<summary>Базовая комплектация</summary>
-<ul>
-<li>Пластинка выбранного цвета</li>
-<li>Белая центральная этикетка пластинки</li>
-<li>Белый или чёрный внешний конверт</li>
-<li>Внутренний антистатический бумажный конверт</li>
-<li>Внешний прозрачный защитный конверт</li>
-</ul>
-</details>
-<div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
+<div id="builderStep">
+<div id="studioHost"></div>
+<div class="batch"><div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
 <div id="extraColors"></div>
-<div class="volumeNote"><p>От 10 шт. — скидка 5%</p><p>От 25 шт. — скидка 10%</p></div>
-<button class="text-back" type="button" id="addColor">＋ Добавить другой цвет</button>
-<fieldset class="audio-setup" id="audioSetup">
-<legend>Скорость записи</legend>
-<div class="rpm-switch" role="radiogroup" aria-label="Скорость записи">
-<label><input type="radio" name="rpm" value="33" checked><span><strong>33⅓ RPM</strong><small>До 16 минут на сторону<br><b class="rpm-album">Подходит для <i>альбомов</i></b></small></span></label>
-<label><input type="radio" name="rpm" value="45"><span><strong>45 RPM</strong><small>До 11 минут на сторону<br><b>Подходит для синглов</b></small></span></label>
+<div class="batchLinks"><button type="button" id="addColor" class="text-back">＋ Ещё цвет</button>
+<details class="package-details"><summary>Состав и цены</summary>
+<div id="audioSetup">
+<p>Включены белые яблоки, внешний конверт, внутренний антистатический и прозрачный защитный конверты.</p>
+<p>Цветная печать яблока с вашим дизайном<br><b id="labelPrice"></b><br>Яблоком называют центральную этикетку пластинки.</p>
+<p>Цветная печать конверта с вашим дизайном<br><b id="sleevePrice"></b></p>
+<p>От 10 шт. скидка 5%, от 25 шт. — 10%.</p>
+<p id="rpmTime">Обе скорости доступны в конструкторе.<br>33⅓ RPM · До 16 минут на сторону<br><b>Подходит для <i>альбомов</i></b><br>45 RPM · До 11 минут на сторону<br><b>Подходит для синглов</b></p>
+<button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о скоростях</button>
+</div></details></div>
+<input type="checkbox" id="sleeve" hidden><input type="checkbox" id="label" hidden>
 </div>
-<p class="rpm-time" id="rpmTime">Обе скорости обеспечивают качественное звучание.<br><button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о различиях — в FAQ</button></p>
-</fieldset>
-<div class="options-label">Дополнительно</div>
-<label class="line"><span>Цветная печать конверта с вашим дизайном<small id="sleevePrice"></small></span><input type="checkbox" id="sleeve"></label>
-<label class="line"><span>Цветная печать яблока с вашим дизайном<small class="option-note">Яблоком называют центральную этикетку пластинки.</small><small id="labelPrice"></small></span><input type="checkbox" id="label"></label>
+<p id="buildStatus" class="help" role="status"></p>
+<button type="button" class="action" id="toDelivery" disabled>К доставке</button>
+<button type="button" class="text-back" id="changeColor">← В каталог</button>
+</div>
+<fieldset id="checkoutStep" disabled hidden>
+<button type="button" id="toBuilder" class="text-back">← К пластинке</button>
+<p id="orderRecap"></p>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
-<button type="button" class="studio-button" id="design">Конструктор пластинки</button>
-<small id="designSummary" class="help" role="status">Яблоки и конверт · по желанию</small>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
 <button id="orderLogin" type="button" class="text-back" hidden>Войти по почте</button>
 <div id="personalOffers" hidden></div>
@@ -135,12 +129,13 @@ window.kroogTimer=setTimeout(()=>{
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
-<p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p>
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p>
+<p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p><button class="action" id="submit">Оформить заказ</button>
-<p class="checkout-note">После заказа менеджер свяжется с вами, чтобы получить музыку и недостающие материалы, согласовать детали и оплату.</p>
+<p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">После согласования — полная предоплата. Доставку СДЭК вы оплачиваете отдельно при получении. Самовывоз по договорённости.</p>
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
+</fieldset>
 </form>
 </section>
 <section id="inquiry" hidden>
@@ -216,8 +211,8 @@ window.kroogTimer=setTimeout(()=>{
 </article>
 <article class="faq-item">
 <h2>5. Как оформить заказ и передать музыку?</h2>
-<p>Всё просто! Выберите цвет пластинки, количество, скорость воспроизведения и дополнительные опции. Затем оставьте контакт и отправьте заявку.</p>
-<p>Передавайте музыку и изображения, на использование которых для изготовления тиража у вас есть права или разрешение правообладателя.</p><p>После оформления с вами свяжется менеджер, которому вы сможете передать аудиофайлы и макеты оформления, а также согласовать сроки, стоимость и детали изготовления.</p>
+<p>Выберите цвет, укажите тираж и скорость. В разделе «Музыка» добавьте треки отдельно для сторон A и B или вставьте ссылку на папку. Общий размер треков и макетов — до 80 МБ. Нажмите «К доставке», чтобы указать контакты и применить промокод.</p>
+<p>Передавайте музыку и изображения, на использование которых для изготовления тиража у вас есть права или разрешение правообладателя.</p><p>После оформления менеджер свяжется с вами для согласования деталей.</p>
 </article>
 <article class="faq-item" id="faqProduction">
 <h2>6. Сколько времени занимает изготовление пластинки?</h2>
@@ -429,6 +424,6 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" id="verifyCode">Подтвердить</button></div>
 <p class="help" id="mailStatus" role="status"></p></div>
 </dialog><dialog id="studioDialog" class="legal-dialog" aria-label="Конструктор пластинки">
-<div id="studioBar"><button type="button" id="studioBack">Назад</button><span id="studioMsg" role="status"></span><button type="button" id="studioApply" hidden>В заказ</button></div>
+<div id="studioBar"><button type="button" id="studioBack">Назад</button><span id="studioMsg" role="status"></span></div>
 <div id="studioResult" hidden><p id="pdfInfo" role="status"></p><a id="pdfDownload" hidden>Скачать</a><button type="button" id="pdfShare" hidden>Поделиться</button><button type="button" id="pdfBack">К макету</button></div>
 <iframe id="studioFrame" title="Конструктор" allow="web-share" referrerpolicy="no-referrer"></iframe></dialog><dialog id="legalDialog" class="legal-dialog" aria-label="Документ"><div class="legal-toolbar"><button type="button" id="legalClose">Назад</button></div><iframe id="legalFrame" title="Документ" src="about:blank"></iframe></dialog></body></html>

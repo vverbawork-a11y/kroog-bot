@@ -11,14 +11,25 @@ const panels = ["shop","finance","inventory","about","receipt","inquiry","works"
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
 let activePromo = null, promoEpoch = 0;
-let picker;
+let picker,builder,loadingStudio,preparing=false;
+const builderPath=document.currentScript.src.replace("/shop.js","/builder.js");
+function studioModule(){
+  return loadingStudio ||= import(builderPath).catch(error=>{loadingStudio=null;throw error;});
+}
+function syncBuilder(){
+  const show=document.body.dataset.panel==="shop"&&!$("form").hidden&&!$("builderStep").hidden;
+  if(show===!!document.body.dataset.building)return;
+  if(show)document.body.dataset.building="1";
+  else{delete document.body.dataset.building;builder?.pause();}
+  document.dispatchEvent(new Event("buildervisibility"));
+}
 function display(panel) {
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   if(panel!=="finance")$("finReport").replaceChildren();
-  document.body.dataset.panel=panel;
+  document.body.dataset.panel=panel;syncBuilder();
   for (const name of panels) $(name).hidden = name !== panel;
   for (const [id,name] of [["shopNav","shop"],["aboutNav","about"],["worksNav","works"],["faqNav","faq"],["stockNav","inventory"]]) {
     $(id).setAttribute("aria-current",String(name === panel));
@@ -35,6 +46,7 @@ async function api(path,data) {
   try {
     const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
       headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
+    if(response.status===413&&isForm)throw Error("Файлы слишком большие. Вернитесь к пластинке и укажите ссылку на музыку.");
     if (!response.ok) throw new Error(response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240));
     return await response.json();
   } catch(e) {
@@ -79,8 +91,9 @@ function lines(){
 }
 function colourLabel(c){return c.name+" · "+money(c.price)+" за шт. · в наличии "+c.stock;}
 function drawExtras(){
-  $("firstLabel").textContent=extras.length?colourLabel(color):"Количество";
-  $("selectedName").textContent=extras.length?"Состав тиража":color.name+" · доступно к заказу "+color.stock+" шт.";
+  builder?.availability();
+  $("firstLabel").textContent=extras.length?colourLabel(color):"Тираж · до "+color.stock+" шт.";
+
   $("changeColor").hidden=extras.length>0;
   $("firstColor").classList.toggle("single",!extras.length);
   $("extraColors").replaceChildren();
@@ -103,6 +116,7 @@ function drawExtras(){
 }
 function pick(mode){
   picking=mode;$("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
+  syncBuilder();
   for(const b of $("colors").children){
     const id=Number(b.dataset.id);
     b.hidden=id===color.id||extras.some(x=>x.color===id)||!catalog.colors.some(x=>x.id===id&&x.stock>0);
@@ -114,7 +128,7 @@ function stopPick(){
   for(const b of $("colors").children)b.hidden=false;
 }
 $("addColor").onclick=()=>pick("add");
-$("returnMix").onclick=()=>{stopPick();$("colors").hidden=true;$("form").hidden=false;prices();};
+$("returnMix").onclick=()=>{stopPick();$("colors").hidden=true;$("form").hidden=false;syncBuilder();prices();};
 const removeFirst=button("Убрать",()=>{
   const next=extras.shift();$("qty").value=next.quantity;
   choose(catalog.colors.find(c=>c.id===next.color),true);
@@ -149,7 +163,7 @@ function shippingChoice(point=null){
   $("buyerPhoneLabel").textContent=usingPost()?"Телефон получателя":"Телефон из аккаунта Ozon";
   $("shippingNote").textContent=prepaid()?"После согласования вы оплачиваете изготовление и доставку вместе.":point?"СДЭК · оплата при получении. После оплаты заказа подтвердите пункт и данные получателя.":"Без выбора пункта оформим заказ со СДЭК. Пункт и данные получателя можно подтвердить после оплаты заказа. СДЭК оплачивается при получении. Самовывоз по договорённости.";
   if(prepaid()&&website&&!catalog.email_verified)openMail();
-  if(!buyerMap){
+  if(!buyerMap&&!$("checkoutStep").hidden&&(!website||catalog.email_verified)){
     buyerMap=setupPickup(null,{ozon:{buyer:true,combined:true,services:{postal:catalog.postal_available,ozon:catalog.ozon_available},select(p){
       if(p.service)$("shippingMode").value=p.service;
       shippingChoice(p);
@@ -280,6 +294,12 @@ function prices() {
   if (!color) return;
   const items=lines();
   clearTimeout(policyTimer);const epoch=++policyEpoch;lastQuote=null;
+  $("toDelivery").textContent="К доставке";
+  if(items.some(x=>x.quantity>catalog.colors.find(c=>c.id===x.color)?.stock)){
+    $("reserveInfo").textContent=$("buildStatus").textContent="Тираж больше остатка. Уменьшите количество.";
+    $("total").textContent="—";return;
+  }
+  if($("buildStatus").textContent.startsWith("Тираж больше"))$("buildStatus").textContent="";
   if(items.some(x=>!Number.isInteger(x.quantity)||x.quantity<1)){
     $("total").textContent="—";$("reserveInfo").textContent="Проверьте количество.";return;
   }
@@ -291,7 +311,7 @@ function prices() {
     if($("rush").checked)unit=Math.round(unit*(100+catalog.rush)/100);
     return sum+line.quantity*unit;
   },0);
-  if(!choosing){
+  if(!choosing&&!$("checkoutStep").hidden){
     $("reserveInfo").textContent=qty>10?conditions({reserved:false}):"Проверяем условия резерва…";
     policyTimer=setTimeout(async()=>{
       try{
@@ -309,13 +329,16 @@ function prices() {
   const raw = subtotal*pct/100;
   const discount = raw % 1 === 0.5 && Math.floor(raw)%2===0 ? Math.floor(raw):Math.round(raw);
   $("total").textContent = money(subtotal-discount);
+  $("toDelivery").textContent="К доставке · "+$("total").textContent;
   $("discount").textContent = pct ? (promoWins ? "Промокод "+activePromo.code : "Скидка за тираж")+" "+pct+"% · −"+money(discount):"";
   if (activePromo) $("promoMessage").textContent = promoWins
     ? "Промокод применён. Скидка "+activePromo.percent+"%."
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
+  if(preparing&&fromClick)return;
   const entering=fromClick && choosing;
+  if(entering)setStep(false);
   if(fromClick && picking==="add"){extras.push({color:c.id,quantity:1});c=color;}
 
   if (fromClick) {stopPick();choosing=false;requestId=null;}
@@ -326,11 +349,13 @@ function choose(c, fromClick=false) {
   color = c;
   for (const b of $("colors").children) b.setAttribute("aria-pressed",String(Number(b.dataset.id)===c.id));
   $("qty").max = c.stock;
-  $("qty").value = Math.min(c.stock,Math.max(1,Number($("qty").value)));
+  if(entering&&!extras.length)$("qty").value=1;
   $("form").hidden = choosing;
   drawExtras();
   prices();
-  if(entering && website && !catalog.email_verified)openMail();
+  syncBuilder();
+  if(!choosing&&!$("builderStep").hidden)mountBuyer();
+  if(choosing)studioModule().catch(()=>{});
   if (fromClick) {
     requestAnimationFrame(()=>{
       // Form replaces the catalogue at the same scroll position, not below it.
@@ -427,14 +452,20 @@ async function load() {
   // One continuous gallery: in stock, on the way, unavailable.
   for (const c of catalog.colors) $("colors").append(makeTile(c,c.stock>0));
   if (available.length) {
-    const existing=available.find(c=>c.id===color?.id)||available[0];
+    const chosen=available.find(c=>c.id===color?.id);
+    if(!choosing&&color&&!chosen){
+      choosing=true;extras=[];setStep(false);
+      $("status").textContent="Этот цвет закончился. Выберите другой.";
+    }
+    const existing=chosen||available[0];
     choose(existing);
   }
   else {
-    color=null;choosing=true;
+    color=null;choosing=true;setStep(false);
     $("colors").hidden=false;$("colorHeading").hidden=false;$("form").hidden=true;
     $("stockHint").hidden=false;
     $("colors").hidden=false;
+    syncBuilder();
     // All unavailable colours remain visible and can be requested.
 
   }
@@ -622,19 +653,90 @@ $("promoAdminForm").onsubmit=async event=>{
 };
 
 const ARTWORK_NAMES={label_a:"Яблоко A",label_b:"Яблоко B",sleeve_front:"Лицо",sleeve_back:"Оборот"};
-const studioDialog=$("studioDialog"),studioFrame=$("studioFrame"),applyArt=$("studioApply");
+const studioDialog=$("studioDialog"),studioFrame=$("studioFrame");
 let prepared={files:{},black:false},studioEpoch=0;
-const groupFor=key=>key.startsWith("label_")?"label":"sleeve";
-function printSummary(){
-  const titles=Object.keys(prepared.files).filter(k=>$(groupFor(k)).checked).map(k=>ARTWORK_NAMES[k]);
-  if(!$("sleeve").checked)titles.push((prepared.black?"Чёрный":"Белый")+" с окном");
-  $("designSummary").textContent=titles.join(" · ")||"Макеты можно передать позже";
+function setStep(checkout){
+  $("builderStep").hidden=checkout;
+  $("checkoutStep").hidden=$("checkoutStep").disabled=!checkout;
+  syncBuilder();
 }
+// Legacy, non-atlas stock keeps its own id, name and price.
+function stockIndex(c){return c.atlas??(32+c.id);}
+function availableStock(atlas){
+  return catalog.colors.find(c=>stockIndex(c)===atlas&&c.stock>0&&!extras.some(line=>line.color===c.id));
+}
+function changeStock(atlas,label,sleeve){
+  const next=availableStock(atlas);
+  if(!next)return;
+  if(next.id===color.id&&label===$("label").checked&&sleeve===$("sleeve").checked)return;
+  requestId=null;
+  $("label").checked=label;$("sleeve").checked=sleeve;
+  if(color.id!==next.id){
+    color=next;$("qty").max=color.stock;drawExtras();
+    for(const tile of $("colors").children)tile.setAttribute("aria-pressed",String(Number(tile.dataset.id)===color.id));
+  }
+  $("buildStatus").textContent="";prices();
+}
+async function mountBuyer(){
+  const node=$("studioHost"),next=$("toDelivery");
+  try{
+    if(!builder){
+      next.disabled=true;$("buildStatus").textContent="Загружаем конструктор…";
+      const {createStudio}=await studioModule();
+      if(choosing||!color||builder)return;
+      builder=createStudio(node,{atlas:stockIndex(color),
+        legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
+        available:availableStock,change:changeStock,
+        costs:"Печать за штуку · яблоки +"+money(catalog.label)+" · конверт +"+money(catalog.sleeve)});
+    }else{
+      builder.availability();builder.choose(stockIndex(color));
+    }
+    $("buildStatus").textContent="";next.disabled=false;
+  }catch(error){
+    $("buildStatus").textContent="Не удалось загрузить конструктор. ";
+    $("buildStatus").append(button("Повторить",mountBuyer));
+    next.disabled=true;
+  }
+}
+$("toDelivery").onclick=async()=>{
+  if(!builder||preparing||busy||choosing)return;
+  if(!$("form").reportValidity())return;
+  if($("studioHost").shadowRoot.querySelector("dialog[open]"))return;
+  preparing=true;
+  $("studioHost").inert=true;$("toDelivery").disabled=$("addColor").disabled=true;
+  $("buildStatus").textContent="Готовим заказ…";
+  try{
+    const design=await builder.apply();
+    $("buildStatus").textContent="";
+    if(!design||choosing||document.body.dataset.panel!=="shop")return;
+    if(design.atlas!==stockIndex(color)||!availableStock(design.atlas))throw Error("Проверьте выбранный цвет.");
+    if(!$("form").reportValidity())return;
+    prepared=design;requestId=null;
+    const music=Object.keys(design.tracks).length;
+    $("orderRecap").textContent=[
+      lines().map(x=>catalog.colors.find(c=>c.id===x.color).name+" × "+x.quantity).join(", ")+" · "+(design.speed===45?"45":"33⅓")+" RPM",
+      Object.keys(design.files).map(k=>ARTWORK_NAMES[k]).join(" · "),
+      design.info.audio_link?"Музыка по ссылке":music?"Треков прикреплено · "+music:""
+    ].filter(Boolean).join("\n");
+    setStep(true);window.scrollTo(0,0);
+    if(website&&!catalog.email_verified)openMail();
+    else if(!buyerMap)resetShipping();
+    prices();
+  }catch(e){$("buildStatus").textContent=e.message;}
+  finally{preparing=false;$("studioHost").inert=false;$("toDelivery").disabled=$("addColor").disabled=false;}
+};
+$("toBuilder").onclick=()=>{
+  if(busy)return;
+  setStep(false);prices();window.scrollTo(0,0);
+};
 function orderBody(payload){
+  const data={...payload,...prepared.info,window_sleeve:prepared.black?"black":"white"};
+  const files=Object.entries({...prepared.files,...prepared.tracks});
+  if(!files.length)return data;
   const form=new FormData();
-  form.append("payload",JSON.stringify({...payload,window_sleeve:prepared.black?"black":"white"}));
-  for(const [key,file] of Object.entries(prepared.files))if(payload[groupFor(key)])form.append(key,file,file.name);
-  return [...form.keys()].length>1?form:{...payload,window_sleeve:prepared.black?"black":"white"};
+  form.append("payload",JSON.stringify(data));
+  for(const [key,file] of files)form.append(key,file,file.name);
+  return form;
 }
 async function artBlob(id,key){
   const response=await fetch("/api/orders/"+id+"/artwork/"+key,{
@@ -643,7 +745,7 @@ async function artBlob(id,key){
   return response.blob();
 }
 $("form").addEventListener("reset",()=>{
-  prepared={files:{},black:false};$("designSummary").textContent="Яблоки и конверт · по желанию";
+  prepared={files:{},black:false};builder?.reset();setStep(false);
 });
 $("studioBack").onclick=()=>studioDialog.close();
 let pdfEpoch=0,pdfURL="";
@@ -675,13 +777,13 @@ async function savePDF(k,make){
 studioDialog.onclose=()=>{
   if(studioDialog.open)return;
   hidePDF();
-  studioEpoch++;studioFrame.onload=null;studioFrame.src="about:blank";applyArt.onclick=null;
+  studioEpoch++;studioFrame.onload=null;studioFrame.src="about:blank";
 };
 async function openStudio(order){
   hidePDF();
   const epoch=++studioEpoch,manager=Boolean(order),msg=$("studioMsg");
   const live=()=>studioDialog.open&&epoch===studioEpoch;
-  applyArt.hidden=true;studioFrame.style.visibility="hidden";
+  studioFrame.style.visibility="hidden";
   msg.textContent="Открываем макеты…";studioDialog.showModal();
   try{
     const files={};
@@ -693,43 +795,24 @@ async function openStudio(order){
         if(!live())return;
         files[key]=new File([blob],name,{type:/png$/i.test(name)?"image/png":"image/jpeg"});
       }
-    }else Object.assign(files,prepared.files);
-    const atlas=manager?catalog.colors.find(c=>c.name===order.color)?.atlas:color.atlas;
-    const speed=manager?order.rpm:Number(document.querySelector('input[name="rpm"]:checked').value);
-    const black=manager?order.window_sleeve==="black":prepared.black;
+    }
+    const atlas=catalog.colors.find(c=>c.name===order.color)?.atlas;
+    const speed=order.rpm,black=order.window_sleeve==="black";
     studioFrame.onload=async()=>{
       if(!live())return;
       try{
         const app=studioFrame.contentWindow.printStudio;
         await app.open({files,atlas,speed,black,manager,savePDF});
         if(!live())return;
-        msg.textContent=manager?(order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id)):"Музыка только для примерки";
+        msg.textContent=order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id);
         studioFrame.style.visibility="visible";
-        applyArt.hidden=manager;
-        if(manager)return;
-        applyArt.onclick=async()=>{
-          applyArt.disabled=true;studioFrame.inert=true;msg.textContent="Готовим макеты…";
-          try{
-            const design=await app.apply();
-            if(!live())return;
-            if(!design){msg.textContent="Проверьте качество картинок";return;}
-            if(design.atlas!==atlas&&!confirm("Цвет для примерки отличается. В заказе останется "+color.name+". Сохранить макеты?")){msg.textContent="Цвет выбирается в заказе";return;}
-            for(const group of ["sleeve","label"]){
-              const has=files=>Object.keys(files).some(k=>groupFor(k)===group);
-              if(has(design.files)||has(prepared.files))$(group).checked=has(design.files);
-            }
-            document.querySelector('input[name="rpm"][value="'+design.speed+'"]').checked=true;
-            prepared=design;requestId=null;printSummary();prices();studioDialog.close();
-          }catch(e){if(live())msg.textContent=e.message||"Не удалось сохранить макеты";}
-          finally{if(live()){applyArt.disabled=false;studioFrame.inert=false;}}
-        };
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
-    applyArt.disabled=false;studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=76";
+    studioFrame.inert=false;
+    studioFrame.src="/assets/studio/index.html?v=77";
   }catch(e){if(live())msg.textContent=e.message;}
 }
-$("design").onclick=()=>{if(color&&!busy)openStudio(null);};
+
 $("proof").onclick=async()=>{
   if(!catalog?.admin)return;
   try{await detail(0);}catch(e){$("ordersStatus").textContent=e.message;}
@@ -741,10 +824,13 @@ function printFiles(o){
     const b=button("Открыть в конструкторе",()=>openStudio(o));b.className="studio-button";root.append(b);
     if(keys.some(k=>!/[.](png|jpe?g)$/i.test(o.files[k].name)))part(root,"small","В предпросмотре только JPG и PNG. Остальные файлы скачайте отдельно.");
   }
+  const audio=Object.keys(o.files||{}).filter(key=>/^audio_[ab]_\d{2}$/.test(key)).sort();
+  keys.push(...audio);
   if(!keys.length)return;
-  const more=part(root,"details","");part(more,"summary","Исходники · "+keys.length);
+  const more=part(root,"details","");part(more,"summary","Файлы заказа · "+keys.length);
   for(const key of keys){
-    const b=button("Скачать · "+ARTWORK_NAMES[key],async()=>{
+    const title=ARTWORK_NAMES[key]||key.slice(6,7).toUpperCase()+key.slice(-2)+" · "+o.files[key].name;
+    const b=button("Скачать · "+title,async()=>{
       b.disabled=true;
       try{
         const url=URL.createObjectURL(await artBlob(o.id,key));
@@ -762,9 +848,10 @@ $("rpmFaqLink").onclick=()=>{
   requestAnimationFrame(()=>$("faqSpeed").scrollIntoView({block:"start",behavior:"auto"}));
 };
 $("form").oninput=event=>{
+  if(event.target.id==="studioHost")return;
   requestId=null;promoEpoch++;
   if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
-  if(["label","sleeve"].includes(event.target.id))printSummary();
+
   if(event.target.id==="promoCode") activePromo=null;
   if(!activePromo) $("promoMessage").textContent="";
   prices();
@@ -773,7 +860,11 @@ $("minus").onclick=()=>{$("qty").stepDown();requestId=null;prices();};
 $("plus").onclick=()=>{$("qty").stepUp();requestId=null;prices();};
 $("form").onsubmit=async e=>{
   e.preventDefault();if (!color || busy) return;
+  if($("checkoutStep").hidden)return $("toDelivery").click();
   if(website && !catalog.email_verified)return openMail();
+  if(!prepared.speed||prepared.atlas!==stockIndex(color)){
+    setStep(false);mountBuyer();return;
+  }
   busy=true;$("submit").disabled=true;
   $("submit").textContent="Оформляем…";$("orderStatus").textContent="Отправляем заказ…";
   try {
@@ -782,7 +873,7 @@ $("form").onsubmit=async e=>{
       if(!await applyPromo()) {$("promoEntry").open=true;return;}
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
-      rpm:Number(document.querySelector('input[name="rpm"]:checked')?.value||33)};
+      rpm:prepared.speed};
     if(!prepaid()&&ozSelection)payload.cdek_point=ozSelection.code;
     if(prepaid()){
       if(!buyerRate||!$("buyerPermit").checked)throw Error("Рассчитайте доставку перед оформлением.");
@@ -1203,8 +1294,12 @@ async function detail(id) {
     try {await api("orders/"+id+"/cancel",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
 }
-async function openShop(){stopPick();extras=[];$("qty").value=1;choosing=true;display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
-$("changeColor").onclick=openShop;$("shopNav").onclick=openShop;$("back").onclick=openShop;
+async function openShop(){stopPick();extras=[];$("qty").value=1;choosing=true;$("form").hidden=true;setStep(false);display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
+$("changeColor").onclick=openShop;
+$("shopNav").onclick=()=>{
+  if(!choosing&&!$("form").hidden&&document.body.dataset.panel!=="shop"){display("shop");return;}
+  return openShop();
+};$("back").onclick=openShop;
 $("aboutNav").onclick=()=>display("about");
 $("worksNav").onclick=()=>{display("works");loadReviews();};
 $("faqNav").onclick=()=>display("faq");

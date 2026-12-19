@@ -30,7 +30,7 @@ function renderCrop(){
 }
 async function previewArt(s){
  printEngine.bounds(s);
- const a=document.createElement('canvas'),n=a.width=a.height=1200,g=a.getContext('2d');
+ const a=document.createElement('canvas'),n=a.width=a.height=768,g=a.getContext('2d');
  g.fillStyle='white';g.fillRect(0,0,n,n);g.drawImage(s.im,s.x,s.y,s.n,s.n,0,0,n,n);
  const im=new Image();im.src=a.toDataURL();await im.decode();return {...s,src:im.src,thumb:im}
 }
@@ -54,7 +54,7 @@ $('#apply').onclick=async()=>{
  catch{alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
 };
 crop.onclose=()=>{edit=null};
-// Audio stays local. The selected side owns the playhead.
+// Audio stays local until checkout. The selected side owns the playhead.
 const audio=new Audio(),tunes=$('#tunes');
 let current=null,playURL='',gapTimer=0,ticket=0;
 function clock(t){t=Math.max(0,Math.floor(t||0));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')}
@@ -79,7 +79,8 @@ let learned=false;
 try{learned=localStorage.getItem('kroog.turnLearned')==='1'}catch{}
 function musicBadge(){
  const n=queues[side].length;
- $('#music span').textContent=n?'Музыка · '+n:'Музыка';
+ const linked=embedded&&$('#musicUrl').value.trim();
+ $('#music span').textContent=linked?'Музыка ✓':n?'Музыка · '+n:'Музыка';
  $('#music').classList.toggle('active',n>0);
  const overflow=layout(side).used>85;
  $('#hint').className=overflow?'warn':'';
@@ -152,7 +153,7 @@ $('#tracks').onchange=async e=>{
   try{queues[k].push(await metadata(file))}catch{skipped++}
  }
  $('#add').disabled=false;
- $('#musicInfo').textContent=skipped?'Не удалось открыть файлов: '+skipped+'. Попробуй WAV или MP3.':'Аудио остаётся на устройстве.';
+ $('#musicInfo').textContent=skipped?'Не удалось открыть файлов: '+skipped+'. Попробуй WAV или MP3.':embedded?'Треки отправятся при оформлении заказа.':'Аудио остаётся на устройстве.';
  if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
  draw();showMusic()
 };
@@ -186,7 +187,7 @@ function draftTask(action){
 $('#draft').onclick=()=>{local.showModal();draftTask(draftStatus)()};
 $('#save').onclick=draftTask(async()=>{
  $('#saved').textContent='Сохраняю…';
- await storage('put',{date:Date.now(),idx,paper,side,kit,rpm,settings,queues,positions,panel:$('#panel').value,
+ await storage('put',{date:Date.now(),idx,paper,side,kit,rpm,settings,queues,positions,musicUrl:$('#musicUrl').value,panel:$('#panel').value,
   art:art.map(line=>line.map(v=>v?{file:v.file,dx:v.dx,dy:v.dy,zoom:v.zoom}:null))});
  await draftStatus();$('#saved').textContent='Сохранено на этом устройстве'
 });
@@ -198,8 +199,17 @@ $('#restore').onclick=draftTask(async()=>{
  stopPlayback();stopTurn();
  for(let k=0;k<2;k++){art[k]=images[k];queues[k]=s.queues[k];settings[k]=s.settings[k];positions[k]=s.positions[k]}
  kit=s.kit;rpm=s.rpm;paper=s.paper;side=s.side;$('#panel').value=s.panel;
- rotate(side*180);resetZoom();cue();refreshSpeed();choose(s.idx);musicBadge();local.close()
+ if(embedded)$('#musicUrl').value=s.musicUrl||'';
+ rotate(side*180);resetZoom();cue();refreshSpeed();choose(embedded&&!embedded.available(s.idx)?idx:s.idx);musicBadge();local.close()
 });
 $('#forget').onclick=draftTask(async()=>{if(confirm('Удалить сохранённый черновик с этого устройства?')){await storage('delete');await draftStatus()}});
 all('[data-speed]').forEach(b=>b.addEventListener('click',musicBadge));
-refreshSpeed();rotate(0);ui();musicBadge()
+rotate(0);musicBadge();
+if(embedded){
+ $('#musicUpload').hidden=false;$('#musicUrl').oninput=musicBadge;
+ $('#musicInfo').textContent='Треки отправятся при оформлении заказа.';
+ $('#priceInfo').hidden=false;
+ $('#priceInfo').textContent=embedded.costs;
+ $('#rate').setAttribute('aria-label','Скорость записи и вращения');
+ availability();choose(idx)
+}

@@ -15,6 +15,9 @@ import database
 
 FIELDS = {"sleeve_front", "sleeve_back", "label_a", "label_b"}
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf", ".tif", ".tiff", ".psd", ".ai"}
+AUDIO_FIELDS = {f"audio_{side}_{n:02}" for side in "ab" for n in range(1, 31)}
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aif", ".aiff", ".flac"}
+MAX_TOTAL = 80 * 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024
 MAX_PAYLOAD = 16384
 
@@ -23,6 +26,15 @@ def validate_signature(path, suffix):
     # Reject renamed scripts/executables. This is format screening, not antivirus.
     with path.open("rb") as source:
         head = source.read(1024)
+    if suffix in AUDIO_EXTENSIONS:
+        if ((suffix == ".wav" and head[:4] in (b"RIFF", b"RF64") and head[8:12] == b"WAVE")
+                or (suffix in (".aif", ".aiff") and head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"))
+                or (suffix == ".flac" and head.startswith(b"fLaC"))
+                or (suffix == ".m4a" and head[4:8] == b"ftyp")
+                or (suffix == ".mp3" and (head.startswith(b"ID3") or
+                    (len(head) >= 4 and head[0] == 255 and head[1] & 0xE6 == 0xE2)))):
+            return
+        raise web.HTTPBadRequest(text="Содержимое трека не соответствует формату файла.")
     signatures = {
         ".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",),
         ".png": (b"\x89PNG\r\n\x1a\n",),
@@ -88,6 +100,7 @@ async def receive(request):
 
     stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=directory()))
     files = {}
+    total = 0
     data = None
     try:
         reader = await request.multipart()
@@ -100,20 +113,27 @@ async def receive(request):
                     data = json.loads(body.decode("utf-8"))
                 except (ValueError, UnicodeDecodeError):
                     raise web.HTTPBadRequest(text="Некорректная заявка.")
-            elif part.name in FIELDS and part.filename:
+            elif (part.name in FIELDS or part.name in AUDIO_FIELDS) and part.filename:
                 key = part.name
                 if key in files:
                     raise web.HTTPBadRequest(text="Файл для этой стороны уже прикреплён.")
                 original = part.filename.replace("\\", "/").split("/")[-1][:150]
                 suffix = Path(original).suffix.lower()
-                if not original or suffix not in EXTENSIONS:
+                audio = key in AUDIO_FIELDS
+                if audio and suffix not in AUDIO_EXTENSIONS:
+                    raise web.HTTPBadRequest(text="Поддерживаются WAV, AIFF, FLAC, M4A и MP3.")
+                if not audio and (not original or suffix not in EXTENSIONS):
                     raise web.HTTPBadRequest(text="Поддерживаются JPG, PNG, PDF, TIFF, PSD и AI.")
                 name = key + suffix
                 size = 0
                 with (stage / name).open("wb") as output:
                     while chunk := await part.read_chunk(size=65536):
                         size += len(chunk)
-                        if size > MAX_FILE:
+                        total += len(chunk)
+                        if total > MAX_TOTAL:
+                            raise web.HTTPRequestEntityTooLarge(max_size=MAX_TOTAL, actual_size=total,
+                                text="Макеты и треки вместе должны занимать до 80 МБ.")
+                        if not audio and size > MAX_FILE:
                             raise web.HTTPRequestEntityTooLarge(max_size=MAX_FILE, actual_size=size,
                                 text="Каждый макет должен быть не больше 20 МБ.")
                         output.write(chunk)
@@ -126,7 +146,7 @@ async def receive(request):
         if not isinstance(data, dict):
             raise web.HTTPBadRequest(text="Отсутствуют параметры заказа.")
         return data, files, stage
-    except Exception:
+    except BaseException:
         discard(stage)
         raise
 
@@ -146,11 +166,11 @@ def finalize(stage, order_id, files):
 
 
 def stored_file(order_id, manifest, field):
-    if field not in FIELDS or not isinstance(manifest, dict):
+    if (field not in FIELDS and field not in AUDIO_FIELDS) or not isinstance(manifest, dict):
         raise web.HTTPNotFound(text="Макет не найден.")
     entry = manifest.get(field)
     if not isinstance(entry, dict) or entry.get("stored") not in {
-        field + ext for ext in EXTENSIONS
+        field + ext for ext in (AUDIO_EXTENSIONS if field in AUDIO_FIELDS else EXTENSIONS)
     }:
         raise web.HTTPNotFound(text="Макет не найден.")
     result = directory() / str(order_id) / entry["stored"]

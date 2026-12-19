@@ -1,12 +1,18 @@
 'use strict';
-const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const embedded=typeof mount!=='undefined'?mount:null;
+const scope=embedded?.root||document;
+const $=s=>scope.querySelector(s),all=s=>[...scope.querySelectorAll(s)];
 const stage=$('#stage'),scene=$('#scene'),d=$('dialog'),catalog=$('#catalog');
 const names=["Розовый «Барби»","Белый","Бирюзовый","Бирюзовый прозрачный","Голубой марбл","Голубой пастельный","Грэнни Смит","Древесный","Жёлтый","Жёлтый марбл","Жёлтый прозрачный","Зелёный марбл","Зелёный прозрачный","Красный","Красный марбл","Красный прозрачный","Лаймовый марбл","Лиловый","Розовый марбл","Лунный","Мятный пастельный","Ночной переливающийся","Оранжевый","Оранжевый пастельный","Оранжевый прозрачный","Персиковый","Прозрачный","Розовый","Розовый пастельный","Синий прозрачный","Фиолетовый марбл","Чёрный"];
 const base=['#ef91c7','#f9f8f8','#00c8bb','#108694','#68dafa','#9fc6ca','#a0d500','#47412b','#f2ee00','#ffdf04','#ffe015','#006449','#128262','#bd052d','#762827','#f50404','#75b600','#782482','#ae066a','#eee6bd','#a4eaaa','#202043','#e64b00','#ffc45c','#ff9d00','#e3dac6','#e4e6ea','#d43382','#efb7d1','#0347c1','#392969','#111019'];
 const order=[4,14,11,31,26,...names.map((_,i)=>i).filter(i=>![4,14,11,31,26].includes(i))];
+for(const stock of embedded?.legacy||[]){
+ names[stock.index]=stock.name;order.push(stock.index);
+ base[stock.index]=stock.name==='Голубой'?'#65c5ef':'#8c8590'
+}
 const textured=new Set([0,4,5,9,11,14,16,18,20,21,23,28,30]);
 const art=[[null,null],[null,null]];
-let side=0,kit=0,idx=4,paper=0,editing=0,yaw=0,frame=0,drag=null;
+let side=0,kit=0,idx=embedded?.atlas??31,paper=0,editing=0,yaw=0,frame=0,drag=null;
 const file=i=>"/assets/supplier/"+String(i).padStart(2,'0')+'.jpg';
 const visibleStock=all('.stock canvas:first-child'),previousStock=all('.stock .previous'),stickers=all('.sticker'),sleeves=all('.paper');
 const N=visibleStock[0].width;
@@ -28,7 +34,7 @@ const films=new Map([
  [29,{pass:.64,ink:['#0075ff','#0052e5','#0032bb']}]
 ]);
 const isGlass=i=>i===26||films.has(i);
-const ambientOpacity=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ambient-opacity'));
+const ambientOpacity=parseFloat(getComputedStyle(embedded?.root.host||document.documentElement).getPropertyValue('--ambient-opacity'));
 // The animated background is already very pale. Isolate its luminance and
 // multiply it through the coloured stock instead of mixing white into the dye.
 const beamFilter='grayscale(1) brightness(.66) contrast(2.1) brightness(1.7)';
@@ -37,57 +43,21 @@ const through=all('.transmitted');
 const gloss=i=>films.has(i)?.60:i===26?.82:1;
 // Only the backdrop's CSS timeline advances. No delayed video startup on first tap.
 const lightStill=$('#lightbox img');
-let lightFrame=0,pose=0;
+let pose=0;
 function lightSource(){return lightStill}
 function lightOffset(){
  const x=getComputedStyle(lightStill).transform;
  return x==='none'?0:new DOMMatrixReadOnly(x).m41/lightStill.offsetWidth
 }
-// Bake the luminance filter once. Safari can briefly composite a CSS-filtered
-// square outside a rounded 3D parent, so the pixels themselves must be round.
-let beam=null,passNow=lightPass(idx),glossNow=gloss(idx),lightingFade=null;
-function prepareBeam(){
- if(beam||!lightStill.naturalWidth)return;
- const c=document.createElement('canvas');
- c.width=lightStill.naturalWidth;c.height=lightStill.naturalHeight;
- const g=c.getContext('2d',{willReadFrequently:true});
- g.drawImage(lightStill,0,0);
- const map=g.getImageData(0,0,c.width,c.height),px=map.data;
- for(let i=0;i<px.length;i+=4){
-  const y=px[i]*.2126+px[i+1]*.7152+px[i+2]*.0722;
-  px[i]=px[i+1]=px[i+2]=((y*.66-127.5)*2.1+127.5)*1.7
- }
- g.putImageData(map,0,0);beam=c;queueLight()
+let passNow=lightPass(idx),glossNow=gloss(idx),lightingFade=null;
+const shineLayers=all('.shine'),bevels=all('.bevel');
+function reflect(depth){
+ for(const el of shineLayers)el.style.opacity=String(glossNow*(1-depth*.72))
 }
-function transmit(){
- lightFrame=0;
- if(document.hidden||pose===2||(!passNow&&!lightingFade)||!beam)return;
- if(!reduced.matches)queueLight();
- const surface=through[side],r=surface.getBoundingClientRect();
- const box=lightStill.getBoundingClientRect();
- if(r.width<1||r.height<1||box.width<1)return;
- const scale=Math.max(box.width/beam.width,box.height/beam.height);
- const left=box.left+(box.width-beam.width*scale)/2,top=box.top+(box.height-beam.height*scale)/2;
- const g=surface.getContext('2d'),n=surface.width;
- g.clearRect(0,0,n,n);g.save();
- g.beginPath();g.arc(n/2,n/2,n/2-.5,0,Math.PI*2);g.clip();
-
- // Keep fractional movement through the exact same screen-space crop as the backdrop.
- g.setTransform(n*scale/r.width,0,0,n*scale/r.height,(left-r.left)*n/r.width,(top-r.top)*n/r.height);
- g.drawImage(beam,0,0);g.restore()
-}
-function queueLight(){
- if(!lightFrame&&(passNow||lightingFade)&&pose!==2&&!document.hidden)lightFrame=requestAnimationFrame(transmit)
-}
-lightStill.addEventListener('load',prepareBeam);
-addEventListener('resize',queueLight);
-addEventListener('scroll',queueLight,{passive:true});
 function updateLight(){
  stage.classList.toggle('glass',isGlass(idx));
- scene.style.setProperty('--reflection',String(glossNow*(1-Math.abs(Math.sin(yaw*Math.PI/180))*.72)));
- queueLight()
+ reflect(Math.abs(Math.sin(yaw*Math.PI/180)))
 }
-document.addEventListener('visibilitychange',queueLight);
 const images=new Map();
 const spin=$('#spin');
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
@@ -133,14 +103,17 @@ function layout(k){
 }
 function material(i){
  if(!images.has(i)){
-  const im=new Image();images.set(i,im);im.src=file(i);
+  const im=new Image();im.decoding='async';images.set(i,im);im.src=file(i);
+  if(images.size>4)images.delete(images.keys().next().value);
  }
  return images.get(i)
 }
+const grooveCache=new Map(),surface=document.createElement("canvas");
+surface.width=surface.height=N;
 function draw(){
  const i=idx,glass=isGlass(i),film=films.get(i),im=textured.has(i)&&!glass?material(i):null;
- const surface=document.createElement("canvas");surface.width=surface.height=N;
- const ctx=surface.getContext('2d');
+
+ const ctx=surface.getContext('2d');ctx.clearRect(0,0,N,N);
  ctx.globalAlpha=i===26?.08:film?(i===10?.9:.962):1;
  const ink=film?.ink;
  scene.style.setProperty('--rim',ink?.at(-1)??base[i]);
@@ -165,6 +138,17 @@ function draw(){
   if(k){g.translate(N,0);g.scale(-1,1)}
   g.drawImage(surface,0,0);g.restore()
   const plan=layout(k),dark=[7,11,14,21,30,31].includes(i);
+  const key=JSON.stringify([plan,dark,glass,!!film,i===10]);
+  if(!grooveCache.has(key)){
+   const layer=document.createElement('canvas');layer.width=layer.height=N;
+   paintGrooves(layer.getContext('2d'),plan,dark,glass,film,i);
+   if(grooveCache.size>=4)grooveCache.delete(grooveCache.keys().next().value);
+   grooveCache.set(key,layer)
+  }
+  g.drawImage(grooveCache.get(key),0,0)
+ }
+}
+function paintGrooves(g,plan,dark,glass,film,i){
   const shade=g.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
   const put=(r,a)=>shade.addColorStop(clamp(r,0,1),'rgba('+(a>0?'255,255,255,':'12,6,26,')+Math.abs(a)+')');
   put(0,0);put(.338,0);put(.39,dark?.012:-.014);
@@ -186,7 +170,7 @@ function draw(){
   tone.addColorStop(0,i===10?'#fff39c0b':'#ffffff14');tone.addColorStop(.52,'#ffffff00');tone.addColorStop(1,i===10?'#b748000e':'#16092312');
   g.save();if(film&&!film.yellow)g.globalAlpha=.38;
   g.fillStyle=tone;g.fillRect(0,0,N,N);g.restore();
-  if(plan.blank)continue;
+  if(!plan.blank){
   const outer=plan.end,lock=Math.max(.367,outer-.066);
   g.beginPath();
   for(let j=0;j<=780;j++){
@@ -194,7 +178,7 @@ function draw(){
    g.lineTo(N/2+r*Math.cos(phase),N/2+r*Math.sin(phase))
   }
   g.strokeStyle=dark?'#ffffff30':'#19062423';g.lineWidth=1.6;g.stroke()
- }
+  }
 }
 function updateSide(){
  all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
@@ -211,22 +195,15 @@ function rotate(degrees){
  const near=sin*(s?-1:1),depth=Math.abs(sin);
  const style=scene.style;
  style.transform='rotateY('+yaw+'deg)';
- style.setProperty('--catch',near<0?'97.8%':'2.2%');
- style.setProperty('--glint',String(depth*.91));
- style.setProperty('--reflection',String(glossNow*(1-depth*.72)));
- queueLight()
+ const edge=bevels[s];
+ edge.style.transform=near<0?'scaleX(-1)':'none';
+ edge.style.opacity=String(depth*.91);
+ reflect(depth)
 }
-// The rim is a ring of tangent planes. Only outward-facing sections are visible.
-const barrel=$('.barrel'),sleeveModel=$('#cover'),discModel=$('#vinyl');
-for(let i=0;i<96;i++){
- const strip=document.createElement('i');
- strip.style.transform='rotateZ('+i*3.75+'deg) translateY(var(--radius)) rotateX(90deg)';
- barrel.append(strip)
-}
+const sleeveModel=$('#cover'),discModel=$('#vinyl');
 function sizeModel(){
- const width=scene.clientWidth;
+ const width=scene.clientWidth;if(!width)return;
  stage.style.setProperty('--camera',width*2.7+'px');
- scene.style.setProperty('--radius',(-width/2+.24)+'px');
  scene.style.setProperty('--lip',Math.max(1,width/300)+'px')
 }
 sizeModel();
@@ -250,7 +227,7 @@ paperGrain.width=paperGrain.height=192;
   g.strokeStyle=rand()<.5?'#23181009':'#ffffff14';
   g.beginPath();g.moveTo(x,y);g.lineTo(x+rand()*6-3,y+rand()*4-2);g.stroke()
  }
- document.documentElement.style.setProperty('--grain','url('+paperGrain.toDataURL()+')')
+ scene.style.setProperty('--grain','url('+paperGrain.toDataURL()+')')
 }
 const easePart=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
 let modeFrame=0,modeTarget=0;
@@ -263,7 +240,7 @@ function placeMode(p){
  sleeveModel.style.transform='translateX('+100*tx+'%) scale('+(.575+.365*grow)+')';
  discModel.style.transform='translateX('+100*vx+'%) scale('+(1-.45*pair+.351*grow)+')';
  stage.classList.toggle('inside',p===2);
- queueLight()
+
 }
 function showMode(next){
  if(modeTarget===next&&(!reduced.matches||pose===next))return;
@@ -279,7 +256,7 @@ function showMode(next){
 }
 // Both textures are complete before the first frame. The compositor blends
 // premultiplied colours and alpha. There is no final-frame canvas redraw.
-const fadeTiming={duration:780,easing:'cubic-bezier(.33,0,.4,1)'};
+const fadeTiming={duration:640,easing:'cubic-bezier(.33,0,.4,1)'};
 const additive=CSS.supports('mix-blend-mode','plus-lighter');
 let requestId=0;
 function snapshotStock(){
@@ -315,13 +292,13 @@ function blendStock(from){
    active.onfinish=()=>{if(lightingFade===active)lightingFade=null}
   }
  }
- queueLight()
+
 }
 async function readyStock(i){
  const img=material(i);
  try{await img.decode()}catch{} // A missing stock image falls back to its base colour.
 }
-for(const i of textured)readyStock(i).then(()=>{if(i===idx&&!requestId)draw()});
+
 
 function ui(){
  updateLight();
@@ -338,25 +315,45 @@ function ui(){
   sleeves[i].style.backgroundColor=board;
   sleeves[i].style.backgroundImage=art[1][i]?'url('+art[1][i].src+')':'none'
  }
- updateSide()
+ updateSide();
+ embedded?.change(idx,art[0].some(Boolean),art[1].some(Boolean))
 }
-async function choose(i){
+function availability(){
+ if(!embedded)return;
+ for(const b of all('[data-color]')){
+  const ok=embedded.available(Number(b.dataset.color));
+  b.disabled=!ok;b.hidden=!ok&&b.parentElement.classList.contains('dots');
+  if(!ok)b.title=names[Number(b.dataset.color)]+' · недоступен для этого тиража'
+ }
+ $('#choose').textContent='Цвета';
+}
+let painted=false;
+function choose(i){
+ if(!names[i]||embedded&&!embedded.available(i))return;
  const pending=++requestId;
- catalog.close();
- if(textured.has(i))await readyStock(i);
- if(pending!==requestId)return;
- if(i!==idx){
-  const from=snapshotStock();
-  idx=i;draw();blendStock(from)
- }else draw();
+ if(catalog.open)catalog.close();
+ const changed=i!==idx;
+ const from=painted&&changed?snapshotStock():null;
+ idx=i;
+ if(!painted||changed){
+  draw();painted=true;
+  if(from!==null)blendStock(from);
+  else for(const sheet of through)sheet.style.opacity=String(lightPass(idx))
+ }
  ui();
+ if(textured.has(i)&&!images.get(i)?.naturalWidth){
+  readyStock(i).then(()=>{
+   if(pending!==requestId||!images.get(i)?.naturalWidth)return;
+   const start=snapshotStock();draw();blendStock(start)
+  })
+ }
  const row=$('.dots'),b=row.querySelector('[aria-checked=true]');
- row.scrollBy({left:b.getBoundingClientRect().left-row.getBoundingClientRect().left+(b.offsetWidth-row.clientWidth)/2,behavior:'smooth'});
+ if(b)row.scrollTo({left:b.offsetLeft-row.offsetLeft+(b.offsetWidth-row.clientWidth)/2,behavior:changed?'smooth':'instant'});
 }
 for(const i of order){
  for(const el of [$('.dots'),$('.palette')]){
   const b=document.createElement('button');b.dataset.color=i;b.setAttribute('role','radio');b.setAttribute('aria-label',names[i]);b.title=names[i];
-  b.style.setProperty('--sample',textured.has(i)?'url('+file(i)+')':base[i]);
+  b.style.setProperty('--sample',textured.has(i)?'radial-gradient(ellipse at 32% 28%,#fff5,transparent 55%),linear-gradient(130deg,'+base[i]+',#0003),'+base[i]:base[i]);
   if(el.className==='palette')b.textContent=names[i];
   b.onclick=()=>choose(i);el.append(b)
  }
@@ -367,7 +364,7 @@ all('#views button').forEach((b,i)=>b.onclick=()=>{kit=i;resetZoom();ui()});
 // Keep an unwrapped target. Distance chooses the face, independent of swipe speed.
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 reduced.addEventListener('change',updateLight);
-prepareBeam();
+
 let targetYaw=0,turnVelocity=0,turnTime=0;
 function advanceTurn(x,v,goal,held,dt){
  // A damped follower with a smoothly limited acceleration at large distances.
@@ -424,7 +421,7 @@ function zoomAt(z,x=0,y=0){
  viewZoom=clamp(z,1,4);stage.classList.toggle('zoomed',viewZoom>1.01);const max=(viewZoom-1)*scene.offsetWidth*.5;
  panX=clamp(x,-max,max);panY=clamp(y,-max,max);
  for(const [name,v] of [['zoom',viewZoom],['pan-x',panX+'px'],['pan-y',panY+'px']])scene.style.setProperty('--'+name,v);
- queueLight();$('#zoom').hidden=viewZoom<=1.01
+ $('#zoom').hidden=viewZoom<=1.01
 }
 function resetZoom(){zoomAt(1)}
 $('#zoom').onclick=resetZoom;
