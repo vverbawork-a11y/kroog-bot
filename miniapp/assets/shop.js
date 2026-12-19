@@ -662,6 +662,65 @@ function setStep(checkout){
 }
 // Legacy, non-atlas stock keeps its own id, name and price.
 function stockIndex(c){return c.atlas??(32+c.id);}
+function catalogStock(atlas){return catalog.colors.find(c=>stockIndex(c)===atlas);}
+const restock=$("restock"),yes=$("restockYes"),no=$("restockNo");
+const restockPrompt=$("restockQuestion").cloneNode(true);
+let restockBusy=false,restockTimer;
+restock.addEventListener("close",()=>clearTimeout(restockTimer));
+function askRestock(atlas,swatch){
+  const item=catalogStock(atlas);
+  if(!item||item.stock!==0||restock.open)return;
+  $("restockName").textContent=item.name;
+  restock.querySelector("i").style.background=swatch.style.getPropertyValue("--sample");
+  $("restockStatus").textContent="";
+  $("restockQuestion").replaceWith(restockPrompt.cloneNode(true));
+  $("restockTerms").hidden=yes.hidden=false;
+  no.textContent="Нет";
+  if(swatch.hasAttribute("data-subscribed")){
+    showSubscribed();
+    restock.showModal();
+    return;
+  }
+  const key=crypto.randomUUID();
+  yes.onclick=()=>subscribeStock(item,key,swatch);
+  restock.showModal();
+}
+no.onclick=()=>restock.close();
+restock.oncancel=e=>{if(restockBusy)e.preventDefault();};
+function showSubscribed(){
+  $("restockQuestion").textContent="Сообщим "+(website?"на почту":"в Telegram")+", когда цвет появится.";
+  yes.hidden=$("restockTerms").hidden=true;
+  no.textContent="Готово";
+}
+async function subscribeStock(item,key,swatch){
+  if(restockBusy||!restock.open)return;
+  restockBusy=yes.disabled=no.disabled=true;
+  const status=$("restockStatus");
+  status.textContent="";
+  try{
+    if(website&&(!catalog.email_verified||!$("contact").value.trim())){
+      const mail=$("mailDialog");
+      mail.returnValue="";
+      const closed=new Promise(resolve=>mail.addEventListener("close",()=>resolve(mail.returnValue),{once:true}));
+      openMail();
+      if(await closed!=="verified"||!restock.open)return;
+    }
+    const contact=website?{contact:$("contact").value.trim()}:{via_telegram:true};
+    const request=await api("inquiries",{arrival:true,color:item.id,request_id:key,
+      consent_version:$("inquiryConsent").value,...contact});
+    if(!request?.id)throw Error("Не удалось подтвердить подписку. Повторите попытку.");
+    swatch.dataset.subscribed="";
+    swatch.setAttribute("aria-label",item.name+" · уведомление включено");
+    showSubscribed();
+    restockTimer=setTimeout(()=>restock.close(),1800);
+  }catch(error){
+    if(website&&/Подтвердите .*почту/.test(error.message)){catalog.email_verified=false;syncLogin();}
+    status.textContent=error.message;
+  }finally{
+    restockBusy=yes.disabled=no.disabled=false;
+    if(restock.open&&yes.hidden)no.focus();
+  }
+}
 function availableStock(atlas){
   return catalog.colors.find(c=>stockIndex(c)===atlas&&c.stock>0&&!extras.some(line=>line.color===c.id));
 }
@@ -686,7 +745,7 @@ async function mountBuyer(){
       if(choosing||!color||builder)return;
       builder=createStudio(node,{atlas:stockIndex(color),
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
-        available:availableStock,change:changeStock,
+        available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,
         costs:"Печать за штуку · яблоки +"+money(catalog.label)+" · конверт +"+money(catalog.sleeve)});
     }else{
       builder.availability();builder.choose(stockIndex(color));
@@ -809,7 +868,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=78";
+    studioFrame.src="/assets/studio/index.html?v=79";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1734,7 +1793,8 @@ $("verifyCode").onclick=async()=>{
     await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
-    $("loginEmail").oninput();syncLogin();$("mailDialog").close();
+    $("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
+    if(restockBusy)return;
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
     if(document.body.dataset.panel==="inquiry"){$("inquiryContact").value=$("contact").value;$("status").textContent="Почта подтверждена. Нажмите «Узнать о поступлении».";return;}

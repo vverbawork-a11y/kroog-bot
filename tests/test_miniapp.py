@@ -399,6 +399,25 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await retry.json())["id"],inquiry_id)
         self.assertEqual(database.get_color(orange["id"])["stock"],0)
 
+    async def test_palette_subscription_without_public_handle(self):
+        headers = self.headers(43)
+        catalog = await (await self.client.get("/api/catalog", headers=headers)).json()
+        item = next(c for c in catalog["colors"] if c["stock"] == 0)
+        data = dict(color=item["id"], via_telegram=True, arrival=True, request_id=str(uuid.uuid4()))
+        url = "/api/inquiries"
+        self.assertEqual((await self.client.post(url, json=data, headers=headers)).status, 400)
+        data["consent_version"] = shop.CONSENT_VERSION
+        first = await self.client.post(url, json=data, headers=headers)
+        self.assertEqual(first.status, 201, await first.text())
+        data.update(request_id=str(uuid.uuid4()), contact="@another", user_id=44)
+        retry = await self.client.post(url, json=data, headers=headers)
+        self.assertEqual(await first.json(), await retry.json())
+        with database.get_connection() as db:
+            rows = db.execute("SELECT user_id, contact, arrival FROM shop_inquiries WHERE color_id=?",
+                              (item["id"],)).fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(43, "Telegram", 0)])
+        self.assertEqual(database.get_color(item["id"])["stock"], 0)
+
     async def test_inquiry_rejects_available_colour(self):
         request = {"color": 1, "contact": "@client", "consent_version": shop.CONSENT_VERSION, "request_id": str(uuid.uuid4())}
         response = await self.client.post(

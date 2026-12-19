@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-19-78">
+<meta name="kroog-release" content="2026-12-19-79">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=78">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=79">
 
 
 <script defer src="/assets/cdek.js?v=78"></script>
-<script defer src="/assets/shop.js?v=78"></script>
+<script defer src="/assets/shop.js?v=79"></script>
 <script async src="/assets/ambient.js?v=77" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -411,6 +411,16 @@ window.kroogTimer=setTimeout(()=>{
 <section id="deliveryReceipt" hidden><h1>Данные доставки сохранены</h1><p id="deliveryReceiptOrder"></p><p>Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать менеджеру</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
 </main>
+<dialog id="restock" aria-labelledby="restockName" aria-describedby="restockQuestion">
+<div class="restockHeading"><i aria-hidden="true"></i><strong id="restockName"></strong></div>
+<p id="restockQuestion">Сейчас этого цвета нет в наличии.<br>Сообщить вам, когда появится?</p>
+<div id="restockActions">
+<button type="button" id="restockNo" autofocus>Нет</button>
+<button type="button" id="restockYes" aria-describedby="restockTerms">Да</button>
+</div>
+<small id="restockTerms">Нажимая «Да», даю <a href="/assets/consent.html#inquiry">согласие на обработку данных</a> для уведомления. <a href="/privacy">Политика</a></small>
+<p role="status" id="restockStatus"></p>
+</dialog>
 <dialog id="mailDialog" aria-labelledby="mailTitle">
 <div class="mailHeader"><h2 id="mailTitle">Вход по почте</h2>
 <button type="button" id="closeMail" aria-label="Закрыть">×</button></div>

@@ -44,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-19-78"
+RELEASE = "2026-12-19-79"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -661,8 +661,13 @@ async def inquiry(request):
     data = await payload(request)
     require_consent(data)
     color_id = number(data, "color", 1)
-    contact = username_contact(data, request)
     subscribe = data.get("arrival") is True
+    if subscribe and "web_guest" not in request and data.get("via_telegram") is True:
+        # The bot delivers to the signed launch ID, even without a public handle.
+        handle = user.get("username")
+        contact = "@" + handle if isinstance(handle, str) and re.fullmatch(r"[a-zA-Z0-9_]{1,32}", handle) else "Telegram"
+    else:
+        contact = username_contact(data, request)
     if subscribe and "web_guest" in request and not request.get("email_matches",lambda _:False)(contact):
         raise web.HTTPForbidden(text="Подтвердите указанную почту для уведомления.")
     try:

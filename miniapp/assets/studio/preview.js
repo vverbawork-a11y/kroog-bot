@@ -29,7 +29,7 @@ const films=new Map([
  [3, {pass:.67,ink:['#19d7df','#00a6b5','#007383']}],
  [10,{pass:.53,ink:['#ffe200'],yellow:true}],
  [12,{pass:.66,ink:['#04a87e','#029770','#008363']}],
- [15,{pass:.53,ink:['#ff0500','#ff0700','#ff0a00']}],
+ [15,{pass:.68,ink:['#ff0500','#ff0700','#ff0a00']}],
  [24,{pass:.56,ink:['#ff9200','#ffab00','#ffb900']}],
  [29,{pass:.64,ink:['#0075ff','#0052e5','#0032bb']}]
 ]);
@@ -331,9 +331,15 @@ function ui(){
 function availability(){
  if(!embedded)return;
  for(const b of all('[data-color]')){
-  const ok=embedded.available(Number(b.dataset.color));
-  b.disabled=!ok;b.hidden=!ok&&b.parentElement.classList.contains('dots');
-  if(!ok)b.title=names[Number(b.dataset.color)]+' · недоступен для этого тиража'
+  const i=Number(b.dataset.color),item=embedded.stock(i),ok=!!embedded.available(i);
+  const empty=item?.stock===0;
+  b.hidden=!item||(!ok&&b.parentElement.classList.contains('dots'));
+  b.disabled=!ok&&!empty;
+  b.toggleAttribute('data-empty',empty);
+  if(!empty)b.removeAttribute('data-subscribed');
+  if(empty)b.setAttribute('aria-haspopup','dialog');else b.removeAttribute('aria-haspopup');
+  b.title=names[i]+(empty?' · нет в наличии':ok?'':' · уже в тираже');
+  b.setAttribute('aria-label',b.hasAttribute('data-subscribed')?names[i]+' · уведомление включено':b.title)
  }
  $('#choose').textContent='Цвета';
 }
@@ -341,8 +347,8 @@ let painted=false;
 function choose(i){
  if(!names[i]||embedded&&!embedded.available(i))return;
  const pending=++requestId;
- if(catalog.open)catalog.close();
  const changed=i!==idx;
+ if(catalog.open&&changed)catalog.close();
  const animate=painted&&changed;
  const tintChange=isGlass(idx)||isGlass(i)||oldDye.getAnimations().length>0;
  if(animate)snapshotStock();
@@ -366,7 +372,15 @@ for(const i of order){
   const b=document.createElement('button');b.dataset.color=i;b.setAttribute('role','radio');b.setAttribute('aria-label',names[i]);b.title=names[i];
   b.style.setProperty('--sample',textured.has(i)?'radial-gradient(ellipse at 32% 28%,#fff5,transparent 55%),linear-gradient(130deg,'+base[i]+',#0003),'+base[i]:base[i]);
   if(el.className==='palette')b.textContent=names[i];
-  b.onclick=()=>choose(i);el.append(b)
+  b.onclick=()=>{
+   if(embedded&&embedded.stock(i)?.stock===0){
+    embedded.restock(i,b);
+    return
+   }
+   if(catalog.open&&(!embedded||embedded.available(i)))catalog.close();
+   choose(i)
+  };
+  el.append(b)
  }
 }
 $('#choose').onclick=()=>{catalog.showModal();catalog.querySelector('[aria-checked=true]').scrollIntoView({block:'center'})};

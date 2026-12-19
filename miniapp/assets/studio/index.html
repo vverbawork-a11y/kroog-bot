@@ -184,7 +184,10 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 :host #hint:empty{display:none}
 :host #tools #music{font-weight:600}
 :host #priceInfo{font-size:13px;text-align:center;margin:6px auto}
-:host .palette button:disabled{opacity:.42}
+.palette button[data-empty]{color:#736d7c}
+.palette button[data-empty]:before{opacity:.28;filter:saturate(.6);box-shadow:inset 0 0 0 1px #281c3055}
+.palette button[data-empty]:after{content:"";position:absolute;top:21px;width:42px;height:2px;background:#665f70;border-radius:2px;box-shadow:0 0 0 1px #ffffffc9;transform:rotate(-45deg)}
+.palette button[data-empty][data-subscribed]:after{content:"✓";transform:none;top:0;width:44px;height:44px;display:grid;place-items:center;box-shadow:none;background:none;font-size:22px;color:#281c30}
 </style>
 <main>
 <div id="lightbox" aria-hidden="true"><img src="/assets/studio/lines.jpg" alt=""></div>
@@ -230,4 +233,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=78"></script><script src="preview.js?v=78"></script><script src="studio.js?v=78"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
+<script src="print.js?v=78"></script><script src="preview.js?v=79"></script><script src="studio.js?v=78"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
