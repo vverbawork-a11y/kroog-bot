@@ -809,7 +809,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=77";
+    studioFrame.src="/assets/studio/index.html?v=78";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 

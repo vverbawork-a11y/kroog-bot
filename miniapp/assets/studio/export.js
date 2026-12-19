@@ -13,7 +13,7 @@ function renderProduct(pixelSize){
  const direction=front?1:-1;
  const r=(both?.246:inside?.402:.423)*pixelSize,x=(.5+(both?direction*.197:0))*pixelSize,y=pixelSize*.5;
  const w=(both?.513:.84)*pixelSize,cx=(.5-(both?direction*.188:0))*pixelSize;
- const glass=isGlass(idx),pass=lightPass(idx),reflection=gloss(idx);
+ const glass=isGlass(idx),reflection=gloss(idx);
  // Cache the outside shadow separately. The centre must transmit the background.
  const shade=document.createElement('canvas');shade.width=shade.height=pixelSize;
  const sh=shade.getContext('2d');
@@ -26,7 +26,6 @@ function renderProduct(pixelSize){
  const ambient=document.createElement('canvas');
  ambient.width=ambient.height=Math.min(1080,pixelSize);
  const light=ambient.getContext('2d',{alpha:false});
- let offset=0;
  function paintLight(){
   const image=lightSource();
   const iw=image.videoWidth||image.naturalWidth,ih=image.videoHeight||image.naturalHeight;
@@ -34,7 +33,7 @@ function renderProduct(pixelSize){
   light.fillStyle='#f4f3f6';light.fillRect(0,0,len,len);
   if(iw&&ih){
    const crop=Math.min(iw/1.2,ih);
-   offset=lightOffset()*crop*1.2;
+   const offset=lightOffset()*crop*1.2;
    light.globalAlpha=ambientOpacity;
    light.drawImage(image,(iw-crop)/2-offset,(ih-crop)/2,crop,crop,0,0,len,len);
    light.globalAlpha=1
@@ -63,19 +62,13 @@ function renderProduct(pixelSize){
   paintLight();
   g.drawImage(shade,0,0);
   g.save();g.beginPath();circlePath(g,x,y,r);g.clip();
+  // Filter the background already in the frame, never a second pattern.
+  if(glass&&!inside){
+   g.save();g.globalCompositeOperation='multiply';
+   g.drawImage(dyeCanvas,x-r,y-r,2*r,2*r);g.restore()
+  }
   const turnRad=turn*Math.PI/180;
   g.save();g.translate(x,y);g.rotate(turnRad);const size=r*1.009;g.drawImage(texture,-size,-size,size*2,size*2);g.restore();
-  if(pass&&!inside){
-   const image=lightSource(),iw=image.videoWidth||image.naturalWidth,ih=image.videoHeight||image.naturalHeight;
-   if(iw&&ih){
-    const crop=Math.min(iw/1.2,ih);
-    g.save();g.globalCompositeOperation='multiply';g.globalAlpha=pass;
-    if('filter' in g)g.filter=beamFilter;
-    else g.globalAlpha=pass*.6;
-    g.drawImage(image,(iw-crop)/2-offset,(ih-crop)/2,crop,crop,0,0,pixelSize,pixelSize);
-    g.restore()
-   }
-  }
   g.globalAlpha=reflection;g.fillStyle=shine;g.fillRect(x-r,y-r,r*2,r*2);g.globalAlpha=1;
   const radius=r*101/300;g.beginPath();circlePath(g,x,y,radius);g.fillStyle='white';g.fill();g.clip();
   g.save();g.translate(x,y);g.rotate(turnRad);rectangleImage(g,apple,0,0,radius*2,104/101);

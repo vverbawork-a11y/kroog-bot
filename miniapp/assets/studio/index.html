@@ -18,26 +18,30 @@ header,nav,.line,.group,.buttons{display:flex;align-items:center;justify-content
 button{color:inherit;background:none;border:0;padding:0;cursor:pointer;font:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .group{background:#e5e3e9;gap:2px;padding:3px;border-radius:25px}.group button{font-weight:500;border-radius:24px;padding:9px 15px;font-size:14px}
 .group button[aria-pressed=true]{background:#281c30;color:white}
-#stage{width:100%;--disc:min(79vw,38vh,416px);--disc:min(79vw,38svh,416px);height:calc(var(--disc) + 38px);margin:6px auto;display:flex;align-items:center;justify-content:center;overflow:visible;perspective:var(--camera,1050px);perspective-origin:50% 50%;touch-action:none;position:relative;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+#stage{width:100%;--disc:min(79vw,38vh,416px);--disc:min(79vw,38svh,416px);height:calc(var(--disc) + 38px);margin:6px auto;display:flex;align-items:center;justify-content:center;overflow:visible;touch-action:none;position:relative;cursor:grab;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 #stage:active{cursor:grabbing}
-#scene{position:relative;transform-origin:50% 50% 0;width:var(--disc);height:var(--disc);flex:none;transform-style:preserve-3d;will-change:transform}
+/* Two cameras share the same projection. Only the tinted resin filters the
+   actual page background. Paper, opaque stock and highlights sit above it. */
+.projection{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;perspective:var(--camera,1050px);perspective-origin:50% 50%;pointer-events:none}
+#filterPlane{mix-blend-mode:multiply}
+#dye{translate:0 0 var(--lip);position:absolute;inset:0;border-radius:50%;overflow:hidden;isolation:isolate}
+#dye canvas{display:block;width:100%;height:100%;position:absolute;inset:0}
+#dye .previous{opacity:0}
+#scene,#filterScene{position:relative;transform-origin:50% 50% 0;width:var(--disc);height:var(--disc);flex:none;transform-style:preserve-3d;will-change:transform}
 #vinyl,#cover{position:absolute;inset:0;transform-style:preserve-3d}
 #cover{visibility:hidden}
 .face,.paper{position:absolute;inset:0;backface-visibility:hidden;-webkit-backface-visibility:hidden;pointer-events:none;transform:translateZ(var(--lip));box-shadow:0 10px 21px -9px #23172c44}
 .face{transition:box-shadow .78s cubic-bezier(.33,0,.4,1);border-radius:50%;overflow:hidden;isolation:isolate;background:transparent}
 .glass .face{box-shadow:0 10px 21px -9px #23172c29}
-:root{--ambient-opacity:.32}
-main{position:relative}
-#lightbox{position:fixed;inset:0;pointer-events:none;overflow:hidden;opacity:var(--ambient-opacity)}
-#lightbox img{display:block;width:120%;height:100%;margin-left:-10%;object-fit:cover;will-change:transform}
+:root{--ambient-opacity:.43}
+main{position:relative;isolation:isolate;background:#f4f3f6}
+#lightbox{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:-1}
+#lightbox img{display:block;opacity:var(--ambient-opacity);width:120%;height:100%;margin-left:-10%;object-fit:cover;will-change:transform}
 @keyframes ambientDrift{from{transform:translate3d(-7.5%,0,0)}to{transform:translate3d(7.5%,0,0)}}
 @media(prefers-reduced-motion:reduce){.barrel i,#vinyl .face{transition:none}}
 @media(prefers-reduced-motion:no-preference){
  #lightbox img{animation:ambientDrift 11s ease-in-out infinite alternate}
 }
-/* Light seen through the dye stays in screen space as the disc turns. */
-.face .transmitted{inset:0;width:100%;height:100%;border-radius:50%;clip-path:circle(50%);mix-blend-mode:multiply;pointer-events:none}
-.inside .transmitted{visibility:hidden}
 /* The approaching bevel catches a small reflection as it crosses the view. */
 .bevel{content:"";position:absolute;inset:0;pointer-events:none;opacity:var(--glint,0);
  background:radial-gradient(ellipse 7% 33% at 2.2% 49%,#ffffffbc,#ffffff54 26%,#ffffff21 53%,transparent);
@@ -62,7 +66,6 @@ main{position:relative}
 .stock{position:absolute;inset:0;isolation:isolate;border-radius:50%;pointer-events:none}
 .stock canvas{border-radius:50%;will-change:opacity}
 .stock .previous{opacity:0;mix-blend-mode:plus-lighter}
-.face .transmitted{will-change:opacity;opacity:0}
 .sticker{border-radius:50%}
 
 .shine{inset:-22%;width:144%;height:144%;transform:rotate(var(--light,-70deg));background:conic-gradient(from 25deg,transparent 0deg,#fff1 23deg,#ffffff2b 34deg,#fff1 45deg,transparent 67deg,transparent 112deg,#ffffff14 144deg,transparent 173deg,transparent 183deg,#fff1 203deg,#ffffff2b 214deg,#fff1 225deg,transparent 246deg,transparent 296deg,#ffffff18 324deg,transparent 350deg)}
@@ -125,7 +128,7 @@ main>.line{margin:0 auto 4px;flex-wrap:nowrap}
 .window .paper:before{content:'';position:absolute;inset:0;background:radial-gradient(circle closest-side,transparent 33.6%,#150e1c91 34%,#ffffff55 34.55%,#20162414 35%,transparent 35.6%)}
 .window .depth{position:absolute;inset:32.95%;border-radius:50%;box-shadow:0 -1px 1px #12051e35,0 1px 1px #fff5}
 #stage.zoomed{overflow:hidden}
-#scene{translate:var(--pan-x,0) var(--pan-y,0);scale:var(--zoom,1)}
+#scene,#filterScene{translate:var(--pan-x,0) var(--pan-y,0);scale:var(--zoom,1)}
 .face canvas,.face .sticker{transform-origin:center}
 #motor{display:flex;align-items:center;background:white;border-radius:28px;box-shadow:0 0 0 1px #dedce3}
 #spin{border:0;min-width:42px;padding:0 10px 0 12px}
@@ -168,11 +171,8 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 .proofPrint{display:flex;gap:8px}
 .proofPrint button{background:#291c30;color:#fff;border-radius:20px;min-height:44px;font-size:15px}
 [hidden]{display:none!important}
-.face .transmitted{position:absolute;overflow:hidden}
-.transmitted:before{content:"";position:absolute;inset:0 -16%;background:url(/assets/studio/lines.jpg) center/cover;filter:grayscale(1) brightness(.66) contrast(2.1) brightness(1.7)}
-@media(prefers-reduced-motion:no-preference){.glass .transmitted:before{animation:ambientDrift 11s ease-in-out infinite alternate}}
 :host{display:block;overflow:visible;background:none;isolation:isolate}
-:host main{padding:0}
+:host main{padding:0;background:var(--kroog-cream,#fcfaf5)}
 :host #brand{display:none}
 :host header{display:flex;justify-content:space-between}
 :host #lightbox{z-index:-1}
@@ -186,17 +186,18 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 :host #priceInfo{font-size:13px;text-align:center;margin:6px auto}
 :host .palette button:disabled{opacity:.42}
 </style>
-<div id="lightbox" aria-hidden="true"><img src="/assets/studio/lines.jpg" alt=""></div>
 <main>
+<div id="lightbox" aria-hidden="true"><img src="/assets/studio/lines.jpg" alt=""></div>
 <header><img id="brand" src="/assets/kroog-logo.svg" alt="KROOG" width="88" height="32">
 <div id="motor"><button id="spin" aria-pressed="false" aria-label="Запустить вращение на 33⅓ оборота в минуту"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="start" d="M3 1L15 8L3 15Z"/><path class="pause" d="M2 1H6V15H2ZM10 1H14V15H10Z"/></svg></button><button id="rate" aria-label="Скорость вращения">33⅓</button></div><div class="group" id="sides"><button aria-label="Сторона A">A</button><button aria-label="Сторона B">B</button></div></header>
-<div id="stage" aria-label="Поворот пластинки на 360 градусов" tabindex="0">
+<div id="stage" aria-label="Один палец — поворот, два — масштаб" tabindex="0">
 
-<div id="scene"><div id="vinyl">
+<div class="projection" id="filterPlane" aria-hidden="true"><div id="filterScene"><div id="dye"><canvas width="256" height="256"></canvas><canvas class="previous" width="256" height="256"></canvas></div></div></div>
+<div class="projection"><div id="scene"><div id="vinyl">
 <div class="barrel" aria-hidden="true"></div>
-<div class="face"><div class="stock"><canvas width="768" height="768"></canvas><canvas class="previous" width="768" height="768"></canvas></div><div class="transmitted"></div><div class="bevel"></div><div class="shine"></div><div class="sticker"></div></div>
-<div class="face backside"><div class="stock"><canvas width="768" height="768"></canvas><canvas class="previous" width="768" height="768"></canvas></div><div class="transmitted"></div><div class="bevel"></div><div class="shine"></div><div class="sticker"></div></div>
-</div><div id="cover"><i class="spine"></i><i class="spine open"></i><div class="paper"><i class="depth"></i></div><div class="paper backside"><i class="depth"></i></div></div></div><button id="zoom" hidden>1×</button></div>
+<div class="face"><div class="stock"><canvas width="768" height="768"></canvas><canvas class="previous" width="768" height="768"></canvas></div><div class="bevel"></div><div class="shine"></div><div class="sticker"></div></div>
+<div class="face backside"><div class="stock"><canvas width="768" height="768"></canvas><canvas class="previous" width="768" height="768"></canvas></div><div class="bevel"></div><div class="shine"></div><div class="sticker"></div></div>
+</div><div id="cover"><i class="spine"></i><i class="spine open"></i><div class="paper"><i class="depth"></i></div><div class="paper backside"><i class="depth"></i></div></div></div></div><button id="zoom" type="button" aria-label="Сбросить масштаб" hidden>1×</button></div>
 <nav><div class="group" id="views"><button>Пластинка</button><button>Комплект</button><button>В конверте</button></div></nav>
 <div class="line"><strong id="name"></strong><button id="choose">Все 32</button></div><div class="dots" role="radiogroup" aria-label="Цвет винила"></div>
 <div class="buttons"><button id="label">Яблоко A</button><button id="sleeve">Обложка</button></div>
@@ -214,9 +215,9 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <input id="photo" type="file" accept="image/*" hidden>
 <dialog id="speed"><div class="line"><strong>Обороты в минуту</strong><button data-close>✕</button></div><div class="pair"><button data-speed="33">33⅓</button><button data-speed="45">45</button></div><small>33⅓ — до 16 минут на сторону. 45 — до 11 минут. Темп музыки сохраняется.</small></dialog>
 <dialog id="crop"><div class="line"><strong>Кадрирование</strong><button data-close>✕</button></div>
-<canvas id="cropView" aria-label="Сдвинь изображение для кадрирования" width="800" height="800"></canvas><input id="scale" type="range" min="1" max="6" step=".01" value="1" aria-label="Масштаб">
+<canvas id="cropView" aria-label="Двигай фото одним пальцем, меняй масштаб двумя" width="800" height="800"></canvas><input id="scale" type="range" min="1" max="6" step=".01" value="1" aria-label="Масштаб">
 <small id="ppi"></small><div class="pair"><button id="resetCrop">Сбросить</button><button id="apply" class="primary">Готово</button></div>
-<small>Сдвигай картинку пальцем. Затемнённые края уйдут под обрезку.</small></dialog>
+<small>Два пальца — масштаб, один — сдвиг. Затемнённые края уйдут под обрезку.</small></dialog>
 <dialog id="tunes"><div class="line"><strong id="musicTitle">Музыка</strong><button data-close>✕</button></div>
 <div id="list"></div><button id="add" class="primary">Добавить треки</button>
 <div id="player"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Позиция в треке"><small id="time"></small><div class="pair"><button id="listen">Слушать</button><button id="next">Следующий</button></div></div>
@@ -229,4 +230,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=77"></script><script src="preview.js?v=77"></script><script src="studio.js?v=77"></script><script src="export.js?v=77"></script><script src="bridge.js?v=77"></script></html>
+<script src="print.js?v=78"></script><script src="preview.js?v=78"></script><script src="studio.js?v=78"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>

@@ -14,7 +14,7 @@ async function imageOf(file){
  try{im.src=url;await im.decode();return im}finally{URL.revokeObjectURL(url)}
 }
 const crop=$('#crop'),cv=$('#cropView');
-let edit=null,offset=null;
+let edit=null;
 function ppi(s,k){return Math.floor(Math.min(4000,s.n)*25.4/(k?320.1417:104))}
 function renderCrop(){
  const s=edit;printEngine.bounds(s);
@@ -44,11 +44,47 @@ $('#photo').onchange=async e=>{
  catch{alert('Файл не открылся. Выбери JPG или PNG.')}
 };
 $('#recrop').onclick=()=>openCrop(art[editing][side]);
-$('#scale').oninput=e=>{edit.zoom=Number(e.target.value);renderCrop()};
-cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);offset=[e.clientX,e.clientY,edit.dx,edit.dy]};
-cv.onpointermove=e=>{if(!offset)return;edit.dx=offset[2]-(e.clientX-offset[0])/cv.clientWidth;edit.dy=offset[3]-(e.clientY-offset[1])/cv.clientHeight;renderCrop()};
-cv.onlostpointercapture=()=>offset=null;
-$('#resetCrop').onclick=()=>{edit.dx=edit.dy=0;edit.zoom=1;$('#scale').value=1;renderCrop()};
+// Pin the image point between the fingers. dx/dy are measured in crop widths.
+const cropFingers=new Map(),scaleControl=$('#scale');
+let cropStart=null,cropFrame=0;
+function cropPose(){
+ const [a,b=a]=cropFingers.values(),r=cv.getBoundingClientRect();
+ return {u:((a.x+b.x)/2-r.left)/r.width-.5,v:((a.y+b.y)/2-r.top)/r.height-.5,
+  span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))}
+}
+function anchorCrop(){
+ if(!cropFingers.size){cropStart=null;return}
+ const {u,v,span}=cropPose();
+ cropStart={x:(edit.dx+u)/edit.zoom,y:(edit.dy+v)/edit.zoom,span,z:edit.zoom}
+}
+function moveCrop(z,dx,dy){
+ Object.assign(edit,{zoom:z,dx,dy});printEngine.bounds(edit);
+ scaleControl.value=z;
+ if(!cropFrame)cropFrame=requestAnimationFrame(()=>{cropFrame=0;if(crop.open)renderCrop()})
+}
+scaleControl.oninput=()=>{
+ const z=Number(scaleControl.value);
+ moveCrop(z,edit.dx*z/edit.zoom,edit.dy*z/edit.zoom);anchorCrop()
+};
+cv.onpointerdown=e=>{
+ if(e.button!==0||cropFingers.size>=2)return;
+ cv.setPointerCapture(e.pointerId);
+ cropFingers.set(e.pointerId,{x:e.clientX,y:e.clientY});anchorCrop()
+};
+cv.onpointermove=e=>{
+ if(!cropFingers.has(e.pointerId))return;
+ cropFingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ const {u,v,span}=cropPose(),a=cropStart;
+ const z=clamp(a.z*span/a.span,Number(scaleControl.min),Number(scaleControl.max));
+ moveCrop(z,a.x*z-u,a.y*z-v)
+};
+cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{
+ if(cropFingers.delete(e.pointerId))anchorCrop()
+};
+crop.addEventListener('close',()=>{
+ cropFingers.clear();cropStart=null;cancelAnimationFrame(cropFrame);cropFrame=0
+});
+$('#resetCrop').onclick=()=>{moveCrop(1,0,0);anchorCrop()};
 $('#apply').onclick=async()=>{
  try{const pic=await previewArt(edit);if(crop.open){crop.close();setArtwork(pic);resetZoom()}}
  catch{alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}

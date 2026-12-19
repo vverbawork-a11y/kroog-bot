@@ -650,6 +650,8 @@ body:has(#studioDialog[open]){overflow:hidden}
 
 /* The order preview shares the normal page scroll and safe areas. */
 body[data-building] #ambientBg{visibility:hidden}
+body[data-building]>header{z-index:2}
+#builderStep>#studioHost~*{position:relative}
 #checkoutStep{margin:0;padding:0;border:none;min-width:0}
 #builderStep{max-width:510px;margin:0 auto}
 #studioHost{position:relative;min-width:0}

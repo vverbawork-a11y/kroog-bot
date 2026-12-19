@@ -54,7 +54,7 @@ function setupPickup(id,d){
   const credit=part(map,"a","© OpenStreetMap contributors");
   credit.href="https://www.openstreetmap.org/copyright";credit.target="_blank";credit.rel="noopener noreferrer";
   const zoom=part(map,"div","");zoom.className="pvzZoom";
-  for(const n of [1,-1])btn(zoom,n>0?"+":"−",()=>{z=Math.max(5,Math.min(17,z+n));draw();});
+  for(const n of [1,-1])btn(zoom,n>0?"+":"−",()=>{if(!fingers.size){z=Math.max(5,Math.min(17,z+n));draw();}});
   const card=part(panel,"div","");card.className="pvzCard";card.hidden=true;
   const list=combined?null:part(panel,"div","");
   if(list)list.className="pvzList";
@@ -73,7 +73,7 @@ function setupPickup(id,d){
     btn(panel,"Искать в этой области",()=>{search.value="";clearTimeout(timer);loadPoints();});
   }
   const norm=s=>s.toLowerCase().replaceAll("ё","е").replace(/[,.-]/g," ").trim();
-  let points=[],results=[],center,z=13,chosen,geo,drag;
+  let points=[],results=[],center,z=13,chosen,geo;
   const pack=d.parcel,images=new Map();
   let busy=false,pending=true,geoSeq=0;
   // Combine two nationwide directories with the postal lookup for this area.
@@ -322,6 +322,7 @@ function setupPickup(id,d){
   }
   function draw(){
     if(abort.signal.aborted||panel.hidden)return;
+    if(gesture){remaining=true;return;}
     layer.replaceChildren();list?.replaceChildren();
 
     const w=map.clientWidth,h=map.clientHeight,[cx,cy]=xy(center),left=cx-w/2,top=cy-h/2;
@@ -367,19 +368,65 @@ function setupPickup(id,d){
     }
     if(list)list.scrollTop=0;
   }
+  // During a gesture transform the existing tiles only. Request a new
+  // integer zoom level once on release, keeping the focus under the fingers.
+  const fingers=new Map();
+  let gesture=null,remaining=false;
+  layer.style.transformOrigin="0 0";
+  function mapPose(){
+    const [a,b=a]=fingers.values(),rect=map.getBoundingClientRect();
+    return {x:(a.x+b.x)/2-rect.left,y:(a.y+b.y)/2-rect.top,
+            span:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+  }
+  function applyMap(){
+    const {x,y,span}=mapPose(),g=gesture;
+    g.focus={x,y};
+    g.level=Math.max(5,Math.min(17,g.level0+Math.log2(span/g.span)));
+    const factor=2**(g.level-g.z);
+    g.dx=x-g.u*factor;g.dy=y-g.v*factor;
+    layer.style.transform="translate("+g.dx+"px,"+g.dy+"px) scale("+factor+")";
+  }
+  function anchorMap(){
+    const p=mapPose(),g=gesture,scale=2**(g.level-g.z);
+    g.level0=g.level;g.span=p.span;
+    g.u=(p.x-g.dx)/scale;g.v=(p.y-g.dy)/scale;g.focus=p;
+  }
   map.onpointerdown=e=>{
-    if(e.target.closest("button,a")||drag)return;
-    map.setPointerCapture(e.pointerId);drag=e;
+    if(!center||e.button!==0||fingers.size>=2||e.target.closest(".pvzZoom,a"))return;
+    if(!fingers.size){
+      const [x,y]=xy(center);
+      gesture={x,y,z,level:z,dx:0,dy:0,w:map.clientWidth,h:map.clientHeight,
+        marker:e.target.closest(".pvzLayer button"),firstX:e.clientX,firstY:e.clientY};
+    }
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(fingers.size===2)gesture.pinched=true;
+    map.setPointerCapture(e.pointerId);anchorMap();
   };
   map.onpointermove=e=>{
-    if(drag?.pointerId===e.pointerId)layer.style.transform="translate("+(e.clientX-drag.clientX)+"px,"+(e.clientY-drag.clientY)+"px)";
+    if(!fingers.has(e.pointerId))return;
+    if(gesture.anchorPending){gesture.anchorPending=false;anchorMap();}
+    fingers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    if(!gesture.pinched&&!gesture.moved&&Math.hypot(e.clientX-gesture.firstX,e.clientY-gesture.firstY)<4)return;
+    gesture.moved=true;applyMap();
   };
-  map.onpointerup=map.onpointercancel=e=>{
-    if(drag?.pointerId!==e.pointerId)return;
-    const [x,y]=xy(center),size=256*2**z;
-    center={lon:Math.max(-180,Math.min(180,(x+drag.clientX-e.clientX)/size*360-180)),
-      lat:Math.max(-85,Math.min(85,Math.atan(Math.sinh(Math.PI*(1-2*(y+drag.clientY-e.clientY)/size)))*180/Math.PI))};
-    drag=null;layer.style.transform="";
+  map.onpointerup=map.onpointercancel=map.onlostpointercapture=e=>{
+    if(!fingers.delete(e.pointerId))return;
+    const g=gesture;
+    if(e.type!=="pointerup")g.cancelled=true;
+    if(fingers.size){g.anchorPending=true;return;}
+    gesture=null;layer.style.transform="";
+    if(g.cancelled||!g.moved){
+      if(!g.cancelled&&!g.pinched&&g.marker?.isConnected)g.marker.click();
+      if(remaining){remaining=false;draw();}
+      return;
+    }
+    remaining=false;
+    const level=Math.round(g.level),factor=2**(level-g.z),size=256*2**g.z;
+    const x=g.x+g.u-g.w/2-(g.focus.x-g.w/2)/factor;
+    const y=g.y+g.v-g.h/2-(g.focus.y-g.h/2)/factor;
+    center={lon:Math.max(-180,Math.min(180,x/size*360-180)),
+      lat:Math.max(-85,Math.min(85,Math.atan(Math.sinh(Math.PI*(1-2*y/size)))*180/Math.PI))};
+    z=level;
     if(combined){
       if(search.value){search.value="";searchCenter=false;}
       clearTimeout(timer);filter();scheduleArea();

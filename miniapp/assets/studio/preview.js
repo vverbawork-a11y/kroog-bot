@@ -35,11 +35,10 @@ const films=new Map([
 ]);
 const isGlass=i=>i===26||films.has(i);
 const ambientOpacity=parseFloat(getComputedStyle(embedded?.root.host||document.documentElement).getPropertyValue('--ambient-opacity'));
-// The animated background is already very pale. Isolate its luminance and
-// multiply it through the coloured stock instead of mixing white into the dye.
-const beamFilter='grayscale(1) brightness(.66) contrast(2.1) brightness(1.7)';
-const lightPass=i=>films.get(i)?.pass??(i===26?.42:0);
-const through=all('.transmitted');
+// A single screen-space background passes through the dye. Keep the dye
+// separate from rotating grooves, paper and specular light.
+const filterScene=$('#filterScene'),dyeModel=$('#dye'),dyeCanvas=$('#dye canvas'),oldDye=$('#dye .previous');
+const barrel=$('.barrel');
 const gloss=i=>films.has(i)?.60:i===26?.82:1;
 // Only the backdrop's CSS timeline advances. No delayed video startup on first tap.
 const lightStill=$('#lightbox img');
@@ -49,7 +48,7 @@ function lightOffset(){
  const x=getComputedStyle(lightStill).transform;
  return x==='none'?0:new DOMMatrixReadOnly(x).m41/lightStill.offsetWidth
 }
-let passNow=lightPass(idx),glossNow=gloss(idx),lightingFade=null;
+let glossNow=gloss(idx);
 const shineLayers=all('.shine'),bevels=all('.bevel');
 function reflect(depth){
  for(const el of shineLayers)el.style.opacity=String(glossNow*(1-depth*.72))
@@ -114,7 +113,9 @@ function draw(){
  const i=idx,glass=isGlass(i),film=films.get(i),im=textured.has(i)&&!glass?material(i):null;
 
  const ctx=surface.getContext('2d');ctx.clearRect(0,0,N,N);
- ctx.globalAlpha=i===26?.08:film?(i===10?.9:.962):1;
+ // Use a thin surface coat. Most colour comes from filtering incident light,
+ // so the yellow stays saturated and the stripes retain their actual width.
+ ctx.globalAlpha=i===26?.07:film?1-film.pass*1.35:1;
  const ink=film?.ink;
  scene.style.setProperty('--rim',ink?.at(-1)??base[i]);
  if(ink?.length===3){
@@ -123,6 +124,14 @@ function draw(){
   dye.addColorStop(.69,ink[1]);dye.addColorStop(1,ink[2]);
   ctx.fillStyle=dye
  }else ctx.fillStyle=ink?.[0]??base[i];
+ {
+  // The lens is radial and identical on both sides. It follows the position
+  // of the record but never paints or copies the background image.
+  const lens=dyeCanvas.getContext('2d'),n=dyeCanvas.width;
+  lens.save();lens.scale(n/N,n/N);
+  lens.fillStyle=film?ctx.fillStyle:'#ffffff';
+  lens.fillRect(0,0,N,N);lens.restore()
+ }
  ctx.fillRect(0,0,N,N);
  if(im?.naturalWidth){
   // Sample the central material, inside the photographed rim and display stand.
@@ -189,12 +198,16 @@ function updateSide(){
 function rotate(degrees){
  yaw=degrees;
  const rad=yaw*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad),s=Number(cos<0);
- if(s!==side){side=s;updateSide();syncSide()}
+ if(s!==side){
+  side=s;updateSide();syncSide();
+  dyeModel.style.translate=side?'0 0 calc(-1 * var(--lip))':'0 0 var(--lip)'
+ }
  // The centre stays on the vertical hinge. One continuous near edge
  // moves right-to-left on a left swipe, including when B becomes visible.
  const near=sin*(s?-1:1),depth=Math.abs(sin);
- const style=scene.style;
- style.transform='rotateY('+yaw+'deg)';
+ scene.style.transform=filterScene.style.transform='rotateY('+yaw+'deg)';
+ // The edge is visible only in profile, never through the centre of clear stock.
+ barrel.style.opacity=String(Math.max(0,1-Math.abs(cos)*18));
  const edge=bevels[s];
  edge.style.transform=near<0?'scaleX(-1)':'none';
  edge.style.opacity=String(depth*.91);
@@ -204,7 +217,7 @@ const sleeveModel=$('#cover'),discModel=$('#vinyl');
 function sizeModel(){
  const width=scene.clientWidth;if(!width)return;
  stage.style.setProperty('--camera',width*2.7+'px');
- scene.style.setProperty('--lip',Math.max(1,width/300)+'px')
+ stage.style.setProperty('--lip',Math.max(1,width/300)+'px')
 }
 sizeModel();
 new ResizeObserver(sizeModel).observe(scene);
@@ -238,7 +251,7 @@ function placeMode(p){
  sleeveModel.style.visibility=p===0?'hidden':'visible';
  sleeveModel.style.setProperty('--reveal',easePart((p-.12)/.65));
  sleeveModel.style.transform='translateX('+100*tx+'%) scale('+(.575+.365*grow)+')';
- discModel.style.transform='translateX('+100*vx+'%) scale('+(1-.45*pair+.351*grow)+')';
+ discModel.style.transform=dyeModel.style.transform='translateX('+100*vx+'%) scale('+(1-.45*pair+.351*grow)+')';
  stage.classList.toggle('inside',p===2);
 
 }
@@ -260,10 +273,15 @@ const fadeTiming={duration:640,easing:'cubic-bezier(.33,0,.4,1)'};
 const additive=CSS.supports('mix-blend-mode','plus-lighter');
 let requestId=0;
 function snapshotStock(){
- const from=parseFloat(getComputedStyle(through[0]).opacity);
  const t=parseFloat(getComputedStyle(previousStock[0]).opacity);
- for(let k=0;k<2;k++){
-  const front=boards[k],back=previousStock[k],g=back.getContext('2d');
+ const dyeAlpha=parseFloat(getComputedStyle(oldDye).opacity);
+ for(const [front,back] of [[boards[0],previousStock[0]],[boards[1],previousStock[1]],[dyeCanvas,oldDye]]){
+  const g=back.getContext('2d');
+  if(back===oldDye){
+   // Opaque pigments composite with source-over, using the same clock.
+   if(!dyeAlpha)g.drawImage(front,0,0);
+   else{g.save();g.globalAlpha=1-dyeAlpha;g.drawImage(front,0,0);g.restore()}
+  }else
   // Freeze a partially completed blend only when a new tap interrupts it.
   if(t>0){
    g.save();g.globalCompositeOperation='destination-in';
@@ -273,26 +291,18 @@ function snapshotStock(){
   }else{
    g.clearRect(0,0,N,N);g.drawImage(front,0,0)
   }
-  for(const el of [front,back,through[k]])el.getAnimations().forEach(a=>a.cancel())
+  for(const el of [front,back])el.getAnimations().forEach(a=>a.cancel())
  }
- lightingFade=null;
- return from
 }
-function blendStock(from){
- passNow=lightPass(idx);glossNow=gloss(idx);
- for(const sheet of through)sheet.style.opacity=String(passNow);
+function blendStock(tintChange){
+ glossNow=gloss(idx);
  if(!reduced.matches){
   for(let k=0;k<2;k++){
    if(additive)boards[k].animate([{opacity:0},{opacity:1}],fadeTiming);
    previousStock[k].animate([{opacity:1},{opacity:0}],fadeTiming)
   }
-  if(from!==passNow){
-   for(const sheet of through)lightingFade=sheet.animate([{opacity:from},{opacity:passNow}],fadeTiming);
-   const active=lightingFade;
-   active.onfinish=()=>{if(lightingFade===active)lightingFade=null}
-  }
+  if(tintChange)oldDye.animate([{opacity:1},{opacity:0}],fadeTiming)
  }
-
 }
 async function readyStock(i){
  const img=material(i);
@@ -333,18 +343,19 @@ function choose(i){
  const pending=++requestId;
  if(catalog.open)catalog.close();
  const changed=i!==idx;
- const from=painted&&changed?snapshotStock():null;
+ const animate=painted&&changed;
+ const tintChange=isGlass(idx)||isGlass(i)||oldDye.getAnimations().length>0;
+ if(animate)snapshotStock();
  idx=i;
  if(!painted||changed){
   draw();painted=true;
-  if(from!==null)blendStock(from);
-  else for(const sheet of through)sheet.style.opacity=String(lightPass(idx))
+  if(animate)blendStock(tintChange)
  }
  ui();
  if(textured.has(i)&&!images.get(i)?.naturalWidth){
   readyStock(i).then(()=>{
    if(pending!==requestId||!images.get(i)?.naturalWidth)return;
-   const start=snapshotStock();draw();blendStock(start)
+   snapshotStock();draw();blendStock(false)
   })
  }
  const row=$('.dots'),b=row.querySelector('[aria-checked=true]');
@@ -420,7 +431,7 @@ let panX=0,panY=0,pinch=null,pan=null,lastTap=0;
 function zoomAt(z,x=0,y=0){
  viewZoom=clamp(z,1,4);stage.classList.toggle('zoomed',viewZoom>1.01);const max=(viewZoom-1)*scene.offsetWidth*.5;
  panX=clamp(x,-max,max);panY=clamp(y,-max,max);
- for(const [name,v] of [['zoom',viewZoom],['pan-x',panX+'px'],['pan-y',panY+'px']])scene.style.setProperty('--'+name,v);
+ for(const [name,v] of [['zoom',viewZoom],['pan-x',panX+'px'],['pan-y',panY+'px']])for(const model of [scene,filterScene])model.style.setProperty('--'+name,v);
  $('#zoom').hidden=viewZoom<=1.01
 }
 function resetZoom(){zoomAt(1)}
@@ -458,7 +469,13 @@ stage.onpointermove=e=>{
 };
 function release(e){
  if(!touches.delete(e.pointerId))return;
- if(pinch){if(!touches.size){pinch=null;if(viewZoom<1.035)resetZoom()}return}
+ if(pinch){
+  pinch=null;lastTap=0;
+  if(viewZoom<1.035)resetZoom();
+  const finger=touches.values().next().value;
+  if(finger&&viewZoom>1)pan={x:finger.x-panX,y:finger.y-panY};
+  return
+ }
  pan=null;
  if(drag?.id!==e.pointerId)return;
  const dx=targetYaw-drag.start;
