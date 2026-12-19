@@ -333,7 +333,7 @@ function availability(){
  for(const b of all('[data-color]')){
   const i=Number(b.dataset.color),item=embedded.stock(i),ok=!!embedded.available(i);
   const empty=item?.stock===0;
-  b.hidden=!item||(!ok&&b.parentElement.classList.contains('dots'));
+  b.hidden=!item;
   b.disabled=!ok&&!empty;
   b.toggleAttribute('data-empty',empty);
   if(!empty)b.removeAttribute('data-subscribed');
@@ -341,7 +341,6 @@ function availability(){
   b.title=names[i]+(empty?' · нет в наличии':ok?'':' · уже в тираже');
   b.setAttribute('aria-label',b.hasAttribute('data-subscribed')?names[i]+' · уведомление включено':b.title)
  }
- $('#choose').textContent='Цвета';
 }
 let painted=false;
 function choose(i){

@@ -289,12 +289,21 @@ function shipmentActions(o){
   }
 }
 
+function priceBasis(qty,labels,sleeve) {
+  const end=qty%10,teens=qty%100>=11&&qty%100<=14;
+  const noun=teens||end===0||end>4?"пластинок":end===1?"пластинку":"пластинки";
+  const print=[];
+  if(labels)print.push("яблок");
+  if(sleeve)print.push(qty===1?"конверта":"конвертов");
+  return "Цена указана за "+qty+" "+noun+(print.length?" с печатью "+print.join(" и "):"")+".";
+}
 function prices() {
   invalidateRate();
   if (!color) return;
   const items=lines();
   clearTimeout(policyTimer);const epoch=++policyEpoch;lastQuote=null;
   $("toDelivery").textContent="К доставке";
+  $("priceBasis").textContent="";
   if(items.some(x=>x.quantity>catalog.colors.find(c=>c.id===x.color)?.stock)){
     $("reserveInfo").textContent=$("buildStatus").textContent="Тираж больше остатка. Уменьшите количество.";
     $("total").textContent="—";return;
@@ -330,6 +339,7 @@ function prices() {
   const discount = raw % 1 === 0.5 && Math.floor(raw)%2===0 ? Math.floor(raw):Math.round(raw);
   $("total").textContent = money(subtotal-discount);
   $("toDelivery").textContent="К доставке · "+$("total").textContent;
+  $("priceBasis").textContent=priceBasis(qty,$("label").checked,$("sleeve").checked);
   $("discount").textContent = pct ? (promoWins ? "Промокод "+activePromo.code : "Скидка за тираж")+" "+pct+"% · −"+money(discount):"";
   if (activePromo) $("promoMessage").textContent = promoWins
     ? "Промокод применён. Скидка "+activePromo.percent+"%."
@@ -667,11 +677,27 @@ const restock=$("restock"),yes=$("restockYes"),no=$("restockNo");
 const restockPrompt=$("restockQuestion").cloneNode(true);
 let restockBusy=false,restockTimer;
 restock.addEventListener("close",()=>clearTimeout(restockTimer));
+// Keep the full supplier photo separate from the artwork, selected colour and quote.
+function showStockPhoto(item,swatch){
+  const frame=$("restockPhoto"),sample=document.createElement("i");
+  sample.style.background=swatch.style.getPropertyValue("--sample");
+  frame.replaceChildren(sample);
+  const original=Number.isInteger(item.atlas)
+    ?"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg":item.photo;
+  if(!original)return;
+  const image=new Image();
+  image.alt=item.name;
+  image.onload=()=>{if(frame.firstChild===sample)frame.replaceChildren(image);};
+  if(Number.isInteger(item.atlas)){
+    image.onerror=()=>{image.onerror=null;image.src=original;};
+    image.src="/assets/previews/"+String(item.atlas).padStart(2,"0")+".jpg?v=13";
+  }else image.src=original;
+}
 function askRestock(atlas,swatch){
   const item=catalogStock(atlas);
   if(!item||item.stock!==0||restock.open)return;
   $("restockName").textContent=item.name;
-  restock.querySelector("i").style.background=swatch.style.getPropertyValue("--sample");
+  showStockPhoto(item,swatch);
   $("restockStatus").textContent="";
   $("restockQuestion").replaceWith(restockPrompt.cloneNode(true));
   $("restockTerms").hidden=yes.hidden=false;
@@ -709,8 +735,11 @@ async function subscribeStock(item,key,swatch){
     const request=await api("inquiries",{arrival:true,color:item.id,request_id:key,
       consent_version:$("inquiryConsent").value,...contact});
     if(!request?.id)throw Error("Не удалось подтвердить подписку. Повторите попытку.");
-    swatch.dataset.subscribed="";
-    swatch.setAttribute("aria-label",item.name+" · уведомление включено");
+    for(const button of $("studioHost").shadowRoot.querySelectorAll('[data-color="'+swatch.dataset.color+'"]')){
+      button.dataset.subscribed="";
+      button.title=item.name+" · уведомление включено";
+      button.setAttribute("aria-label",button.title);
+    }
     showSubscribed();
     restockTimer=setTimeout(()=>restock.close(),1800);
   }catch(error){
@@ -746,7 +775,7 @@ async function mountBuyer(){
       builder=createStudio(node,{atlas:stockIndex(color),
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
         available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,
-        costs:"Печать за штуку · яблоки +"+money(catalog.label)+" · конверт +"+money(catalog.sleeve)});
+        costs:[money(catalog.label),money(catalog.sleeve)]});
     }else{
       builder.availability();builder.choose(stockIndex(color));
     }
@@ -868,7 +897,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=79";
+    studioFrame.src="/assets/studio/index.html?v=80";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 

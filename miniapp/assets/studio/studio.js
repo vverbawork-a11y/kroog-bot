@@ -245,7 +245,7 @@ if(embedded){
  $('#musicUpload').hidden=false;$('#musicUrl').oninput=musicBadge;
  $('#musicInfo').textContent='Треки отправятся при оформлении заказа.';
  $('#priceInfo').hidden=false;
- $('#priceInfo').textContent=embedded.costs;
+ all('#priceInfo b').forEach((b,i)=>b.textContent='+'+embedded.costs[i]);
  $('#rate').setAttribute('aria-label','Скорость записи и вращения');
  availability();choose(idx)
 }

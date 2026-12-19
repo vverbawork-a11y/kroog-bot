@@ -97,7 +97,9 @@ nav{margin-bottom:18px}
 #name{font-size:clamp(16px,4.4vw,20px);line-height:1.15;letter-spacing:-.4px}
 #choose{display:flex;align-items:center;gap:6px;color:#604c6b;font-size:14px;min-height:36px;white-space:nowrap}
 #choose:after{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);margin-right:3px}
-main>.line{margin:0 auto 4px;flex-wrap:nowrap}
+main>.line{margin:0 auto 4px;flex-wrap:nowrap;gap:8px}
+#name{min-width:0;overflow-wrap:anywhere;text-wrap:balance}
+#choose{flex:none}
 .dots{overflow-x:auto;display:flex;gap:6px;margin:0 auto 14px;padding:3px 1px 6px;scrollbar-width:none;overscroll-behavior-x:contain;touch-action:pan-x pan-y}
 .dots::-webkit-scrollbar{display:none}
 .palette button,.dots button{position:relative;display:grid;place-items:center;width:44px;height:44px;flex:0 0 44px;background:none;border:0;padding:0;box-shadow:none}
@@ -183,11 +185,14 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 :host #tools{margin-top:4px}
 :host #hint:empty{display:none}
 :host #tools #music{font-weight:600}
-:host #priceInfo{font-size:13px;text-align:center;margin:6px auto}
+:host #priceInfo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;color:#5f5669;font-size:13px;line-height:1.3;text-align:center;max-width:480px;margin:9px auto 0}
+#priceInfo span{text-wrap:balance}
+#priceInfo b{font-weight:500;white-space:nowrap}
 .palette button[data-empty]{color:#736d7c}
-.palette button[data-empty]:before{opacity:.28;filter:saturate(.6);box-shadow:inset 0 0 0 1px #281c3055}
-.palette button[data-empty]:after{content:"";position:absolute;top:21px;width:42px;height:2px;background:#665f70;border-radius:2px;box-shadow:0 0 0 1px #ffffffc9;transform:rotate(-45deg)}
-.palette button[data-empty][data-subscribed]:after{content:"✓";transform:none;top:0;width:44px;height:44px;display:grid;place-items:center;box-shadow:none;background:none;font-size:22px;color:#281c30}
+:is(.palette,.dots) button[data-empty]:before{opacity:.28;filter:saturate(.6);box-shadow:inset 0 0 0 1px #281c3055}
+:is(.palette,.dots) button[data-empty]:after{content:"";position:absolute;top:21px;width:42px;height:2px;background:#665f70;border-radius:2px;box-shadow:0 0 0 1px #ffffffc9;transform:rotate(-45deg)}
+.dots button[data-empty]:after{width:32px}
+:is(.palette,.dots) button[data-empty][data-subscribed]:after{content:"✓";transform:none;top:0;width:44px;height:44px;display:grid;place-items:center;box-shadow:none;background:none;font-size:22px;color:#281c30}
 </style>
 <main>
 <div id="lightbox" aria-hidden="true"><img src="/assets/studio/lines.jpg" alt=""></div>
@@ -202,9 +207,9 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <div class="face backside"><div class="stock"><canvas width="768" height="768"></canvas><canvas class="previous" width="768" height="768"></canvas></div><div class="bevel"></div><div class="shine"></div><div class="sticker"></div></div>
 </div><div id="cover"><i class="spine"></i><i class="spine open"></i><div class="paper"><i class="depth"></i></div><div class="paper backside"><i class="depth"></i></div></div></div></div><button id="zoom" type="button" aria-label="Сбросить масштаб" hidden>1×</button></div>
 <nav><div class="group" id="views"><button>Пластинка</button><button>Комплект</button><button>В конверте</button></div></nav>
-<div class="line"><strong id="name"></strong><button id="choose">Все 32</button></div><div class="dots" role="radiogroup" aria-label="Цвет винила"></div>
+<div class="line"><strong id="name"></strong><button id="choose">Все цвета</button></div><div class="dots" role="radiogroup" aria-label="Цвет винила"></div>
 <div class="buttons"><button id="label">Яблоко A</button><button id="sleeve">Обложка</button></div>
-<small id="priceInfo" hidden></small><div id="tools">
+<div id="priceInfo" hidden><span>Яблоки <b></b></span><span>Конверт с вашим дизайном <b></b></span></div><div id="tools">
 <button id="music"><svg viewBox="0 0 24 24"><path d="M9 17V6L21 3V15M9 9L21 6"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="18" cy="15.5" rx="3" ry="2.5"/></svg><span>Музыка</span></button>
 <button id="draft"><svg viewBox="0 0 24 24"><path d="M6 3H18V21L12 17L6 21Z"/></svg>Черновик</button>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M4 10V21H20V10M12 15V2M7 7L12 2L17 7"/></svg>Экспорт</button></div>
@@ -233,4 +238,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=78"></script><script src="preview.js?v=79"></script><script src="studio.js?v=78"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
+<script src="print.js?v=78"></script><script src="preview.js?v=80"></script><script src="studio.js?v=80"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
