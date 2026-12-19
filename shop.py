@@ -44,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-19-75"
+RELEASE = "2026-12-19-76"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -563,6 +563,8 @@ async def place(request):
             raise web.HTTPBadRequest(text="Включите печать конверта для приложенных макетов.")
         if any(files.get(k) for k in ("label_a", "label_b")) and not data["label"]:
             raise web.HTTPBadRequest(text="Включите печать яблока для приложенных макетов.")
+        if data.get("window_sleeve","white") not in ("black","white"):
+            raise web.HTTPBadRequest(text="Выберите белый или чёрный конверт.")
         contact = username_contact(data, request)
         if "web_guest" in request and not request["email_matches"](contact):
             raise web.HTTPForbidden(text="Подтвердите почту, указанную в заказе.")
@@ -616,6 +618,7 @@ async def place(request):
                 details = dict(
                     offer_at_request="2026-12-18-v4", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
+                    window_sleeve=None if data["sleeve"] else data.get("window_sleeve","white"),
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
                     tracklist_b=tracklists["b"], audio_link=audio_link, **totals
                 )
@@ -861,6 +864,18 @@ async def withdraw(request):
         if not row["cancelled"]:
             reservations.close(db,row,"customer",int(time.time()))
     return web.json_response({"ok":True})
+
+
+# Read-only print proof. ID zero never enters SQL, numbering, billing, stock or delivery.
+PROOF_DIR = ROOT / "templates" / "print-test"
+
+
+async def print_proof(request):
+    admin(request)
+    files = {key: {"name": key+".jpg", "size": (PROOF_DIR/(key+".jpg")).stat().st_size}
+             for key in sorted(artwork.FIELDS)}
+    return web.json_response(dict(id=0, proof=True, color="Чёрный", quantity=1, rpm=33,
+                                  label=True, sleeve=True, files=files))
 
 
 async def manager_order(request):
@@ -1137,6 +1152,13 @@ async def download_artwork(request):
     admin(request)
     order_id = int(request.match_info["id"])
     field = request.match_info["field"]
+    if order_id == 0:
+        if field not in artwork.FIELDS:
+            raise web.HTTPNotFound()
+        return web.FileResponse(PROOF_DIR / (field+".jpg"), headers={
+            "Content-Disposition": 'attachment; filename="'+field+'.jpg"',
+            "Cache-Control": "private, no-store",
+        })
     with closing(database.get_connection()) as db:
         row = db.execute("SELECT details FROM live_orders WHERE id=?", (order_id,)).fetchone()
     if not row:
@@ -1713,6 +1735,7 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/inquiries/{id:\d+}/delete", delete_inquiry)
     app.router.add_post("/api/orders/cancel-tests", cancel_test_orders)
     app.router.add_post("/api/stock", stock)
+    app.router.add_get("/api/orders/0", print_proof)
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/cancel", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/paid", mark_paid)

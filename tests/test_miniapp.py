@@ -203,6 +203,36 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         for asset in ("brand.css", "shop.css", "ambient.js", "shop.js"):
             self.assertIn("/assets/" + asset + "?v=" + "b" * 40, html)
 
+    async def test_print_proof_and_customer_artwork_roundtrip(self):
+        path = "/api/orders/0"
+        self.assertEqual((await self.client.get(path, headers=self.headers(43))).status, 403)
+        proof = await (await self.client.get(path, headers=self.headers(42))).json()
+        self.assertTrue(proof["proof"])
+        self.assertEqual(set(proof["files"]), shop.artwork.FIELDS)
+        form = FormData()
+        form.add_field("payload", json.dumps(self.params()))
+        originals = {}
+        for key in proof["files"]:
+            url = path + "/artwork/" + key
+            self.assertEqual((await self.client.get(url, headers=self.headers(43))).status, 403)
+            source = await self.client.get(url, headers=self.headers(42))
+            self.assertIn("no-store", source.headers["Cache-Control"])
+            originals[key] = await source.read()
+            self.assertTrue(originals[key].startswith(b"\xff\xd8\xff"))
+            form.add_field(key, originals[key], filename=key+".jpg", content_type="image/jpeg")
+        self.assertEqual((await self.client.get(path+"/artwork/other", headers=self.headers(42))).status, 404)
+        self.assertEqual(database.get_color(1)["stock"], 5)
+        with database.get_connection() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM shop_orders").fetchone()[0], 0)
+        created = await self.client.post("/api/orders", data=form, headers=self.headers(43))
+        self.assertEqual(created.status, 201, await created.text())
+        url = "/api/orders/" + str((await created.json())["id"])
+        detail = await (await self.client.get(url, headers=self.headers(42))).json()
+        self.assertEqual(set(detail["files"]), set(originals))
+        for key, data in originals.items():
+            saved = await self.client.get(url+"/artwork/"+key, headers=self.headers(42))
+            self.assertEqual(await saved.read(), data)
+
     async def test_artwork_order_is_saved_and_private(self):
         response = await self.submit(self.params())
         self.assertEqual(response.status, 201, await response.text())

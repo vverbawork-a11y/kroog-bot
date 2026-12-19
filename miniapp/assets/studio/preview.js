@@ -1,0 +1,501 @@
+'use strict';
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const stage=$('#stage'),scene=$('#scene'),d=$('dialog'),catalog=$('#catalog');
+const names=["Розовый «Барби»","Белый","Бирюзовый","Бирюзовый прозрачный","Голубой марбл","Голубой пастельный","Грэнни Смит","Древесный","Жёлтый","Жёлтый марбл","Жёлтый прозрачный","Зелёный марбл","Зелёный прозрачный","Красный","Красный марбл","Красный прозрачный","Лаймовый марбл","Лиловый","Розовый марбл","Лунный","Мятный пастельный","Ночной переливающийся","Оранжевый","Оранжевый пастельный","Оранжевый прозрачный","Персиковый","Прозрачный","Розовый","Розовый пастельный","Синий прозрачный","Фиолетовый марбл","Чёрный"];
+const base=['#ef91c7','#f9f8f8','#00c8bb','#108694','#68dafa','#9fc6ca','#a0d500','#47412b','#f2ee00','#ffdf04','#ffe015','#006449','#128262','#bd052d','#762827','#f50404','#75b600','#782482','#ae066a','#eee6bd','#a4eaaa','#202043','#e64b00','#ffc45c','#ff9d00','#e3dac6','#e4e6ea','#d43382','#efb7d1','#0347c1','#392969','#111019'];
+const order=[4,14,11,31,26,...names.map((_,i)=>i).filter(i=>![4,14,11,31,26].includes(i))];
+const textured=new Set([0,4,5,9,11,14,16,18,20,21,23,28,30]);
+const art=[[null,null],[null,null]];
+let side=0,kit=0,idx=4,paper=0,editing=0,yaw=0,frame=0,drag=null;
+const file=i=>"/assets/supplier/"+String(i).padStart(2,'0')+'.jpg';
+const visibleStock=all('.stock canvas:first-child'),previousStock=all('.stock .previous'),stickers=all('.sticker'),sleeves=all('.paper');
+const N=visibleStock[0].width;
+// A permanent pair per face keeps the decoded material on the compositor.
+const boards=visibleStock;
+for(const c of boards){
+ const g=c.getContext('2d');
+ g.beginPath();g.arc(N/2,N/2,N/2-1,0,Math.PI*2);g.clip()
+}
+// Calibrated against the stock photos on a light background. Keep the
+// transmitted luminance separate from the dye, grooves and printed label.
+// Sample colours run from the centre through the playing area to the rim.
+const films=new Map([
+ [3, {pass:.67,ink:['#19d7df','#00a6b5','#007383']}],
+ [10,{pass:.53,ink:['#ffe200'],yellow:true}],
+ [12,{pass:.66,ink:['#04a87e','#029770','#008363']}],
+ [15,{pass:.53,ink:['#ff0500','#ff0700','#ff0a00']}],
+ [24,{pass:.56,ink:['#ff9200','#ffab00','#ffb900']}],
+ [29,{pass:.64,ink:['#0075ff','#0052e5','#0032bb']}]
+]);
+const isGlass=i=>i===26||films.has(i);
+const ambientOpacity=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ambient-opacity'));
+// The animated background is already very pale. Isolate its luminance and
+// multiply it through the coloured stock instead of mixing white into the dye.
+const beamFilter='grayscale(1) brightness(.66) contrast(2.1) brightness(1.7)';
+const lightPass=i=>films.get(i)?.pass??(i===26?.42:0);
+const through=all('.transmitted');
+const gloss=i=>films.has(i)?.60:i===26?.82:1;
+// Only the backdrop's CSS timeline advances. No delayed video startup on first tap.
+const lightStill=$('#lightbox img');
+let lightFrame=0,pose=0;
+function lightSource(){return lightStill}
+function lightOffset(){
+ const x=getComputedStyle(lightStill).transform;
+ return x==='none'?0:new DOMMatrixReadOnly(x).m41/lightStill.offsetWidth
+}
+// Bake the luminance filter once. Safari can briefly composite a CSS-filtered
+// square outside a rounded 3D parent, so the pixels themselves must be round.
+let beam=null,passNow=lightPass(idx),glossNow=gloss(idx),lightingFade=null;
+function prepareBeam(){
+ if(beam||!lightStill.naturalWidth)return;
+ const c=document.createElement('canvas');
+ c.width=lightStill.naturalWidth;c.height=lightStill.naturalHeight;
+ const g=c.getContext('2d',{willReadFrequently:true});
+ g.drawImage(lightStill,0,0);
+ const map=g.getImageData(0,0,c.width,c.height),px=map.data;
+ for(let i=0;i<px.length;i+=4){
+  const y=px[i]*.2126+px[i+1]*.7152+px[i+2]*.0722;
+  px[i]=px[i+1]=px[i+2]=((y*.66-127.5)*2.1+127.5)*1.7
+ }
+ g.putImageData(map,0,0);beam=c;queueLight()
+}
+function transmit(){
+ lightFrame=0;
+ if(document.hidden||pose===2||(!passNow&&!lightingFade)||!beam)return;
+ if(!reduced.matches)queueLight();
+ const surface=through[side],r=surface.getBoundingClientRect();
+ const box=lightStill.getBoundingClientRect();
+ if(r.width<1||r.height<1||box.width<1)return;
+ const scale=Math.max(box.width/beam.width,box.height/beam.height);
+ const left=box.left+(box.width-beam.width*scale)/2,top=box.top+(box.height-beam.height*scale)/2;
+ const g=surface.getContext('2d'),n=surface.width;
+ g.clearRect(0,0,n,n);g.save();
+ g.beginPath();g.arc(n/2,n/2,n/2-.5,0,Math.PI*2);g.clip();
+
+ // Keep fractional movement through the exact same screen-space crop as the backdrop.
+ g.setTransform(n*scale/r.width,0,0,n*scale/r.height,(left-r.left)*n/r.width,(top-r.top)*n/r.height);
+ g.drawImage(beam,0,0);g.restore()
+}
+function queueLight(){
+ if(!lightFrame&&(passNow||lightingFade)&&pose!==2&&!document.hidden)lightFrame=requestAnimationFrame(transmit)
+}
+lightStill.addEventListener('load',prepareBeam);
+addEventListener('resize',queueLight);
+addEventListener('scroll',queueLight,{passive:true});
+function updateLight(){
+ stage.classList.toggle('glass',isGlass(idx));
+ scene.style.setProperty('--reflection',String(glossNow*(1-Math.abs(Math.sin(yaw*Math.PI/180))*.72)));
+ queueLight()
+}
+document.addEventListener('visibilitychange',queueLight);
+const images=new Map();
+const spin=$('#spin');
+const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
+const queues=[[],[]],positions=[0,0],settings=[{pitch:7,gap:2},{pitch:7,gap:2}];
+let rpm=100/3,running=false,angle=0,raf=0,viewZoom=1;
+const moving=[...all('.stock'),...stickers];
+const motor={time:0,start:0,end:0,velocity:0,goal:0,origin:0};
+// Integrate smoothstep analytically, including elapsed time between rendered frames.
+function sample(t){
+ const dt=Math.max(0,t-motor.start),length=motor.end-motor.start;
+ const x=length?Math.min(1,dt/length):1;
+ const {velocity:v,goal:w}=motor;
+ return [motor.origin+length*(v*x+(w-v)*(x*x*x-.5*x*x*x*x))+w*Math.max(0,dt-length),
+         v+(w-v)*x*x*(3-2*x)]
+}
+function renderSpin(now){
+ const [a]=sample(Math.max(now,motor.start));angle=a%360;
+ const transform='rotate('+angle+'deg)';
+ for(const el of moving)el.style.transform=transform;
+ raf=running||now<motor.end?requestAnimationFrame(renderSpin):0
+}
+function drive(on){
+ const now=performance.now(),[a,v]=sample(now),ramp=on?(running?580:870):1250;
+ Object.assign(motor,{origin:a%360,velocity:v,goal:on?rpm*.006:0,start:now,end:now+ramp});
+ running=on;spin.setAttribute('aria-pressed',String(on));
+ spin.setAttribute('aria-label',on?'Приостановить вращение':'Запустить вращение');
+ cancelAnimationFrame(raf);renderSpin(now);
+ $('#listen').textContent=on?'Пауза':'Слушать'
+}
+function rateName(){return rpm===45?'45':'33⅓'}
+function layout(k){
+ const {pitch,gap}=settings[k],tracks=queues[k];
+ if(!tracks.length&&queues[1-k].length)return {blank:true,used:0,bands:[]};
+ if(!tracks.length)return {demo:true,used:73,bands:[[.915,.953],[.78,.905],[.638,.77],[.474,.628]],end:.474};
+ const step=rpm/60/pitch,bands=[];let used=0;
+ for(let j=0;j<tracks.length;j++){
+  if(j)used+=gap>0?Math.max(.95,step*gap):0;
+  let outer=(145-used)/150;used+=step*tracks[j].duration;
+  let inner=Math.max(.4,(145-used)/150);
+  if(outer>inner)bands.push([inner,outer])
+ }
+ return {used,bands,end:Math.max(.4,(145-used)/150),demo:false}
+}
+function material(i){
+ if(!images.has(i)){
+  const im=new Image();images.set(i,im);im.src=file(i);
+ }
+ return images.get(i)
+}
+function draw(){
+ const i=idx,glass=isGlass(i),film=films.get(i),im=textured.has(i)&&!glass?material(i):null;
+ const surface=document.createElement("canvas");surface.width=surface.height=N;
+ const ctx=surface.getContext('2d');
+ ctx.globalAlpha=i===26?.08:film?(i===10?.9:.962):1;
+ const ink=film?.ink;
+ scene.style.setProperty('--rim',ink?.at(-1)??base[i]);
+ if(ink?.length===3){
+  const dye=ctx.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
+  dye.addColorStop(0,ink[0]);dye.addColorStop(.36,ink[0]);
+  dye.addColorStop(.69,ink[1]);dye.addColorStop(1,ink[2]);
+  ctx.fillStyle=dye
+ }else ctx.fillStyle=ink?.[0]??base[i];
+ ctx.fillRect(0,0,N,N);
+ if(im?.naturalWidth){
+  // Sample the central material, inside the photographed rim and display stand.
+  const crop=i===30?.49:i===21?.54:.576;
+  const w=im.naturalWidth*crop;
+  ctx.drawImage(im,(im.naturalWidth-w)/2,(im.naturalHeight-w)/2,w,w,0,0,N,N)
+ }
+
+ for(let k=0;k<2;k++){
+  const g=boards[k].getContext('2d');
+  g.clearRect(0,0,N,N);
+  g.save();
+  if(k){g.translate(N,0);g.scale(-1,1)}
+  g.drawImage(surface,0,0);g.restore()
+  const plan=layout(k),dark=[7,11,14,21,30,31].includes(i);
+  const shade=g.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
+  const put=(r,a)=>shade.addColorStop(clamp(r,0,1),'rgba('+(a>0?'255,255,255,':'12,6,26,')+Math.abs(a)+')');
+  put(0,0);put(.338,0);put(.39,dark?.012:-.014);
+  for(const [a,b] of plan.bands){
+   put(a-.0006,0);put(a,dark?.048:-.046);
+   for(let n=0;n<Math.floor((b-a)*165);n++){
+    const r=a+n/165,k=.036+.009*Math.sin(n*.67);
+    put(r,dark?k:-k);put(r+.0028,dark?.008:-.008)
+   }
+   put(b-.0001,dark?.04:-.04);put(b,0)
+  }
+  if(glass){
+   put(.972,-.014);put(.980,-.092);put(.984,.31);put(.987,-.08);put(.991,-.25);put(.995,-.45);put(1,-.48)
+  }else{
+   put(.979,0);put(.993,dark?.028:-.045);put(.996,-.11);put(1,-.12)
+  }
+  g.fillStyle=shade;g.fillRect(0,0,N,N);
+  const tone=g.createLinearGradient(0,0,N*.85,N);
+  tone.addColorStop(0,i===10?'#fff39c0b':'#ffffff14');tone.addColorStop(.52,'#ffffff00');tone.addColorStop(1,i===10?'#b748000e':'#16092312');
+  g.save();if(film&&!film.yellow)g.globalAlpha=.38;
+  g.fillStyle=tone;g.fillRect(0,0,N,N);g.restore();
+  if(plan.blank)continue;
+  const outer=plan.end,lock=Math.max(.367,outer-.066);
+  g.beginPath();
+  for(let j=0;j<=780;j++){
+   const t=j/780,phase=t*7*Math.PI,r=N*.5*(outer-(outer-lock)*Math.min(1,1.4*t));
+   g.lineTo(N/2+r*Math.cos(phase),N/2+r*Math.sin(phase))
+  }
+  g.strokeStyle=dark?'#ffffff30':'#19062423';g.lineWidth=1.6;g.stroke()
+ }
+}
+function updateSide(){
+ all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
+ $('#label').textContent='Яблоко '+(side?'B':'A');
+ $('#sleeve').textContent=side?'Оборот':'Обложка';
+ all('.buttons button').forEach((b,i)=>b.classList.toggle('filled',!!art[i][side]));
+}
+function rotate(degrees){
+ yaw=degrees;
+ const rad=yaw*Math.PI/180,cos=Math.cos(rad),sin=Math.sin(rad),s=Number(cos<0);
+ if(s!==side){side=s;updateSide();syncSide()}
+ // The centre stays on the vertical hinge. One continuous near edge
+ // moves right-to-left on a left swipe, including when B becomes visible.
+ const near=sin*(s?-1:1),depth=Math.abs(sin);
+ const style=scene.style;
+ style.transform='rotateY('+yaw+'deg)';
+ style.setProperty('--catch',near<0?'97.8%':'2.2%');
+ style.setProperty('--glint',String(depth*.91));
+ style.setProperty('--reflection',String(glossNow*(1-depth*.72)));
+ queueLight()
+}
+// The rim is a ring of tangent planes. Only outward-facing sections are visible.
+const barrel=$('.barrel'),sleeveModel=$('#cover'),discModel=$('#vinyl');
+for(let i=0;i<96;i++){
+ const strip=document.createElement('i');
+ strip.style.transform='rotateZ('+i*3.75+'deg) translateY(var(--radius)) rotateX(90deg)';
+ barrel.append(strip)
+}
+function sizeModel(){
+ const width=scene.clientWidth;
+ stage.style.setProperty('--camera',width*2.7+'px');
+ scene.style.setProperty('--radius',(-width/2+.24)+'px');
+ scene.style.setProperty('--lip',Math.max(1,width/300)+'px')
+}
+sizeModel();
+new ResizeObserver(sizeModel).observe(scene);
+
+// Reproducible fine paper fibres. Only applied to mockups, never to print assets.
+const paperGrain=document.createElement('canvas');
+paperGrain.width=paperGrain.height=192;
+{
+ let seed=812;
+ const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const g=paperGrain.getContext('2d'),image=g.createImageData(192,192);
+ for(let i=0;i<image.data.length;i+=4){
+  const tone=rand()<.52?16:255;
+  image.data[i]=image.data[i+1]=image.data[i+2]=tone;
+  image.data[i+3]=Math.floor(rand()*20)
+ }
+ g.putImageData(image,0,0);
+ for(let i=0;i<460;i++){
+  const x=192*rand(),y=192*rand();
+  g.strokeStyle=rand()<.5?'#23181009':'#ffffff14';
+  g.beginPath();g.moveTo(x,y);g.lineTo(x+rand()*6-3,y+rand()*4-2);g.stroke()
+ }
+ document.documentElement.style.setProperty('--grain','url('+paperGrain.toDataURL()+')')
+}
+const easePart=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
+let modeFrame=0,modeTarget=0;
+function placeMode(p){
+ pose=p;
+ const pair=easePart(p),insert=easePart((p-1)/.8),grow=easePart((p-1.28)/.72);
+ const tx=-.53+.32*pair+.21*insert,vx=.22*(pair-insert);
+ sleeveModel.style.visibility=p===0?'hidden':'visible';
+ sleeveModel.style.setProperty('--reveal',easePart((p-.12)/.65));
+ sleeveModel.style.transform='translateX('+100*tx+'%) scale('+(.575+.365*grow)+')';
+ discModel.style.transform='translateX('+100*vx+'%) scale('+(1-.45*pair+.351*grow)+')';
+ stage.classList.toggle('inside',p===2);
+ queueLight()
+}
+function showMode(next){
+ if(modeTarget===next&&(!reduced.matches||pose===next))return;
+ cancelAnimationFrame(modeFrame);modeTarget=next;
+ const from=pose,start=performance.now(),duration=280+Math.abs(next-from)*305;
+ function step(now){
+  const t=clamp((now-start)/duration,0,1);
+  placeMode(t===1?next:from+(next-from)*t);
+  if(t<1)modeFrame=requestAnimationFrame(step)
+ }
+ if(reduced.matches||next===from)placeMode(next);
+ else modeFrame=requestAnimationFrame(step)
+}
+// Both textures are complete before the first frame. The compositor blends
+// premultiplied colours and alpha. There is no final-frame canvas redraw.
+const fadeTiming={duration:780,easing:'cubic-bezier(.33,0,.4,1)'};
+const additive=CSS.supports('mix-blend-mode','plus-lighter');
+let requestId=0;
+function snapshotStock(){
+ const from=parseFloat(getComputedStyle(through[0]).opacity);
+ const t=parseFloat(getComputedStyle(previousStock[0]).opacity);
+ for(let k=0;k<2;k++){
+  const front=boards[k],back=previousStock[k],g=back.getContext('2d');
+  // Freeze a partially completed blend only when a new tap interrupts it.
+  if(t>0){
+   g.save();g.globalCompositeOperation='destination-in';
+   g.fillStyle='rgba(0,0,0,'+t+')';g.fillRect(0,0,N,N);
+   g.globalCompositeOperation=additive?'lighter':'destination-over';
+   g.globalAlpha=additive?1-t:1;g.drawImage(front,0,0);g.restore()
+  }else{
+   g.clearRect(0,0,N,N);g.drawImage(front,0,0)
+  }
+  for(const el of [front,back,through[k]])el.getAnimations().forEach(a=>a.cancel())
+ }
+ lightingFade=null;
+ return from
+}
+function blendStock(from){
+ passNow=lightPass(idx);glossNow=gloss(idx);
+ for(const sheet of through)sheet.style.opacity=String(passNow);
+ if(!reduced.matches){
+  for(let k=0;k<2;k++){
+   if(additive)boards[k].animate([{opacity:0},{opacity:1}],fadeTiming);
+   previousStock[k].animate([{opacity:1},{opacity:0}],fadeTiming)
+  }
+  if(from!==passNow){
+   for(const sheet of through)lightingFade=sheet.animate([{opacity:from},{opacity:passNow}],fadeTiming);
+   const active=lightingFade;
+   active.onfinish=()=>{if(lightingFade===active)lightingFade=null}
+  }
+ }
+ queueLight()
+}
+async function readyStock(i){
+ const img=material(i);
+ try{await img.decode()}catch{} // A missing stock image falls back to its base colour.
+}
+for(const i of textured)readyStock(i).then(()=>{if(i===idx&&!requestId)draw()});
+
+function ui(){
+ updateLight();
+ all('#views button').forEach((b,i)=>b.setAttribute('aria-pressed',i===kit));
+ showMode(kit);
+ const plain=!art[1].some(Boolean);
+ $('#cover').classList.toggle('window',plain);
+ const board=plain&&paper?'#1b191e':'#fffeff';
+ $('#cover').style.setProperty('--board',board);
+ all('[data-color]').forEach(b=>b.setAttribute('aria-checked',Number(b.dataset.color)===idx));
+ $('#name').textContent=names[idx];
+ for(let i=0;i<2;i++){
+  stickers[i].style.backgroundImage=art[0][i]?'url('+art[0][i].src+')':'none';
+  sleeves[i].style.backgroundColor=board;
+  sleeves[i].style.backgroundImage=art[1][i]?'url('+art[1][i].src+')':'none'
+ }
+ updateSide()
+}
+async function choose(i){
+ const pending=++requestId;
+ catalog.close();
+ if(textured.has(i))await readyStock(i);
+ if(pending!==requestId)return;
+ if(i!==idx){
+  const from=snapshotStock();
+  idx=i;draw();blendStock(from)
+ }else draw();
+ ui();
+ const row=$('.dots'),b=row.querySelector('[aria-checked=true]');
+ row.scrollBy({left:b.getBoundingClientRect().left-row.getBoundingClientRect().left+(b.offsetWidth-row.clientWidth)/2,behavior:'smooth'});
+}
+for(const i of order){
+ for(const el of [$('.dots'),$('.palette')]){
+  const b=document.createElement('button');b.dataset.color=i;b.setAttribute('role','radio');b.setAttribute('aria-label',names[i]);b.title=names[i];
+  b.style.setProperty('--sample',textured.has(i)?'url('+file(i)+')':base[i]);
+  if(el.className==='palette')b.textContent=names[i];
+  b.onclick=()=>choose(i);el.append(b)
+ }
+}
+$('#choose').onclick=()=>{catalog.showModal();catalog.querySelector('[aria-checked=true]').scrollIntoView({block:'center'})};
+$('#dismiss').onclick=()=>catalog.close();
+all('#views button').forEach((b,i)=>b.onclick=()=>{kit=i;resetZoom();ui()});
+// Keep an unwrapped target. Distance chooses the face, independent of swipe speed.
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+reduced.addEventListener('change',updateLight);
+prepareBeam();
+let targetYaw=0,turnVelocity=0,turnTime=0;
+function advanceTurn(x,v,goal,held,dt){
+ // A damped follower with a smoothly limited acceleration at large distances.
+ // Integrate in small time steps so 30/60/120 Hz devices feel alike.
+ const w=held?21:10,limit=held?266:228;
+ const range=2*limit/w;
+ while(dt>0){
+  const h=Math.min(dt,1/180),error=goal-x;
+  const drive=limit*Math.tanh(error/range);
+  const old=v;
+  v=drive+(v-drive)*Math.exp(-2*w*h);
+  const step=(v+old)*.5*h;
+  if(step*error>0 && Math.abs(step)>=Math.abs(error))return [goal,0];
+  x+=step;dt-=h
+ }
+ return [x,v]
+}
+function stopTurn(){
+ cancelAnimationFrame(frame);frame=0;turnVelocity=0;targetYaw=yaw;turnTime=performance.now()
+}
+function moveTurn(now){
+ frame=0;
+ const dt=clamp((now-turnTime)/1000,0,.065);
+ turnTime=Math.max(turnTime,now);
+ const held=!!drag;
+ const [x,v]=advanceTurn(yaw,turnVelocity,targetYaw,held,dt);
+ turnVelocity=v;
+ if(reduced.matches||(Math.abs(targetYaw-x)<.04&&Math.abs(v)<.5)){
+  turnVelocity=0;
+  if(!held)targetYaw%=360;
+  rotate(targetYaw);return
+ }
+ rotate(x);
+ frame=requestAnimationFrame(moveTurn)
+}
+function requestTurn(){
+ if(!frame){turnTime=performance.now();frame=requestAnimationFrame(moveTurn)}
+}
+function settle(target){
+ targetYaw=target;
+ requestTurn()
+}
+function turnBy(sign){
+ const baseAngle=frame&&!drag?targetYaw:yaw;
+ settle(Math.round(baseAngle/180)*180+sign*180)
+}
+all('#sides button').forEach((b,i)=>b.onclick=()=>settle(Math.round((yaw-i*180)/360)*360+i*180));
+stage.onkeydown=e=>{
+ if(['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();turnBy(e.key==='ArrowRight'?1:-1)}
+};
+const touches=new Map();
+let panX=0,panY=0,pinch=null,pan=null,lastTap=0;
+function zoomAt(z,x=0,y=0){
+ viewZoom=clamp(z,1,4);stage.classList.toggle('zoomed',viewZoom>1.01);const max=(viewZoom-1)*scene.offsetWidth*.5;
+ panX=clamp(x,-max,max);panY=clamp(y,-max,max);
+ for(const [name,v] of [['zoom',viewZoom],['pan-x',panX+'px'],['pan-y',panY+'px']])scene.style.setProperty('--'+name,v);
+ queueLight();$('#zoom').hidden=viewZoom<=1.01
+}
+function resetZoom(){zoomAt(1)}
+$('#zoom').onclick=resetZoom;
+function pair(){
+ const [a,b]=touches.values(),r=stage.getBoundingClientRect();
+ return {d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y)),x:(a.x+b.x-r.left-r.right)/2,y:(a.y+b.y-r.top-r.bottom)/2}
+}
+stage.onpointerdown=e=>{
+ if(e.target.closest('button')||e.button!==0||touches.size>=2)return;
+ stage.setPointerCapture(e.pointerId);
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(touches.size===2){
+  if(drag)settle(Math.round(yaw/180)*180);
+  pinch={...pair(),z:viewZoom,px:panX,py:panY};drag=pan=null;lastTap=0;return
+ }
+ if(viewZoom>1){pan={x:e.clientX-panX,y:e.clientY-panY};return}
+ const pending=frame?targetYaw:yaw;
+ targetYaw=yaw;
+ drag={id:e.pointerId,x:e.clientX,start:yaw,pending,step:180/(stage.clientWidth*.74)}
+};
+stage.onpointermove=e=>{
+ if(!touches.has(e.pointerId))return;
+ touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pinch&&touches.size===2){
+  const q=pair(),z=clamp(pinch.z*q.d/pinch.d,1,4);
+  zoomAt(z,q.x-(pinch.x-pinch.px)*z/pinch.z,q.y-(pinch.y-pinch.py)*z/pinch.z);return
+ }
+ if(pan)zoomAt(viewZoom,e.clientX-pan.x,e.clientY-pan.y);
+ if(drag?.id===e.pointerId){
+  const dx=e.clientX-drag.x;
+  targetYaw=drag.start+Math.sign(dx)*Math.max(0,Math.abs(dx)-2)*drag.step;
+  requestTurn()
+ }
+};
+function release(e){
+ if(!touches.delete(e.pointerId))return;
+ if(pinch){if(!touches.size){pinch=null;if(viewZoom<1.035)resetZoom()}return}
+ pan=null;
+ if(drag?.id!==e.pointerId)return;
+ const dx=targetYaw-drag.start;
+ let n=Math.round(targetYaw/180);
+ const startFace=Math.round(drag.start/180);
+ if(e.type!=='pointerup')n=Math.round(yaw/180);
+ else if(Math.abs(dx)<3)n=Math.round(drag.pending/180);
+ else if(n===startFace&&Math.abs(drag.start-startFace*180)<18&&Math.abs(dx)>40)n+=Math.sign(dx);
+ if(Math.abs(dx)>6)lastTap=0;
+ if(!learned&&e.type==='pointerup'&&Math.abs(dx)>6&&n!==startFace){
+  learned=true;
+  try{localStorage.setItem('kroog.turnLearned','1')}catch{}
+  musicBadge()
+ }
+ if(Math.abs(dx)<3&&e.type==='pointerup'){
+  if(lastTap&&performance.now()-lastTap<320){zoomAt(2.2);lastTap=0}else lastTap=performance.now()
+ }
+ drag=null;settle(n*180)
+}
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release;
+all('.buttons button').forEach((b,i)=>b.onclick=()=>{
+ // Bind the editor to the intended face even if the flip is still settling.
+ if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
+ editing=i;$('#title').textContent=b.textContent;$('#swatches').hidden=!i;$('#copy').hidden=!art[i][1-side];$('#clear').hidden=!art[i][side];
+ all('.sw').forEach((b,n)=>b.setAttribute('aria-checked',n===paper&&!art[1].some(Boolean)));$('#recrop').hidden=!art[i][side];$('#spec').textContent='JPG, PNG · sRGB · '+(i?'3800 × 3800':'1300 × 1300')+' px';d.showModal()
+});
+function setArtwork(im){
+ art[editing][side]=im;
+ if(editing)kit=im?1:(!art[1].some(Boolean)?2:1);
+ else if(kit!==2||art[1].some(Boolean))kit=0;
+ ui();d.close()
+}
+all('.sw').forEach((b,i)=>b.onclick=()=>{
+ if(art[1].some(Boolean)&&!confirm('Заменить обложку и оборот на стандартный конверт с окнами?'))return;
+ paper=i;art[1].fill(null);kit=2;ui();d.close()
+});
+$('#close').onclick=()=>d.close();$('#copy').onclick=()=>setArtwork(art[editing][1-side]);$('#clear').onclick=()=>setArtwork(null);

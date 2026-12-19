@@ -31,7 +31,7 @@ async function api(path,data) {
   const headers = {"X-Telegram-Init-Data":tg?.initData || ""};
   if (data && !isForm) headers["Content-Type"] = "application/json";
   const controller = new AbortController();
-  const timer = setTimeout(()=>controller.abort(), 20000);
+  const timer = setTimeout(()=>controller.abort(), isForm ? 180000 : 20000);
   try {
     const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
       headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
@@ -621,7 +621,142 @@ $("promoAdminForm").onsubmit=async event=>{
   finally{$("createPromo").disabled=false;}
 };
 
-// Minimal checkout: audio, tracklist and print files are collected by the manager.
+const ARTWORK_NAMES={label_a:"Яблоко A",label_b:"Яблоко B",sleeve_front:"Лицо",sleeve_back:"Оборот"};
+const studioDialog=$("studioDialog"),studioFrame=$("studioFrame"),applyArt=$("studioApply");
+let prepared={files:{},black:false},studioEpoch=0;
+const groupFor=key=>key.startsWith("label_")?"label":"sleeve";
+function printSummary(){
+  const titles=Object.keys(prepared.files).filter(k=>$(groupFor(k)).checked).map(k=>ARTWORK_NAMES[k]);
+  if(!$("sleeve").checked)titles.push((prepared.black?"Чёрный":"Белый")+" с окном");
+  $("designSummary").textContent=titles.join(" · ")||"Макеты можно передать позже";
+}
+function orderBody(payload){
+  const form=new FormData();
+  form.append("payload",JSON.stringify({...payload,window_sleeve:prepared.black?"black":"white"}));
+  for(const [key,file] of Object.entries(prepared.files))if(payload[groupFor(key)])form.append(key,file,file.name);
+  return [...form.keys()].length>1?form:{...payload,window_sleeve:prepared.black?"black":"white"};
+}
+async function artBlob(id,key){
+  const response=await fetch("/api/orders/"+id+"/artwork/"+key,{
+    headers:{"X-Telegram-Init-Data":tg?.initData||""},cache:"no-store"});
+  if(!response.ok)throw Error("Не удалось получить макет. Обновите заказ.");
+  return response.blob();
+}
+$("form").addEventListener("reset",()=>{
+  prepared={files:{},black:false};$("designSummary").textContent="Яблоки и конверт · по желанию";
+});
+$("studioBack").onclick=()=>studioDialog.close();
+let pdfEpoch=0,pdfURL="";
+function hidePDF(){
+  pdfEpoch++;
+  $("studioResult").hidden=true;$("pdfShare").onclick=null;
+  $("pdfDownload").removeAttribute("href");
+  if(pdfURL)URL.revokeObjectURL(pdfURL);
+  pdfURL="";studioFrame.inert=false;
+}
+$("pdfBack").onclick=hidePDF;
+async function savePDF(k,make){
+  const token=++pdfEpoch;
+  studioFrame.inert=true;
+  const note=$("pdfInfo"),link=$("pdfDownload"),share=$("pdfShare");
+  link.hidden=share.hidden=true;note.textContent="Собираем PDF…";$("studioResult").hidden=false;
+  try{
+    const blob=await make();
+    if(token!==pdfEpoch)return;
+    const name=k?"KROOG_SLEEVE_594x650.pdf":"KROOG_LABELS_A4.pdf";
+    note.textContent=(k?"Конверт · 594 × 650 мм":"Яблоки · A4")+" · 100%";
+    link.download=name;link.href=pdfURL=URL.createObjectURL(blob);link.hidden=false;link.focus();
+    const file=new File([blob],name,{type:"application/pdf"});
+    if(navigator.canShare?.({files:[file]})){
+      share.hidden=false;share.onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+    }
+  }catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";}
+}
+studioDialog.onclose=()=>{
+  if(studioDialog.open)return;
+  hidePDF();
+  studioEpoch++;studioFrame.onload=null;studioFrame.src="about:blank";applyArt.onclick=null;
+};
+async function openStudio(order){
+  hidePDF();
+  const epoch=++studioEpoch,manager=Boolean(order),msg=$("studioMsg");
+  const live=()=>studioDialog.open&&epoch===studioEpoch;
+  applyArt.hidden=true;studioFrame.style.visibility="hidden";
+  msg.textContent="Открываем макеты…";studioDialog.showModal();
+  try{
+    const files={};
+    if(manager){
+      for(const key of Object.keys(ARTWORK_NAMES)){
+        const name=order.files?.[key]?.name;
+        if(!name||!/[.](png|jpe?g)$/i.test(name))continue;
+        const blob=await artBlob(order.id,key);
+        if(!live())return;
+        files[key]=new File([blob],name,{type:/png$/i.test(name)?"image/png":"image/jpeg"});
+      }
+    }else Object.assign(files,prepared.files);
+    const atlas=manager?catalog.colors.find(c=>c.name===order.color)?.atlas:color.atlas;
+    const speed=manager?order.rpm:Number(document.querySelector('input[name="rpm"]:checked').value);
+    const black=manager?order.window_sleeve==="black":prepared.black;
+    studioFrame.onload=async()=>{
+      if(!live())return;
+      try{
+        const app=studioFrame.contentWindow.printStudio;
+        await app.open({files,atlas,speed,black,manager,savePDF});
+        if(!live())return;
+        msg.textContent=manager?(order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id)):"Музыка только для примерки";
+        studioFrame.style.visibility="visible";
+        applyArt.hidden=manager;
+        if(manager)return;
+        applyArt.onclick=async()=>{
+          applyArt.disabled=true;studioFrame.inert=true;msg.textContent="Готовим макеты…";
+          try{
+            const design=await app.apply();
+            if(!live())return;
+            if(!design){msg.textContent="Проверьте качество картинок";return;}
+            if(design.atlas!==atlas&&!confirm("Цвет для примерки отличается. В заказе останется "+color.name+". Сохранить макеты?")){msg.textContent="Цвет выбирается в заказе";return;}
+            for(const group of ["sleeve","label"]){
+              const has=files=>Object.keys(files).some(k=>groupFor(k)===group);
+              if(has(design.files)||has(prepared.files))$(group).checked=has(design.files);
+            }
+            document.querySelector('input[name="rpm"][value="'+design.speed+'"]').checked=true;
+            prepared=design;requestId=null;printSummary();prices();studioDialog.close();
+          }catch(e){if(live())msg.textContent=e.message||"Не удалось сохранить макеты";}
+          finally{if(live()){applyArt.disabled=false;studioFrame.inert=false;}}
+        };
+      }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
+    };
+    applyArt.disabled=false;studioFrame.inert=false;
+    studioFrame.src="/assets/studio/index.html?v=76";
+  }catch(e){if(live())msg.textContent=e.message;}
+}
+$("design").onclick=()=>{if(color&&!busy)openStudio(null);};
+$("proof").onclick=async()=>{
+  if(!catalog?.admin)return;
+  try{await detail(0);}catch(e){$("ordersStatus").textContent=e.message;}
+};
+function printFiles(o){
+  const root=$("receiptFiles");root.replaceChildren();
+  const keys=Object.keys(ARTWORK_NAMES).filter(k=>o.files?.[k]?.name);
+  if(keys.some(k=>/[.](png|jpe?g)$/i.test(o.files[k].name))){
+    const b=button("Открыть в конструкторе",()=>openStudio(o));b.className="studio-button";root.append(b);
+    if(keys.some(k=>!/[.](png|jpe?g)$/i.test(o.files[k].name)))part(root,"small","В предпросмотре только JPG и PNG. Остальные файлы скачайте отдельно.");
+  }
+  if(!keys.length)return;
+  const more=part(root,"details","");part(more,"summary","Исходники · "+keys.length);
+  for(const key of keys){
+    const b=button("Скачать · "+ARTWORK_NAMES[key],async()=>{
+      b.disabled=true;
+      try{
+        const url=URL.createObjectURL(await artBlob(o.id,key));
+        const a=document.createElement("a");a.href=url;a.download=o.files[key].name;
+        document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+      }catch(e){$("status").textContent=e.message;}
+      finally{b.disabled=false;}
+    });
+    more.append(b);
+  }
+}
+
 $("rpmFaqLink").onclick=()=>{
   display("faq");
   requestAnimationFrame(()=>$("faqSpeed").scrollIntoView({block:"start",behavior:"auto"}));
@@ -629,6 +764,7 @@ $("rpmFaqLink").onclick=()=>{
 $("form").oninput=event=>{
   requestId=null;promoEpoch++;
   if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
+  if(["label","sleeve"].includes(event.target.id))printSummary();
   if(event.target.id==="promoCode") activePromo=null;
   if(!activePromo) $("promoMessage").textContent="";
   prices();
@@ -660,7 +796,7 @@ $("form").onsubmit=async e=>{
     payload.reserve_hours=lastQuote.reserve_hours;
     if(payload.carrier&&buyerRate?.token!==payload.oz_quote)throw Error("Повторите расчёт доставки.");
     payload.expected_total=payload.carrier?(buyerRate.goods+buyerRate.fee)/100:lastQuote.total;
-    const result=await api("orders",payload);
+    const result=await api("orders",orderBody(payload));
     const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
@@ -947,6 +1083,11 @@ async function detail(id) {
   $("ordersBack").textContent=queueOrderId!==null?"К производственной очереди":"К списку заказов";
   display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
+  if(o.proof){
+    $("receiptTitle").textContent="Тестовый заказ · PRINT 01";
+    $("receiptText").textContent="Орбита · 1 экземпляр\nДва яблока на A4 · конверт 594 × 650 мм\nМасштаб 100% · без подгонки\n\nБез оплаты, резерва, нарезки и доставки.";
+    printFiles(o);return;
+  }
   const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
   $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Истёк срок резерва":"Отменён"):stageNames[o.stage],o.color+" · всего "+o.quantity+" шт.",opts||"Без доплат",
     "Итого "+money(o.total),
@@ -961,26 +1102,8 @@ async function detail(id) {
     ...(o.completed_at ? ["Выполнен: "+new Date(o.completed_at*1000).toLocaleString("ru-RU")] : []),
     ...(o.privacy_hold ? ["Автоудаление приостановлено: требуется разрешение спора"] : []),
     o.personal_erased_at ? "Контактные данные удалены" : (o.contact || "Контакт не указан")].join("\n");
-  $("receiptFiles").replaceChildren();
-  for (const [key,entry] of Object.entries(o.files || {})) {
-    if (!ARTWORK_NAMES[key] || !entry?.name) continue;
-    const b = button("Скачать · "+ARTWORK_NAMES[key]+" · "+entry.name,async()=>{
-      b.disabled=true;
-      try {
-        const response=await fetch("/api/orders/"+id+"/artwork/"+key,{
-          headers:{"X-Telegram-Init-Data":tg?.initData || ""},cache:"no-store"
-        });
-        if (!response.ok) throw new Error((await response.text()).slice(0,240));
-        const url=URL.createObjectURL(await response.blob());
-        const a=document.createElement("a");
-        a.href=url;a.download=entry.name;
-        document.body.append(a);a.click();a.remove();
-        setTimeout(()=>URL.revokeObjectURL(url),60000);
-      } catch(e) {$("status").textContent=e.message;}
-      finally {b.disabled=false;}
-    });
-    $("receiptFiles").append(b);
-  }
+  printFiles(o);
+  if(!o.sleeve&&o.window_sleeve)$("receiptText").textContent+="\nКонверт с окном · "+(o.window_sleeve==="black"?"чёрный":"белый");
   if(o.durations?.some(Boolean))$("receiptText").textContent+="\nA / B · "+o.durations.map(t=>t||"—").join(" / ");
   shipmentActions(o);
   const next=({paid:"production",production:o.pickup?"ready":"sent"})[o.stage];

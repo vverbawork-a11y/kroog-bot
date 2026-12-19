@@ -56,7 +56,15 @@ function setupPickup(id,d){
   const zoom=part(map,"div","");zoom.className="pvzZoom";
   for(const n of [1,-1])btn(zoom,n>0?"+":"−",()=>{z=Math.max(5,Math.min(17,z+n));draw();});
   const card=part(panel,"div","");card.className="pvzCard";card.hidden=true;
-  const list=part(panel,"div","");list.className="pvzList";
+  const list=combined?null:part(panel,"div","");
+  if(list)list.className="pvzList";
+  const suggestions=combined?part(panel,"div",""):null;
+  if(suggestions){
+    suggestions.className="addressMatches";
+    panel.insertBefore(suggestions,search.nextSibling);
+    search.onfocus=()=>{if(center)filter(true);};
+    search.onblur=()=>{setTimeout(()=>{if(!suggestions.contains(document.activeElement))suggestions.replaceChildren();},180);};
+  }
   const fallback=part(panel,"a","Открыть справочник СДЭК ↗");
   fallback.href="https://www.cdek.ru/ru/offices/";fallback.target="_blank";fallback.rel="noopener noreferrer";
   if(oz){fallback.remove();search.placeholder=postal?"Индекс отделения · 6 цифр":"Город, улица или ID пункта";search.setAttribute("aria-label",search.placeholder);}
@@ -83,9 +91,9 @@ function setupPickup(id,d){
       });
       t.dataset.service=k;t.setAttribute("aria-pressed",String(k===active));
     }
-    search.placeholder="Город, улица, метро, индекс или код";
+    search.placeholder="Город, улица, дом";
     search.setAttribute("aria-label",search.placeholder);
-    const hint=part(panel,"small",enabled("postal")?"Для поиска отделений Почта получает округлённые координаты центра карты.":"Выберите пункт на карте или в списке.");
+    const hint=part(panel,"small",enabled("postal")?"Для поиска отделений Почта получает округлённые координаты центра карты.":"Выберите пункт на карте или введите адрес.");
     panel.insertBefore(hint,near);
   }
   function report(k,text){
@@ -136,15 +144,28 @@ function setupPickup(id,d){
     },500);
   }
   function combinedFilter(words){
-    const matches=words[0]?points.filter(p=>words.every(w=>p.key.includes(w))):points;
-    if(words[0]&&matches.length&&!searchCenter){
+    const pool=active==="all"?points:(pools[active]||[]);
+    const wanted=words.filter(w=>!["г","ул","улица","д","дом"].includes(w));
+    const allMatches=wanted.length?points.filter(p=>wanted.every(w=>p.key.includes(w))):points;
+    const matches=active==="all"?allMatches:allMatches.filter(p=>p.service===active);
+    const centers=matches.length?matches:allMatches;
+    if(words[0]&&centers.length&&!searchCenter){
       const ref=geo||center;
-      center=matches.reduce((best,p)=>distance(p,ref)<distance(best,ref)?p:best);
+      center=centers.reduce((best,p)=>distance(p,ref)<distance(best,ref)?p:best);
       z=Math.max(z,14);searchCenter=true;
     }
-    const pool=active==="all"?points:(pools[active]||[]);
-    results=words[0]?pool.filter(p=>words.every(w=>p.key.includes(w))||(searchCenter&&distance(p,center)<4)):pool;
-    if(!searchCenter&&!matches.length&&words[0])results=[];
+    results=words[0]?matches:pool;
+    suggestions.replaceChildren();
+    if(wanted.join("").length>=3&&document.activeElement===search&&!chosen){
+      for(const p of matches.slice(0,5)){
+        const row=btn(suggestions,title(p),()=>{
+          search.value=[p.city,p.address].filter(Boolean).join(", ");
+          suggestions.replaceChildren();select(p);
+        });
+        row.onmousedown=e=>e.preventDefault();
+      }
+    }
+
     if(!words[0]||searchCenter||/^\d{6}$/.test(search.value.trim()))scheduleArea();
     draw();
   }
@@ -266,7 +287,7 @@ function setupPickup(id,d){
     map.hidden=false;draw();
   }
   function select(p){
-    chosen=p;center=p;z=Math.max(z,14);draw();
+    suggestions?.replaceChildren();chosen=p;center=p;z=Math.max(z,14);draw();
     card.replaceChildren();card.hidden=false;
     part(card,"strong",title(p));
     part(card,"small",[p.code,p.metro,p.hours].filter(Boolean).join(" · "));
@@ -295,13 +316,13 @@ function setupPickup(id,d){
       const reader=new FileReader();reader.onload=()=>img.src=reader.result;reader.readAsDataURL(blob);
     }).catch(()=>{
       images.delete(key);
-      if(img.isConnected)message.textContent="Карта загружена не полностью. Выберите адрес из списка.";
+      if(img.isConnected)message.textContent=combined?"Карта загружена не полностью. Введите город и улицу.":"Карта загружена не полностью. Выберите адрес из списка.";
     });
     images.set(key,img);return img;
   }
   function draw(){
     if(abort.signal.aborted||panel.hidden)return;
-    layer.replaceChildren();list.replaceChildren();
+    layer.replaceChildren();list?.replaceChildren();
 
     const w=map.clientWidth,h=map.clientHeight,[cx,cy]=xy(center),left=cx-w/2,top=cy-h/2;
     const position=(node,x,y)=>{node.style.left=x+"px";node.style.top=y+"px";layer.append(node);};
@@ -313,7 +334,7 @@ function setupPickup(id,d){
     while(images.size>48)images.delete(images.keys().next().value);
     // Keep only the nearest 25, without sorting the nationwide directory on every pan.
     const nearest=[];
-    for(const p of results){
+    if(list)for(const p of results){
       const km=distance(p,center);
       if(nearest.length===25&&nearest[24].km<=km)continue;
       let i=nearest.length;
@@ -322,7 +343,7 @@ function setupPickup(id,d){
       if(nearest.length>25)nearest.pop();
     }
     message.textContent=results.length?"Найдено "+results.length+" · ближайшие к центру карты в списке":pending||postal?"":"Пункты не найдены. Уточните город или улицу.";
-    if(combined&&results.length)message.textContent="Ближайшие пункты к центру карты";
+    if(combined&&results.length)message.textContent="";
     if(combined&&!results.length&&!loading.textContent)message.textContent="В этой области пункты не найдены. Проверьте адрес или смените фильтр.";
     if(geo){
       const [x,y]=xy(geo);
@@ -344,7 +365,7 @@ function setupPickup(id,d){
       if(combined)row.dataset.service=p.service;
       part(row,"small",p.code+(geo?" · "+distance(geo,p).toFixed(1)+" км от вас":""));
     }
-    list.scrollTop=0;
+    if(list)list.scrollTop=0;
   }
   map.onpointerdown=e=>{
     if(e.target.closest("button,a")||drag)return;
