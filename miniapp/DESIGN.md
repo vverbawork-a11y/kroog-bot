@@ -1,9 +1,17 @@
 # Kroog Mini App: layout rules
 
 The workshop photographs, supplied white-violet artwork, burgundy text, cream
-background and Monument typeface are the existing identity. Keep them. Prefer
+background and Onest typeface are the existing identity. Keep them. Prefer
 plain copy and real product photography over extra panels, icons or decorative
 badges. Do not turn editorial paragraphs into individual cards.
+
+## Typography
+
+Use Onest Regular (400) for body copy and Medium (500) for headings and actions.
+The local variable font supports weights 100–900, Russian and English.
+Keep the unmodified logo as an independent vector. The web font and its
+SIL Open Font License 1.1 live in assets/onest.woff2 and assets/Onest-OFL.txt.
+Source: https://github.com/google/fonts/tree/main/ofl/onest
 
 ## Geometry
 

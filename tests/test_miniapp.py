@@ -193,8 +193,8 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             data=await compressed.read()
             self.assertEqual(gzip.decompress(data),original)
             self.assertLess(len(data),len(original))
-        font=await self.client.get("/assets/regular.woff2",headers={"Accept-Encoding":"gzip"})
-        self.assertEqual(await font.read(),(shop.APP/"assets"/"regular.woff2").read_bytes())
+        font=await self.client.get("/assets/onest.woff2",headers={"Accept-Encoding":"gzip"})
+        self.assertEqual(await font.read(),(shop.APP/"assets"/"onest.woff2").read_bytes())
 
     async def test_deployed_commit_invalidates_all_script_and_css_urls(self):
         with patch.dict(os.environ, {"KROOG_COMMIT": "b" * 40}):

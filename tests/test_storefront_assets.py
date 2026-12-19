@@ -14,6 +14,16 @@ ASSETS = ROOT / "miniapp" / "assets"
 
 
 class KROOGStorefrontTests(unittest.TestCase):
+    def test_onest_font_and_license(self):
+        brand = (ASSETS / "brand.css").read_text(encoding="utf-8")
+        self.assertEqual(brand, (ROOT / "miniapp" / "brand.css").read_text(encoding="utf-8"))
+        self.assertIn('--kroog-font: "Onest"', brand)
+        self.assertIn('/assets/onest.woff2', brand)
+        self.assertIn('font-weight:100 900', brand)
+        self.assertTrue((ASSETS / "onest.woff2").read_bytes().startswith(b"wOF2"))
+        self.assertIn("SIL Open Font License", (ASSETS / "Onest-OFL.txt").read_text())
+        self.assertEqual([p.name for p in ASSETS.glob("*.woff2")], ["onest.woff2"])
+
     def test_all_supplier_photos_are_original_jpeg_files(self):
         photos = sorted((ASSETS / "supplier").glob("*.jpg"))
         self.assertEqual([p.name for p in photos],

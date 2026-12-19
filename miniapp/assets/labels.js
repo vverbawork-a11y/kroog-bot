@@ -9,7 +9,7 @@ async function production(out,item,logo){
   const g=canvas.getContext("2d");
   g.fillStyle="white";g.fillRect(0,0,800,1200);g.fillStyle="black";
   function text(x,y,value,size=10,bold=false,max=88){
-    g.font=(bold?"bold ":"")+Math.round(size*203/72)+"px Arial, sans-serif";
+    g.font=(bold?"bold ":"")+Math.round(size*203/72)+"px Onest, sans-serif";
     g.fillText(String(value).replace(/\s+/g," "),8*x,8*(150-y),8*max);
   }
   function rule(y){g.fillRect(48,(150-y)*8,704,2);}
@@ -81,7 +81,11 @@ export async function makeLabels(rows){
   const logo=new Image();
   if(rows[0].kind==="work"){
     logo.src="/assets/kroog-logo.svg";
-    await logo.decode();
+    await Promise.all([
+      logo.decode(),
+      document.fonts.load('400 28px Onest', 'Карточка заказа'),
+      document.fonts.load('700 36px Onest', 'ПРОИЗВОДСТВО 33⅓ RPM')
+    ]);
   }
   for(const item of rows){
     if(item.kind==="work")await production(out,item,logo);

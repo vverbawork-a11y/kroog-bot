@@ -125,7 +125,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
             "base-uri 'none'; object-src 'none'; form-action 'self'")
         if request.path=="/robokassa/pay":
             response.headers["Content-Security-Policy"]=(
-                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; "
+                "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; font-src 'self'; "
                 "base-uri 'none'; frame-ancestors 'none'; form-action https://auth.robokassa.ru")
         return response
     return browser

@@ -1,6 +1,5 @@
-/* Source: designer's Figma, file ITyFCLKHT6B66RCT3NslD8,
-   typography 1:16; palette 1:7002. No substitute typeface selected.
-   Production webfont files must be supplied before visual sign-off. */
+/* KROOG • Onest 400 / 500 • SIL OFL 1.1, see Onest-OFL.txt */
+@font-face{font-family:"Onest";src:url("/assets/onest.woff2") format("woff2");font-weight:100 900;font-style:normal;font-display:swap}
 :root {
   --kroog-burgundy: #4a1513;
   --kroog-orange: #fc3e09;
@@ -8,7 +7,7 @@
   --kroog-cream: #fcfaf5;
   --kroog-text: var(--kroog-burgundy);
   --kroog-background: var(--kroog-cream);
-  --kroog-font: "ABC Monument Grotesk Cyrillic";
+  --kroog-font: "Onest";
   --kroog-weight-body: 400;
   --kroog-weight-heading: 500;
   /* Shared geometry: use these tokens for new screens and media. */

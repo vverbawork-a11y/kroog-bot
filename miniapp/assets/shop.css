@@ -1,6 +1,3 @@
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:url("regular.woff2?v=43") format("woff2");font-weight:400;font-display:swap}
-@font-face{font-family:"ABC Monument Grotesk Cyrillic";src:url("medium.woff2?v=43") format("woff2");font-weight:500;font-display:swap}
-
 /* Layout and shape values live in brand.css. Keep one rule per component. */
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -506,7 +503,7 @@ header nav{width:100%;justify-content:space-between}
 
 #pairResult:not([hidden]){display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
 #pairResult>*{flex:1 1 144px;min-width:0;margin:0}
-#pairValue{font:18px monospace;text-align:center;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+#pairValue{font:500 18px var(--kroog-font),sans-serif;font-variant-numeric:tabular-nums;text-align:center;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
 .promo-row-actions{flex-wrap:wrap;max-width:60%;justify-content:flex-end}
 
 /* СДЭК */
