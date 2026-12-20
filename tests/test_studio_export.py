@@ -35,6 +35,36 @@ assert.deepEqual(opened,[1,1,0,0]);
 assert.deepEqual(picked,[1,0]);
 """)
 
+    def test_artwork_faces_are_independent_of_disc_angle(self):
+        self.run_js(r"""
+const src=read('preview.js'),art=[[null,null],[null,null]];
+let side=0,kit=0,targetYaw=0,editing=0;
+const noop=()=>{},ui=noop,showArtwork=noop,resetZoom=noop,stopTurn=noop,stopPlayback=noop;
+const rotate=angle=>{side=angle/180},copy={},$=()=>copy;
+const section=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+eval(section('function artworkSummary(', 'function updateArtButtons(')+
+     section('function setArtwork(', "all('.sw')")+ "globalThis.applyFace=setArtwork;globalThis.summary=artworkSummary;");
+const label={src:'b'},cover={src:'back'};
+applyFace(1,label);
+assert.equal(side,1);
+assert.deepEqual(art[0],[null,label]);
+assert.equal(summary(0,art[0]),'Только B');
+copy.onclick();
+assert.deepEqual(art[0],[label,label]);
+applyFace(0,null);
+assert.deepEqual(art[0],[null,label]);
+editing=1;
+applyFace(1,cover);
+rotate(0);
+assert.equal(summary(1,art[1]),'Только оборот');
+assert.deepEqual(art[1],[null,cover]);
+copy.onclick();
+assert.deepEqual(art[1],[cover,cover]);
+applyFace(1,null);applyFace(0,null);
+assert.equal(kit,2);
+assert.deepEqual(art[0],[null,label]);
+""")
+
     def test_preview_geometry(self):
         self.run_js("""
 const src = read('preview.js');

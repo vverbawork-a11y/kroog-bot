@@ -24,6 +24,7 @@ function syncBuilder(){
   document.dispatchEvent(new Event("buildervisibility"));
 }
 function display(panel) {
+  if(panel!=="shop")orderGuide.stop();
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
@@ -665,10 +666,142 @@ $("promoAdminForm").onsubmit=async event=>{
 const ARTWORK_NAMES={label_a:"Яблоко A",label_b:"Яблоко B",sleeve_front:"Лицо",sleeve_back:"Оборот"};
 const studioDialog=$("studioDialog"),studioFrame=$("studioFrame");
 let prepared={files:{},black:false},studioEpoch=0;
+// Optional walkthrough. Targets stay interactive and the guide never submits the form.
+const orderGuide=(()=>{
+  const box=$("orderGuide"),tip=$("guideTip"),ring=$("guideRing"),host=$("studioHost");
+  let active=false,step=0,raf=0,centre=false,root=null,focusBack;
+  const studio=selector=>root.querySelector(selector);
+  function steps(){
+    if($("checkoutStep").hidden)return [
+      [studio("#motor"),"Скорость","Для альбома оставь 33⅓. Для сингла можно выбрать 45. Нажми ▶, чтобы увидеть вращение."],
+      [studio("#choose"),"Цвет пластинки","Цвет уже выбран. Открой «Все цвета», если хочешь его поменять."],
+      [studio("#label"),"Яблоки","Добавь картинки для A и B в одном окне. Без макетов этикетки останутся белыми."],
+      [studio("#sleeve"),"Обложка","Загрузи лицо и оборот или выбери белый либо чёрный конверт с окном."],
+      [studio("#musicA"),"Музыка на A","Нажми и выбери один или несколько треков. Под кнопкой видно, сколько времени осталось."],
+      [studio("#musicB"),"Музыка на B","Добавь треки на вторую сторону. Переворачивать пластинку не нужно."],
+      [$("firstColor"),"Тираж","Укажи количество пластинок. Если нужна одна, оставь как есть."],
+      [$("toDelivery"),"Проверь стоимость","Перейди к доставке. До отправки заказа можно вернуться и изменить макеты."]
+    ];
+    const guest=website&&!catalog.email_verified;
+    return [
+      [guest?$("orderLogin"):$("contact"),"Контакты",guest?"Подтверди почту кодом из письма.":website?"Проверь почту для связи и счёта.":"Проверь свой @username в Telegram, чтобы мы могли связаться с тобой."],
+      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Если есть код, введи его и нажми «Применить». Иначе иди дальше."],
+      [guest?$("orderLogin"):$("buyerMap").querySelector(".openMap"),"Получение заказа",guest?"Подтверди почту, чтобы открыть карту.":"Выбери пункт на карте или найди его по адресу. Для СДЭК можно выбрать пункт позже."],
+      ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
+      [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К пластинке»."],
+      [$("orderConsent").parentElement,"Условия заказа","Прочти условия под галочкой. Если согласен, отметь это поле."],
+      [$("submit"),"Отправка заказа","Если всё верно, нажми «Оформить заказ». После этого мы свяжемся с тобой."]
+    ].filter(([el])=>el&&el.getClientRects().length);
+  }
+  function stop(restore=false){
+    active=false;box.hidden=true;centre=false;
+    if(restore&&focusBack?.getClientRects().length)focusBack.focus({preventScroll:true});
+  }
+  function schedule(scroll=false){
+    if(!active)return;
+    centre=centre||scroll;
+    if(!raf)raf=requestAnimationFrame(place);
+  }
+  function place(){
+    raf=0;
+    if(!active)return;
+    if(document.body.dataset.panel!=="shop"||$("form").hidden&&!picking)return stop();
+    if($("form").hidden||document.querySelector("dialog[open]")||studio("dialog[open]")||
+       $("buyerMap").querySelector(".openMap + div:not([hidden])")&&!$("checkoutStep").hidden){
+      box.hidden=true;return;
+    }
+    const list=steps();
+    if(!list.length)return stop();
+    step=Math.min(step,list.length-1);
+    const [target,title,body]=list[step],building=$("checkoutStep").hidden;
+    const set=(id,value)=>{if($(id).textContent.replaceAll("\u00a0"," ")!==value)$(id).textContent=value;};
+    set("guideCount",(building?"Пластинка":"Заказ")+" · "+(step+1)+" из "+list.length);
+    set("guideTitle",title);set("guideText",body);
+    $("guidePrev").hidden=!step;
+    set("guideNext",step<list.length-1?"Далее":building?"К доставке":"Понятно");
+    box.hidden=false;
+    const v=window.visualViewport,x=v?.offsetLeft||0,y=v?.offsetTop||0,w=v?.width||innerWidth,h=v?.height||innerHeight;
+    const pad=12,margin=22;
+    tip.style.width=Math.min(326,w-2*pad)+"px";
+    const th=tip.offsetHeight,tw=tip.offsetWidth;
+    let r=target.getBoundingClientRect();
+    if(centre){
+      centre=false;
+      const over=r.top-y,under=y+h-r.bottom;
+      if(Math.min(over,under)<pad||Math.max(over,under)<th+margin+pad){
+        const aim=y+Math.max(pad,(h-r.height-th-margin)/2);
+        window.scrollBy({top:r.top-aim,behavior:"instant"});
+        r=target.getBoundingClientRect();
+      }
+    }
+    const fit=(n,min,max)=>Math.max(min,Math.min(n,max)),px=n=>Math.round(n)+"px";
+    const mid=r.left+r.width/2,left=fit(mid-tw/2,x+pad,x+w-tw-pad);
+    // Keep the cards clear of the promo entry and the recipient fields below.
+    const preferAbove=target===$("buyerName")||target===$("promoCode");
+    const below=preferAbove&&r.top-y>=th+margin+pad?false:
+      y+h-r.bottom>=th+margin+pad||r.top-y<y+h-r.bottom;
+    const top=fit(below?r.bottom+margin:r.top-th-margin,y+pad,y+h-th-pad);
+    const onScreen=r.bottom>y&&r.top<y+h&&r.width>0;
+    const field=document.activeElement;
+    if(field?.matches("input:not([type=checkbox])")&&$("form").contains(field)){
+      const rect=field.getBoundingClientRect();
+      if(rect.top<top+th+8&&rect.bottom>top-8){box.hidden=true;return}
+    }
+    ring.hidden=!onScreen;
+    Object.assign(ring.style,{top:px(r.top-4),left:px(r.left-4),width:px(r.width+8),height:px(r.height+8)});
+    Object.assign(tip.style,{left:px(left),top:px(top)});
+    tip.style.setProperty("--arrow",px(fit(mid-left,22,tw-22)));
+    tip.dataset.arrow=!onScreen?"":below?"up":"down";
+  }
+  function start(button){
+    if(active)return stop(true);
+    active=true;step=0;focusBack=button;schedule(true);
+    requestAnimationFrame(()=>{if(active)$("guideNext").focus({preventScroll:true})});
+  }
+  function mount(node){
+    if(root===node)return;
+    root=node;
+    const btn=studio("#howTo");btn.hidden=false;btn.onclick=()=>start(btn);
+    observer.observe(root,{subtree:true,attributes:true,attributeFilter:["open"]});
+    for(const id of ["artChoice","tunes","speed","catalog"]){
+      studio("#"+id).addEventListener("close",()=>{
+        if(!active||!$("checkoutStep").hidden)return;
+        const target=steps()[step]?.[0];
+        if((id==="artChoice"&&studio("#artChoice").returnValue===target?.id)||
+           (id==="tunes"&&target?.dataset.musicSide&&target.classList.contains("filled"))||
+           (id==="speed"&&step===0)||(id==="catalog"&&step===1))step++;
+        schedule(true)
+      });
+    }
+  }
+  $("form").addEventListener("focusin",()=>schedule());
+  $("form").addEventListener("focusout",()=>schedule());
+  const observer=new MutationObserver(()=>schedule());
+  observer.observe(document.body,{subtree:true,attributes:true,attributeFilter:["open"]});
+  for(const id of ["buyerOzon","form","checkoutStep","buyerMap","promoEntry"]){
+    observer.observe($(id),{attributes:true,attributeFilter:["hidden","open"],subtree:id==="buyerMap",childList:id==="buyerMap"});
+  }
+  $("checkoutGuide").onclick=e=>start(e.currentTarget);
+  $("guideClose").onclick=()=>stop(true);
+  $("guideNext").onclick=()=>{
+    if(step+1<steps().length){step++;schedule(true)}
+    else if($("checkoutStep").hidden)$("toDelivery").click();
+    else stop(true)
+  };
+  $("guidePrev").onclick=()=>{step=Math.max(0,step-1);schedule(true)};
+  document.addEventListener("keydown",e=>{
+    if(active&&e.key==="Escape"&&!box.hidden)stop(true)
+  });
+  for(const view of [window,window.visualViewport])for(const event of ["resize","scroll"]){
+    view?.addEventListener(event,()=>schedule(),{passive:true})
+  }
+  return {mount,stop,page(){if(active){focusBack=$("checkoutStep").hidden?studio("#howTo"):$("checkoutGuide");step=0;schedule(true)}}};
+})();
+
 function setStep(checkout){
   $("builderStep").hidden=checkout;
   $("checkoutStep").hidden=$("checkoutStep").disabled=!checkout;
-  syncBuilder();
+  syncBuilder();orderGuide.page();
 }
 // Legacy, non-atlas stock keeps its own id, name and price.
 function stockIndex(c){return c.atlas??(32+c.id);}
@@ -780,6 +913,7 @@ async function mountBuyer(){
     }else{
       builder.availability();builder.choose(stockIndex(color));
     }
+    orderGuide.mount(node.shadowRoot);
     $("buildStatus").textContent="";next.disabled=false;
   }catch(error){
     $("buildStatus").textContent="Не удалось загрузить конструктор. ";
@@ -904,7 +1038,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=84";
+    studioFrame.src="/assets/studio/index.html?v=86";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 

@@ -198,9 +198,19 @@ function paintGrooves(g,plan,dark,glass,film,i){
 }
 function updateSide(){
  all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
- $('#label').setAttribute('aria-label','Яблоко '+(side?'B':'A'));
- $('#sleeve').setAttribute('aria-label',side?'Обложка · оборот':'Обложка');
- all('#artButtons button').forEach((b,i)=>b.classList.toggle('filled',!!art[i][side]));
+}
+// The two artwork summaries describe the whole order, independent of the preview angle.
+function artworkSummary(i,row){
+ if(row[0]&&row[1])return i?'Лицо и оборот':'Стороны A и B';
+ if(row[0])return i?'Только лицо':'Только A';
+ if(row[1])return i?'Только оборот':'Только B';
+ return i?'Лицо и оборот':'Стороны A и B'
+}
+function updateArtButtons(){
+ all('#artButtons button').forEach((b,i)=>{
+  b.classList.toggle('filled',art[i].some(Boolean));
+  b.querySelector('small').textContent=artworkSummary(i,art[i])
+ })
 }
 function rotate(degrees){
  yaw=degrees;
@@ -332,7 +342,7 @@ function ui(){
   sleeves[i].style.backgroundColor=board;
   sleeves[i].style.backgroundImage=art[1][i]?'url('+art[1][i].src+')':'none'
  }
- updateSide();
+ updateSide();updateArtButtons();
  embedded?.change(idx,art[0].some(Boolean),art[1].some(Boolean))
 }
 let lastStockOrder='';
@@ -532,30 +542,47 @@ function release(e){
  drag=null;settle(n*180)
 }
 stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release;
-all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
- // Bind the editor to the intended face even if the flip is still settling.
- if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
- editing=i;
- const has=!!art[i][side],other=!!art[i][1-side],clear=$('#clear');
- $('#title').textContent=b.getAttribute('aria-label');
- $('#upload').textContent=(has?'Заменить ':'Добавить ')+(i?(side?'оборот':'обложку'):'яблоко');
- $('#swatches').hidden=!i;$('#copy').hidden=!other;$('#recrop').hidden=!has;
- clear.hidden=!!i&&!(has&&other);
- clear.classList.toggle('blank',!i);
- clear.textContent=i?'Убрать с этой стороны':'Белое яблоко';
- if(i)clear.removeAttribute('aria-pressed');else clear.setAttribute('aria-pressed',!has);
- all('.sw').forEach((btn,n)=>btn.setAttribute('aria-pressed',n===paper&&!art[1].some(Boolean)));
- $('#spec').textContent='JPG, PNG · sRGB · '+(i?'3800 × 3800':'1300 × 1300')+' px';
- d.showModal()
-});
-function setArtwork(im){
- art[editing][side]=im;
- if(editing)kit=im?1:(!art[1].some(Boolean)?2:1);
- else if(kit!==2||art[1].some(Boolean))kit=0;
- ui();d.close()
+// Each picker owns a face. A swipe or a delayed decode cannot retarget an edit.
+let artFace=0,artRequest=0;
+const artNames=[['Сторона A','Сторона B'],['Лицо','Оборот']];
+function showArtwork(){
+ const row=art[editing],has=row.some(Boolean),copy=$('#copy');
+ $('#title').textContent=editing?'Обложка':'Яблоки';
+ $('#artFaces').classList.toggle('labels',!editing);
+ all('.facePick').forEach((btn,k)=>{
+  const thumb=btn.querySelector('i'),pic=row[k];
+  thumb.style.backgroundImage=pic?'url('+pic.src+')':'none';
+  thumb.classList.toggle('filled',!!pic);
+  btn.querySelector('b').textContent=artNames[editing][k];
+  btn.querySelector('small').textContent=pic?'Изменить':'Добавить'
+ });
+ copy.hidden=!has||row.every(Boolean);
+ copy.textContent=editing?(row[0]?'Скопировать на оборот':'Скопировать на лицо'):
+  (row[0]?'Скопировать на B':'Скопировать на A');
+ $('#artDone').hidden=!!editing&&!has;
+ $('#artDone').textContent=has?'Готово':'Оставить белыми';
+ $('#swatches').hidden=!editing;
+ all('.sw').forEach((b,n)=>b.setAttribute('aria-pressed',n===paper&&!has));
+ $('#spec').textContent='JPG, PNG · sRGB · '+(editing?'3800 × 3800':'1300 × 1300')+' px'
 }
+all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
+ editing=i;artRequest++;d.returnValue='';showArtwork();d.showModal();d.scrollTop=0
+});
+function setArtwork(k,im){
+ art[editing][k]=im;
+ if(editing)kit=art[1].some(Boolean)?1:2;
+ else if(kit!==2||art[1].some(Boolean))kit=0;
+ if(side!==k)stopPlayback();
+ stopTurn();targetYaw=k*180;rotate(targetYaw);
+ resetZoom();ui();showArtwork()
+}
+$('#copy').onclick=()=>{
+ const row=art[editing],k=row[0]?1:0;
+ if(!row[k]&&row[1-k])setArtwork(k,row[1-k])
+};
 all('.sw').forEach((b,i)=>b.onclick=()=>{
  if(art[1].some(Boolean)&&!confirm('Заменить обложку и оборот на стандартный конверт с окнами?'))return;
- paper=i;art[1].fill(null);kit=2;ui();d.close()
+ paper=i;art[1].fill(null);kit=2;resetZoom();ui();d.close('sleeve')
 });
-$('#close').onclick=()=>d.close();$('#copy').onclick=()=>setArtwork(art[editing][1-side]);$('#clear').onclick=()=>setArtwork(null);
+$('#close').onclick=()=>d.close();
+$('#artDone').onclick=()=>d.close(editing?'sleeve':'label');

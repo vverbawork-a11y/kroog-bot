@@ -30,7 +30,7 @@ function renderCrop(){
  g.fillStyle='white';g.fillRect(0,0,n,n);g.drawImage(s.im,s.x,s.y,s.n,s.n,0,0,n,n);
  g.beginPath();g.rect(0,0,n,n);
  if(!editing){g.moveTo(n*.5+n*50.5/104,n/2);g.arc(n/2,n/2,n*50.5/104,0,Math.PI*2);g.moveTo(n*.5+n*3.7/104,n/2);g.arc(n/2,n/2,n*3.7/104,0,Math.PI*2)}
- else{const flaps=side!==Number($('#panel').value),w=n*(flaps?312.7468:312.525)/320.1417,h=n*(flaps?313.7917:311.0484)/320.1417;g.rect((n-w)/2,(n-h)/2,w,h)}
+ else{const flaps=artFace!==Number($('#panel').value),w=n*(flaps?312.7468:312.525)/320.1417,h=n*(flaps?313.7917:311.0484)/320.1417;g.rect((n-w)/2,(n-h)/2,w,h)}
  g.fillStyle='#211827ad';g.fill('evenodd');
  const q=ppi(s,editing);
  $('#ppi').textContent=q+' ppi · '+(q<200?'могут быть видны пиксели':q<300?'ниже 300 ppi':'для печати');
@@ -43,15 +43,28 @@ async function previewArt(s){
  const im=new Image();im.src=a.toDataURL();await im.decode();return {...s,src:im.src,thumb:im}
 }
 function openCrop(s){
- edit={...s};$('#scale').value=s.zoom;renderCrop();crop.showModal()
+ edit={...s};$('#scale').value=s.zoom;
+ $('#cropTitle').textContent=editing?('Обложка · '+artNames[editing][artFace].toLowerCase()):'Яблоко '+(artFace?'B':'A');
+ $('#cropActions').hidden=!art[editing][artFace];
+ renderCrop();if(!crop.open)crop.showModal()
 }
-$('#upload').onclick=()=>$('#photo').click();
-$('#photo').onchange=async e=>{
- const file=e.target.files[0];e.target.value='';if(!file)return;
- try{const im=await imageOf(file);if(d.open)openCrop({file,im,zoom:1,dx:0,dy:0})}
- catch{alert('Файл не открылся. Выбери JPG или PNG.')}
+all('.facePick').forEach((b,k)=>b.onclick=()=>{
+ artFace=k;artRequest++;
+ const pic=art[editing][k];
+ if(pic)openCrop(pic);else $('#photo').click()
+});
+$('#replacePhoto').onclick=()=>$('#replacement').click();
+$('#photo').onchange=$('#replacement').onchange=async e=>{
+ const input=e.target,file=input.files[0];input.value='';if(!file)return;
+ const request=++artRequest,owner=input.closest('dialog');
+ try{
+  const im=await imageOf(file);
+  if(owner.open&&request===artRequest)openCrop({file,im,zoom:1,dx:0,dy:0})
+ }catch{if(owner.open&&request===artRequest)alert('Файл не открылся. Выбери JPG или PNG.')}
 };
-$('#recrop').onclick=()=>openCrop(art[editing][side]);
+$('#clear').onclick=()=>{
+ artRequest++;crop.close();setArtwork(artFace,null)
+};
 // Pin the image point between the fingers. dx/dy are measured in crop widths.
 const cropFingers=new Map(),scaleControl=$('#scale');
 let cropStart=null,cropFrame=0;
@@ -94,10 +107,13 @@ crop.addEventListener('close',()=>{
 });
 $('#resetCrop').onclick=()=>{moveCrop(1,0,0);anchorCrop()};
 $('#apply').onclick=async()=>{
- try{const pic=await previewArt(edit);if(crop.open){crop.close();setArtwork(pic);resetZoom()}}
- catch{alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
+ const request=++artRequest,k=artFace;
+ try{
+  const pic=await previewArt(edit);
+  if(crop.open&&request===artRequest){crop.close();setArtwork(k,pic)}
+ }catch{if(crop.open&&request===artRequest)alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
 };
-crop.onclose=()=>{edit=null};
+crop.onclose=()=>{if(!crop.open)edit=null};
 // Audio stays local until checkout. The selected side owns the playhead.
 const audio=new Audio(),tunes=$('#tunes');
 let current=null,playURL='',gapTimer=0,ticket=0;

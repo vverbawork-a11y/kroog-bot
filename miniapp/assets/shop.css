@@ -683,3 +683,23 @@ body[data-building]>header{z-index:2}
 #buildStatus{margin:14px 0;text-align:center}
 #orderRecap{line-height:1.55;white-space:pre-line}
 #builderStep #toDelivery{margin:4px 0;min-height:50px}
+
+/* The highlight is transparent to taps. The tip is the only interactive overlay. */
+#checkoutNav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+#checkoutNav #toBuilder{margin:0}
+#checkoutGuide{border:0;font-size:14px;min-height:44px;padding:4px}
+#orderGuide{position:fixed;inset:0;pointer-events:none;z-index:50;color:#281c30}
+#guideRing{position:fixed;box-shadow:0 0 0 2px var(--kroog-orange),0 0 0 100vmax #21162e42;border-radius:16px}
+#guideTip{position:fixed;pointer-events:auto;background:white;border-radius:18px;padding:14px 16px 12px;box-shadow:0 8px 36px #21162e33;line-height:1.35;max-height:calc(100dvh - 24px)}
+#guideTip:before{content:"";position:absolute;left:var(--arrow);width:16px;height:16px;background:white;transform:translateX(-50%) rotate(45deg)}
+#guideTip[data-arrow=""]::before{display:none}
+#guideTip[data-arrow="up"]::before{top:-7px}
+#guideTip[data-arrow="down"]::before{bottom:-7px}
+#guideCount{display:block;color:#716679;font-size:12px;text-align:left;margin:0 26px 4px 0}
+#guideTitle{display:block;font-size:17px;font-weight:500;line-height:1.25}
+#guideText{display:block;margin:5px 0 12px;font-size:14px;line-height:1.35;text-wrap:pretty}
+#guideTip button{border:0;min-height:42px;font-size:14px;font-weight:500}
+#guideClose{position:absolute;right:4px;top:3px;width:42px;font-size:22px!important;padding:0}
+#guideTip footer{display:flex;align-items:center;justify-content:space-between}
+#guideNext{margin-left:auto;background:#281c30;color:#fff;padding-inline:20px}
+@media(max-height:420px){#guideTip{padding-block:8px}#guideText{margin-block:4px}#guideCount{display:none}}
