@@ -233,36 +233,39 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             saved = await self.client.get(url+"/artwork/"+key, headers=self.headers(42))
             self.assertEqual(await saved.read(), data)
 
-    async def test_audio_attached_by_side_private_and_bounded(self):
-        async def send(key, filename, content):
-            form = FormData()
-            form.add_field("payload", json.dumps(dict(self.params(), duration_b="0:02", rpm=45)))
-            form.add_field(key, content, filename=filename)
-            return await self.client.post("/api/orders", data=form, headers=self.headers(43))
+    async def send_track(self, key, filename, content):
+        import io
+        form = FormData()
+        form.add_field("payload", json.dumps(dict(self.params(), duration_b="0:02", rpm=45)))
+        form.add_field(key, io.BytesIO(content), filename=filename)
+        return await self.client.post("/api/orders", data=form, headers=self.headers(43))
 
+    @staticmethod
+    def recording(seconds):
         import io
         import wave
+        buffer = io.BytesIO()
+        with wave.open(buffer, "wb") as w:
+            w.setparams((1, 1, 8000, 0, "NONE", ""))
+            w.writeframes(bytes(seconds * 8000))
+        return buffer.getvalue()
 
-        def recording(seconds):
-            buffer = io.BytesIO()
-            with wave.open(buffer, "wb") as w:
-                w.setparams((1, 1, 8000, 0, "NONE", ""))
-                w.writeframes(bytes(seconds * 8000))
-            return buffer.getvalue()
-
-        wav = recording(2)
+    async def test_audio_rejects_video_and_overlong_uploads(self):
+        wav = self.recording(2)
         for name, content in [("bad.mp4", wav), ("renamed.mp3", b"....ftypisom"),
                               ("video.ogg", b"OggS" + bytes(23) + b"theora"),
-                              ("audio.m4a", b"....ftypM4A "), ("long.wav", recording(661))]:
-            self.assertEqual((await send("audio_b_01", name, content)).status, 400, name)
+                              ("audio.m4a", b"....ftypM4A "), ("long.wav", self.recording(661))]:
+            self.assertEqual((await self.send_track("audio_b_01", name, content)).status, 400, name)
 
+    async def test_audio_attached_by_side_private_and_bounded(self):
+        wav = self.recording(2)
         for key, name, data in [("audio_a_31", "test.wav", wav), ("label_a", "test.wav", wav),
                                 ("audio_a_01", "test.jpg", wav), ("audio_b_01", "test.wav", b"bad")]:
-            self.assertEqual((await send(key, name, data)).status, 400)
+            self.assertEqual((await self.send_track(key, name, data)).status, 400)
         from unittest.mock import patch
         with patch("artwork.MAX_TOTAL", 32):
-            self.assertEqual((await send("audio_a_01", "test.wav", wav)).status, 413)
-        result = await send("audio_b_01", "test.wav", wav)
+            self.assertEqual((await self.send_track("audio_a_01", "test.wav", wav)).status, 413)
+        result = await self.send_track("audio_b_01", "test.wav", wav)
         self.assertEqual(result.status, 201, await result.text())
         path = "/api/orders/" + str((await result.json())["id"]) + "/artwork/audio_b_01"
         self.assertEqual((await self.client.get(path, headers=self.headers(43))).status, 403)
