@@ -191,7 +191,7 @@ function paintGrooves(g,plan,dark,glass,film,i){
 }
 function updateSide(){
  all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
- $('#label').textContent='Яблоко '+(side?'B':'A');
+ $('#label').setAttribute('aria-label','Яблоко '+(side?'B':'A'));
  $('#sleeve').textContent=side?'Оборот':'Обложка';
  all('.buttons button').forEach((b,i)=>b.classList.toggle('filled',!!art[i][side]));
 }
@@ -328,8 +328,20 @@ function ui(){
  updateSide();
  embedded?.change(idx,art[0].some(Boolean),art[1].some(Boolean))
 }
+let lastStockOrder='';
 function availability(){
  if(!embedded)return;
+ // Keep DOM, swipe and keyboard order identical. Reuse the buttons so their
+ // click handlers, subscriptions and selected state survive stock updates.
+ const sequence=embedded.stockOrder(),key=sequence.join(',');
+ if(lastStockOrder!==key){
+  const rank=new Map(sequence.map((i,n)=>[i,n]));
+  for(const list of [$('.dots'),$('.palette')]){
+   const position=b=>rank.get(Number(b.dataset.color))??Infinity;
+   list.append(...[...list.children].sort((a,b)=>position(a)-position(b)))
+  }
+  lastStockOrder=key
+ }
  for(const b of all('[data-color]')){
   const i=Number(b.dataset.color),item=embedded.stock(i),ok=!!embedded.available(i);
   const empty=item?.stock===0;
@@ -364,7 +376,11 @@ function choose(i){
   })
  }
  const row=$('.dots'),b=row.querySelector('[aria-checked=true]');
- if(b)row.scrollTo({left:b.offsetLeft-row.offsetLeft+(b.offsetWidth-row.clientWidth)/2,behavior:changed?'smooth':'instant'});
+ if(b){
+  // Keep the start of the in-stock group visible whenever the selection fits.
+  const right=b.getBoundingClientRect().right-row.getBoundingClientRect().left+row.scrollLeft;
+  row.scrollTo({left:Math.max(0,right+1-row.clientWidth),behavior:changed&&!reduced.matches?'smooth':'instant'})
+ }
 }
 for(const i of order){
  for(const el of [$('.dots'),$('.palette')]){
@@ -382,7 +398,7 @@ for(const i of order){
   el.append(b)
  }
 }
-$('#choose').onclick=()=>{catalog.showModal();catalog.querySelector('[aria-checked=true]').scrollIntoView({block:'center'})};
+$('#choose').onclick=()=>{catalog.showModal();catalog.scrollTop=0};
 $('#dismiss').onclick=()=>catalog.close();
 all('#views button').forEach((b,i)=>b.onclick=()=>{kit=i;resetZoom();ui()});
 // Keep an unwrapped target. Distance chooses the face, independent of swipe speed.
@@ -512,7 +528,7 @@ stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release;
 all('.buttons button').forEach((b,i)=>b.onclick=()=>{
  // Bind the editor to the intended face even if the flip is still settling.
  if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
- editing=i;$('#title').textContent=b.textContent;$('#swatches').hidden=!i;$('#copy').hidden=!art[i][1-side];$('#clear').hidden=!art[i][side];
+ editing=i;$('#title').textContent=b.getAttribute('aria-label')||b.textContent;$('#swatches').hidden=!i;$('#copy').hidden=!art[i][1-side];$('#clear').hidden=!art[i][side];
  all('.sw').forEach((b,n)=>b.setAttribute('aria-checked',n===paper&&!art[1].some(Boolean)));$('#recrop').hidden=!art[i][side];$('#spec').textContent='JPG, PNG · sRGB · '+(i?'3800 × 3800':'1300 × 1300')+' px';d.showModal()
 });
 function setArtwork(im){

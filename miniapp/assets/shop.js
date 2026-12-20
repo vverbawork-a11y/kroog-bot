@@ -775,6 +775,7 @@ async function mountBuyer(){
       builder=createStudio(node,{atlas:stockIndex(color),
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
         available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,
+        stockOrder:()=>catalog.colors.filter(c=>c.stock>0).concat(catalog.colors.filter(c=>c.stock<=0)).map(stockIndex),
         costs:[money(catalog.label),money(catalog.sleeve)]});
     }else{
       builder.availability();builder.choose(stockIndex(color));
@@ -897,7 +898,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=80";
+    studioFrame.src="/assets/studio/index.html?v=81";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 

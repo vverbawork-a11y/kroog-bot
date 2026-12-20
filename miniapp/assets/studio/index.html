@@ -186,8 +186,8 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 :host #hint:empty{display:none}
 :host #tools #music{font-weight:600}
 :host #priceInfo{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;color:#5f5669;font-size:13px;line-height:1.3;text-align:center;max-width:480px;margin:9px auto 0}
-#priceInfo span{text-wrap:balance}
-#priceInfo b{font-weight:500;white-space:nowrap}
+#priceInfo span{display:flex;flex-direction:column;text-wrap:balance}
+#priceInfo b{margin-top:auto;padding-top:2px;font-weight:500;white-space:nowrap}
 .palette button[data-empty]{color:#736d7c}
 :is(.palette,.dots) button[data-empty]:before{opacity:.28;filter:saturate(.6);box-shadow:inset 0 0 0 1px #281c3055}
 :is(.palette,.dots) button[data-empty]:after{content:"";position:absolute;top:21px;width:42px;height:2px;background:#665f70;border-radius:2px;box-shadow:0 0 0 1px #ffffffc9;transform:rotate(-45deg)}
@@ -208,8 +208,8 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 </div><div id="cover"><i class="spine"></i><i class="spine open"></i><div class="paper"><i class="depth"></i></div><div class="paper backside"><i class="depth"></i></div></div></div></div><button id="zoom" type="button" aria-label="Сбросить масштаб" hidden>1×</button></div>
 <nav><div class="group" id="views"><button>Пластинка</button><button>Комплект</button><button>В конверте</button></div></nav>
 <div class="line"><strong id="name"></strong><button id="choose">Все цвета</button></div><div class="dots" role="radiogroup" aria-label="Цвет винила"></div>
-<div class="buttons"><button id="label">Яблоко A</button><button id="sleeve">Обложка</button></div>
-<div id="priceInfo" hidden><span>Яблоки <b></b></span><span>Конверт с вашим дизайном <b></b></span></div><div id="tools">
+<div class="buttons"><button id="label" aria-label="Яблоко A">Яблоко</button><button id="sleeve">Обложка</button></div>
+<div id="priceInfo" hidden><span>Центральная этикетка с вашим дизайном <b></b></span><span>Конверт с вашим дизайном <b></b></span></div><div id="tools">
 <button id="music"><svg viewBox="0 0 24 24"><path d="M9 17V6L21 3V15M9 9L21 6"/><ellipse cx="6" cy="17.5" rx="3" ry="2.5"/><ellipse cx="18" cy="15.5" rx="3" ry="2.5"/></svg><span>Музыка</span></button>
 <button id="draft"><svg viewBox="0 0 24 24"><path d="M6 3H18V21L12 17L6 21Z"/></svg>Черновик</button>
 <button id="share"><svg viewBox="0 0 24 24"><path d="M4 10V21H20V10M12 15V2M7 7L12 2L17 7"/></svg>Экспорт</button></div>
@@ -238,4 +238,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=78"></script><script src="preview.js?v=80"></script><script src="studio.js?v=80"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
+<script src="print.js?v=78"></script><script src="preview.js?v=81"></script><script src="studio.js?v=80"></script><script src="export.js?v=78"></script><script src="bridge.js?v=78"></script></html>
