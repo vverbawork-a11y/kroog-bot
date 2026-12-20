@@ -3,6 +3,7 @@
 Artwork is stored beside the persistent SQLite DB, never in public static routes.
 Only the Telegram-authenticated manager can download it.
 """
+import math
 import json
 import os
 import shutil
@@ -10,13 +11,14 @@ import tempfile
 from pathlib import Path
 
 from aiohttp import web
+from tinytag import TinyTag, TinyTagException
 
 import database
 
 FIELDS = {"sleeve_front", "sleeve_back", "label_a", "label_b"}
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf", ".tif", ".tiff", ".psd", ".ai"}
 AUDIO_FIELDS = {f"audio_{side}_{n:02}" for side in "ab" for n in range(1, 31)}
-AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a", ".aif", ".aiff", ".flac"}
+AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".aif", ".aiff", ".flac"}
 MAX_TOTAL = 80 * 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024
 MAX_PAYLOAD = 16384
@@ -30,7 +32,8 @@ def validate_signature(path, suffix):
         if ((suffix == ".wav" and head[:4] in (b"RIFF", b"RF64") and head[8:12] == b"WAVE")
                 or (suffix in (".aif", ".aiff") and head[:4] == b"FORM" and head[8:12] in (b"AIFF", b"AIFC"))
                 or (suffix == ".flac" and head.startswith(b"fLaC"))
-                or (suffix == ".m4a" and head[4:8] == b"ftyp")
+                or (suffix == ".ogg" and head.startswith(b"OggS\x00") and len(head) > 27
+                    and head[26] and head[27 + head[26]:].startswith((b"\x01vorbis", b"OpusHead")))
                 or (suffix == ".mp3" and (head.startswith(b"ID3") or
                     (len(head) >= 4 and head[0] == 255 and head[1] & 0xE6 == 0xE2)))):
             return
@@ -45,6 +48,33 @@ def validate_signature(path, suffix):
     }
     if not head.startswith(signatures.get(suffix, ())):
         raise web.HTTPBadRequest(text="Содержимое макета не соответствует формату файла.")
+
+
+def measure_sides(files, stage, limit_minutes, data):
+    """Measure direct uploads independently of the durations reported by the phone."""
+    measured = {}
+    for side in "ab":
+        paths = [stage / entry["stored"] for key, entry in files.items()
+                 if key.startswith(f"audio_{side}_")]
+        if not paths:
+            continue
+        gap = data.get("gap_" + side, 2)
+        if type(gap) not in (int, float) or not 0 <= gap <= 15:
+            raise web.HTTPBadRequest(text="Проверьте паузы между треками.")
+        seconds = gap * (len(paths) - 1)
+        for path in paths:
+            try:
+                duration = TinyTag.get(path, tags=False).duration
+            except (TinyTagException, OSError, ValueError, OverflowError):
+                duration = None
+            if not duration or not math.isfinite(duration) or duration <= 0:
+                raise web.HTTPBadRequest(text=f"Не удалось прочитать трек на стороне {side.upper()}.")
+            seconds += duration
+        length = math.ceil(seconds - 1e-7)
+        if length > limit_minutes * 60:
+            raise web.HTTPBadRequest(text=f"На стороне {side.upper()} больше {limit_minutes} минут. Уберите один из треков.")
+        measured["duration_" + side] = f"{length // 60}:{length % 60:02}"
+    return measured
 
 
 async def bounded_read(stream, limit=MAX_PAYLOAD):
@@ -120,8 +150,9 @@ async def receive(request):
                 original = part.filename.replace("\\", "/").split("/")[-1][:150]
                 suffix = Path(original).suffix.lower()
                 audio = key in AUDIO_FIELDS
-                if audio and suffix not in AUDIO_EXTENSIONS:
-                    raise web.HTTPBadRequest(text="Поддерживаются WAV, AIFF, FLAC, M4A и MP3.")
+                if audio and (suffix not in AUDIO_EXTENSIONS or
+                              part.headers.get("Content-Type", "").lower().startswith("video/")):
+                    raise web.HTTPBadRequest(text="Поддерживаются MP3, WAV, FLAC, AIFF и OGG.")
                 if not audio and (not original or suffix not in EXTENSIONS):
                     raise web.HTTPBadRequest(text="Поддерживаются JPG, PNG, PDF, TIFF, PSD и AI.")
                 name = key + suffix
@@ -170,7 +201,8 @@ def stored_file(order_id, manifest, field):
         raise web.HTTPNotFound(text="Макет не найден.")
     entry = manifest.get(field)
     if not isinstance(entry, dict) or entry.get("stored") not in {
-        field + ext for ext in (AUDIO_EXTENSIONS if field in AUDIO_FIELDS else EXTENSIONS)
+        # Keep previously accepted M4A files downloadable for existing orders.
+        field + ext for ext in (AUDIO_EXTENSIONS | {".m4a"} if field in AUDIO_FIELDS else EXTENSIONS)
     }:
         raise web.HTTPNotFound(text="Макет не найден.")
     result = directory() / str(order_id) / entry["stored"]

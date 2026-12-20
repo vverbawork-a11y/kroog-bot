@@ -53,19 +53,20 @@ const studioAPI=(()=>{
   const files={},low=[],tracks={},info={};
   const link=$('#musicUrl').value.trim();
   if(link){
-   if(!/^https:\/\//i.test(link)||!$('#musicUrl').checkValidity())throw Error('В разделе «Музыка» нужна ссылка https://');
+   if(!/^https:\/\//i.test(link)||!$('#musicUrl').checkValidity())throw Error('Проверь ссылку на папку с музыкой. Она должна начинаться с https://');
    info.audio_link=link
-  }else for(const [k,q] of queues.entries()){
+  }
+  for(const [k,q] of queues.entries()){
    if(!q.length)continue;
-   const suffix=k?'b':'a',limit=rpm===45?11:16;
-   const seconds=Math.ceil(q.reduce((sum,t)=>sum+t.duration,0)+(q.length-1)*settings[k].gap);
-   if(seconds>limit*60)throw Error('Сторона '+suffix.toUpperCase()+' длиннее '+limit+' минут. Проверь треки и скорость.');
+   const suffix=k?'b':'a',seconds=sideSeconds(k);
+   if(seconds>sideLimit())throw Error('Сторона '+faceName(k)+' длиннее лимита на '+clock(seconds-sideLimit())+'. Убери трек или измени скорость.');
    if(q.length>30)throw Error('Можно добавить до 30 треков на сторону.');
    info['duration_'+suffix]=clock(seconds);
-   q.forEach(({file},j)=>{
-    if(!/\.(wav|aiff?|flac|mp3|m4a)$/i.test(file.name))throw Error('Для этого формата добавь ссылку в разделе «Музыка».');
-    tracks['audio_'+suffix+'_'+String(j+1).padStart(2,'0')]=file
-   })
+   if(!link)info['gap_'+suffix]=settings[k].gap;
+   for(const [j,{file}] of q.entries()){
+    if(!await musicFormat(file))throw Error('Сторона '+faceName(k)+'. Замени файл «'+file.name+'». Нужен '+audioTypes+'.');
+    if(!link)tracks['audio_'+suffix+'_'+String(j+1).padStart(2,'0')]=file
+   }
   }
   for(const [k,row] of fields.entries()){
    for(const [j,key] of row.entries()){
@@ -77,15 +78,15 @@ const studioAPI=(()=>{
   }
   if(low.length&&!confirm('Для печати желательно 300 ppi. '+low.join(', ')+'. Оставить эти макеты?'))return;
   if([...Object.values(files),...Object.values(tracks)].reduce((n,f)=>n+f.size,0)>80*1024*1024)
-   throw Error('Файлы больше 80 МБ. В разделе «Музыка» добавь ссылку на папку с треками.');
+   return {needsLink:true};
   return {files,tracks,info,black:paper===1,speed:rpm===45?45:33,atlas:idx};
  }
  function reset(){
   stopPlayback();stopTurn();resetZoom();edit=null;
   for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultCut()}
-  $('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
+  askLink=false;$('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
  }
- return {open,apply,choose,reset,availability,pause:stopPlayback};
+ return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback};
 })();
 
 if(!embedded)window.printStudio=studioAPI;

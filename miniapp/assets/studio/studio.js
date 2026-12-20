@@ -6,8 +6,16 @@ function refreshSpeed(){
  speeds.forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===rateName())));
  draw()
 }
-$('#rate').onclick=()=>$('#speed').showModal();
-speeds.forEach((b,j)=>b.onclick=()=>{rpm=j?45:100/3;refreshSpeed();if(running)drive(true);$('#speed').close()});
+speeds.forEach((b,j)=>b.onclick=()=>{
+ const next=j?45:100/3;
+ const full=queues.findIndex((q,k)=>sideSeconds(k)>sideLimit(next));
+ if(full>=0){
+  $('#speedNote').textContent='На стороне '+faceName(full)+' уже '+clock(sideSeconds(full))+'. Для '+b.textContent+' нужно убрать '+clock(sideSeconds(full)-sideLimit(next))+'.';
+  return
+ }
+ rpm=next;refreshSpeed();if(running)drive(true);$('#speed').close()
+});
+$('#rate').onclick=()=>{$('#speedNote').textContent='';$('#speed').showModal()};
 // Keep the source file and the exact crop. Only the preview is downsampled.
 async function imageOf(file){
  const im=new Image(),url=URL.createObjectURL(file);
@@ -113,21 +121,35 @@ function syncSide(){
 }
 let learned=false;
 try{learned=localStorage.getItem('kroog.turnLearned')==='1'}catch{}
+const faceName=k=>k?'B':'A';
+const sideLimit=(speed=rpm)=>(speed===45?11:16)*60;
+function sideSeconds(k,extra=0){
+ const q=queues[k],gaps=Math.max(0,q.length+(extra>0?1:0)-1);
+ return Math.max(0,Math.ceil(q.reduce((sum,t)=>sum+t.duration,extra)+gaps*settings[k].gap-1e-7))
+}
+function timeLeft(k){
+ const left=sideLimit()-sideSeconds(k);
+ return left<0?'Убери ещё '+clock(-left):left===0?'Сторона заполнена':'Осталось '+clock(left)
+}
+let askLink=false,reading=false;
+const needsLink=()=>queues.flat().reduce((n,t)=>n+t.file.size,0)>80*1024*1024;
+function message(text,error=false){
+ $('#musicInfo').textContent=text;
+ $('#musicInfo').classList.toggle('warn',error)
+}
 function musicBadge(){
- const n=queues[side].length;
- const linked=embedded&&$('#musicUrl').value.trim();
- $('#music span').textContent=linked?'Музыка ✓':n?'Музыка · '+n:'Музыка';
- $('#music').classList.toggle('active',n>0);
- const overflow=layout(side).used>cutWidth;
- $('#hint').className=overflow?'warn':'';
- $('#hint').textContent=overflow?'Сторона выходит за рабочий радиус':n?clock(queues[side].reduce((s,t)=>s+t.duration,0)+(n-1)*settings[side].gap)+' · '+rateName()+' об/мин · '+settings[side].pitch+' витк./мм':learned?'':'Свайп — переворот · Два пальца — зум'
+ const n=queues[side].length,linked=embedded&&$('#musicUrl').value.trim();
+ $('#music span').textContent=n?'Музыка · '+n:linked?'Музыка ✓':'Музыка';
+ $('#music').classList.toggle('active',!!(n||linked));
+ $('#hint').className=sideSeconds(side)>sideLimit()?'warn':'';
+ $('#hint').textContent=n?'Сторона '+faceName(side)+' · '+timeLeft(side).toLowerCase():learned?'':'Свайп — переворот · Два пальца — зум'
 }
 async function playTrack(){
  cue();const key=++ticket;
  if(!running)drive(true);
  if(!current)return;
  try{if(audio.ended)audio.currentTime=0;await audio.play()}
- catch{if(key===ticket){stopPlayback();$('#hint').textContent='Нажми ▶ для воспроизведения';$('#musicInfo').textContent='Проверь формат аудио или нажми «Слушать».'}}
+ catch{if(key===ticket){stopPlayback();$('#hint').textContent='Нажми ▶ для воспроизведения';message('Не удалось воспроизвести трек на этом устройстве.',true)}}
 }
 spin.onclick=()=>running?stopPlayback():playTrack();
 $('#listen').onclick=()=>{spin.onclick();if(running)tunes.close()};
@@ -151,47 +173,120 @@ function trackButton(parent,caption,action,label){
  const b=document.createElement('button');b.textContent=caption;b.onclick=action;b.setAttribute('aria-label',label||caption);parent.append(b);return b
 }
 function showMusic(){
- const q=queues[side],list=$('#list'),cfg=settings[side],plan=layout(side);
+ const q=queues[side],list=$('#list');
  $('#musicTitle').textContent='Сторона '+(side?'B':'A');
- $('#pitch').value=cfg.pitch;$('#gap').value=cfg.gap;
+ $('#summary').textContent=timeLeft(side);
+ $('#summary').classList.toggle('warn',sideSeconds(side)>sideLimit());
+ $('#formats').hidden=!!q.length;
+ $('#musicUpload').hidden=!embedded||!(needsLink()||askLink||$('#musicUrl').value.trim());
+ $('#musicUpload small').textContent=needsLink()||askLink?
+  'Файлы больше 80 МБ. Загрузи все треки в облако, раздели их по сторонам A и B и открой доступ по ссылке. В заказ попадут ссылка и макеты.':
+  'В заказ попадут ссылка и макеты. Удали ссылку, чтобы отправить выбранные треки напрямую.';
  list.replaceChildren();$('#player').hidden=!q.length;$('#next').hidden=q.length<2;
  q.forEach((track,j)=>{
   const row=document.createElement('div');row.className='track';
   const b=trackButton(row,(j+1)+'. '+clock(track.duration)+'  '+track.file.name,()=>go(j));
   b.setAttribute('aria-pressed',String(j===positions[side]));
   if(j)trackButton(row,'↑',()=>{const was=selected();[q[j-1],q[j]]=[q[j],q[j-1]];positions[side]=q.indexOf(was);draw();showMusic()},'Выше');
-  trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
+  trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);askLink=false;message('');positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
   list.append(row)
  });
- $('#summary').className=plan.used>cutWidth?'warn':'';
- $('#summary').textContent=q.length?(plan.used>cutWidth?'За пределами стороны на '+(plan.used-cutWidth).toFixed(1)+' мм':'Радиус записи '+String(cutStart).replace('.',',')+' → '+(cutStart-plan.used).toFixed(1).replace('.',',')+' мм')+' · '+rateName()+' об/мин':'Загрузи музыку для расчёта ширины записи.';
  progress();musicBadge()
 }
-$('#music').onclick=()=>{showMusic();tunes.showModal()};
-for(const key of ['pitch','gap'])$('#'+key).onchange=e=>{
- const b=e.target;
- if(b.value&&isFinite(+b.value))settings[side][key]=clamp(+b.value,+b.min,+b.max);
- draw();showMusic()
-};
-$('#add').onclick=()=>$('#tracks').click();
-async function metadata(file){
- const el=new Audio(),url=URL.createObjectURL(file);
- try{return await new Promise((ok,fail)=>{
-  const timer=setTimeout(()=>fail(Error()),15000);
-  el.onloadedmetadata=()=>{clearTimeout(timer);Number.isFinite(el.duration)&&el.duration>0?ok({file,duration:el.duration}):fail(Error())};
-  el.onerror=()=>{clearTimeout(timer);fail(Error())};el.preload='metadata';el.src=url
- })}finally{el.removeAttribute('src');el.load();URL.revokeObjectURL(url)}
+function openMusic(){
+ if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
+ if(!reading)message('');
+ showMusic();tunes.showModal();tunes.scrollTop=0
 }
-$('#tracks').onchange=async e=>{
- const files=[...e.target.files],k=side;e.target.value='';let skipped=0;$('#add').disabled=true;
- for(const file of files){
-  $('#musicInfo').textContent='Читаю длительность…';
-  try{queues[k].push(await metadata(file))}catch{skipped++}
+$('#music').onclick=openMusic;
+function requestLink(){
+ askLink=true;openMusic();$('#musicUrl').focus()
+}
+const audioTypes='MP3, WAV, FLAC, AIFF или OGG';
+const headerText=(bytes,offset,length)=>String.fromCharCode(...bytes.subarray(offset,offset+length));
+async function musicFormat(file){
+ const ext=file.name.split('.').pop().toLowerCase();
+ if(!/\.(mp3|wav|flac|aiff?|ogg)$/i.test(file.name)||/^video\//i.test(file.type))return false;
+ const bytes=new Uint8Array(await file.slice(0,320).arrayBuffer());
+ const magic=headerText(bytes,0,4),kind=headerText(bytes,8,4);
+ if(ext==='wav')return ['RIFF','RF64'].includes(magic)&&kind==='WAVE';
+ if(ext==='aif'||ext==='aiff')return magic==='FORM'&&['AIFF','AIFC'].includes(kind);
+ if(ext==='flac')return magic==='fLaC';
+ if(ext==='ogg')return magic==='OggS'&&bytes[4]===0&&bytes[26]>0&&
+  /^(\x01vorbis|OpusHead)/.test(headerText(bytes,27+bytes[26],8));
+ return magic.startsWith('ID3')||(bytes[0]===255&&(bytes[1]&0xe6)===0xe2)
+}
+// Read AIFF and Ogg timing locally even when this phone lacks a playback codec.
+async function containerDuration(file){
+ const bytes=new Uint8Array(await file.slice(0,65536).arrayBuffer()),v=new DataView(bytes.buffer);
+ const text=(p,n)=>headerText(bytes,p,n);
+ if(text(0,4)==='FORM'){
+  for(let p=12;p+26<=bytes.length;){
+   const size=v.getUint32(p+4);
+   if(text(p,4)==='COMM'&&size>=18){
+    const rate=v.getUint32(p+18)*2**(v.getUint16(p+16)-16383-31);
+    return v.getUint32(p+10)/rate
+   }
+   p+=8+size+size%2
+  }
  }
- $('#add').disabled=false;
- $('#musicInfo').textContent=skipped?'Не удалось открыть файлов: '+skipped+'. Попробуй WAV или MP3.':embedded?'Треки отправятся при оформлении заказа.':'Аудио остаётся на устройстве.';
- if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
- draw();showMusic()
+ if(text(0,4)==='OggS'){
+  const off=27+bytes[26],opus=text(off,8)==='OpusHead';
+  const rate=opus?48000:v.getUint32(off+12,true),skip=opus?v.getUint16(off+10,true):0;
+  const tail=new Uint8Array(await file.slice(-65536).arrayBuffer()),end=new DataView(tail.buffer);
+  for(let j=tail.length-27;j>=0;j--){
+   if(tail[j]!==79||headerText(tail,j,4)!=='OggS'||end.getUint32(j+14,true)!==v.getUint32(14,true))continue;
+   if(tail[j+5]&4)return (Number(end.getBigUint64(j+6,true))-skip)/rate
+  }
+ }
+}
+async function metadata(file){
+ if(!await musicFormat(file))throw Error('format');
+ const el=new Audio(),url=URL.createObjectURL(file);
+ try{
+  const duration=await new Promise(resolve=>{
+   const timer=setTimeout(()=>resolve(0),10000);
+   el.onloadedmetadata=()=>{clearTimeout(timer);resolve(el.duration)};
+   el.onerror=()=>{clearTimeout(timer);resolve(0)};el.preload='metadata';el.src=url
+  });
+  if(Number.isFinite(duration)&&duration>0)return {file,duration};
+  const fallback=await containerDuration(file);
+  if(Number.isFinite(fallback)&&fallback>0)return {file,duration:fallback,noPreview:true};
+  throw Error('duration')
+ }finally{el.removeAttribute('src');el.load();URL.revokeObjectURL(url)}
+}
+$('#add').onclick=()=>$('#tracks').click();
+$('#tracks').onchange=async e=>{
+ const files=[...e.target.files],k=side,q=queues[k];e.target.value='';
+ if(!files.length||reading)return;
+ reading=true;$('#add').disabled=true;
+ const issues=[];let unplayable='';
+ try{
+  for(const file of files){
+   if(q.length>=30){issues.push('На одной стороне помещается до 30 треков.');break}
+   message('Проверяю трек…');
+   let track;
+   try{track=await metadata(file)}
+   catch(error){
+    issues.push(error.message==='format'?'Выбери аудиофайл. Подойдут '+audioTypes+'.':'Не удалось прочитать «'+file.name+'». Выбери другой файл.');
+    continue
+   }
+   if(q!==queues[k])return;
+   const over=sideSeconds(k,track.duration)-sideLimit();
+   if(over>0){
+    if(sideSeconds(k)>=sideLimit()){issues.push('Сторона '+faceName(k)+' заполнена. Выбери другую сторону или убери трек.');break}
+    issues.push('«'+file.name+'» не помещается на сторону '+faceName(k)+'. Не хватает '+clock(over)+'.');
+    continue
+   }
+   q.push(track);if(track.noPreview)unplayable=file.name
+  }
+  if(q!==queues[k])return;
+  if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
+  draw();showMusic();
+  if(side!==k)return;
+  message(issues.length?(issues.length>1?'Не добавлено несколько треков. ':'')+issues[0]:
+   unplayable?'«'+unplayable+'» добавлен. Это устройство не воспроизводит такой формат.':'',!!issues.length)
+ }finally{reading=false;$('#add').disabled=false}
 };
 // A single, explicitly saved IndexedDB project, including the original files.
 const local=$('#local');
@@ -235,15 +330,14 @@ $('#restore').onclick=draftTask(async()=>{
  stopPlayback();stopTurn();
  for(let k=0;k<2;k++){art[k]=images[k];queues[k]=s.queues[k];settings[k]=s.settings[k];positions[k]=s.positions[k]}
  kit=s.kit;rpm=s.rpm;paper=s.paper;side=s.side;$('#panel').value=s.panel;
- if(embedded)$('#musicUrl').value=s.musicUrl||'';
+ askLink=false;if(embedded)$('#musicUrl').value=s.musicUrl||'';
  rotate(side*180);resetZoom();cue();refreshSpeed();choose(embedded&&!embedded.available(s.idx)?idx:s.idx);musicBadge();local.close()
 });
 $('#forget').onclick=draftTask(async()=>{if(confirm('Удалить сохранённый черновик с этого устройства?')){await storage('delete');await draftStatus()}});
 all('[data-speed]').forEach(b=>b.addEventListener('click',musicBadge));
 rotate(0);musicBadge();
 if(embedded){
- $('#musicUpload').hidden=false;$('#musicUrl').oninput=musicBadge;
- $('#musicInfo').textContent='Треки отправятся при оформлении заказа.';
+ $('#musicUrl').oninput=musicBadge;
  $('#priceInfo').hidden=false;
  all('#priceInfo b').forEach((b,i)=>b.textContent='+'+embedded.costs[i]);
  $('#rate').setAttribute('aria-label','Скорость записи и вращения');

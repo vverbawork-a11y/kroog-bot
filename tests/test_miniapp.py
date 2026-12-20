@@ -240,7 +240,22 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             form.add_field(key, content, filename=filename)
             return await self.client.post("/api/orders", data=form, headers=self.headers(43))
 
-        wav = b"RIFF" + bytes(4) + b"WAVEfmt " + bytes(44)
+        import io
+        import wave
+
+        def recording(seconds):
+            buffer = io.BytesIO()
+            with wave.open(buffer, "wb") as w:
+                w.setparams((1, 1, 8000, 0, "NONE", ""))
+                w.writeframes(bytes(seconds * 8000))
+            return buffer.getvalue()
+
+        wav = recording(2)
+        for name, content in [("bad.mp4", wav), ("renamed.mp3", b"....ftypisom"),
+                              ("video.ogg", b"OggS" + bytes(23) + b"theora"),
+                              ("audio.m4a", b"....ftypM4A "), ("long.wav", recording(661))]:
+            self.assertEqual((await send("audio_b_01", name, content)).status, 400, name)
+
         for key, name, data in [("audio_a_31", "test.wav", wav), ("label_a", "test.wav", wav),
                                 ("audio_a_01", "test.jpg", wav), ("audio_b_01", "test.wav", b"bad")]:
             self.assertEqual((await send(key, name, data)).status, 400)

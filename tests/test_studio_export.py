@@ -40,6 +40,39 @@ queues[0]=[{duration:3000}];
 assert.equal(layout(0).end,.4);
 """)
 
+    def test_remaining_time_and_format_checks(self):
+        self.run_js(r"""
+const src=read('studio.js');
+const helpers=new Function("const queues=[[],[]],settings=[{gap:2},{gap:2}];let rpm=100/3;"+
+    src.slice(src.indexOf('const faceName='),src.indexOf('let askLink='))+
+    src.slice(src.indexOf('const audioTypes='),src.indexOf('// Read AIFF'))+
+    'return {sideLimit,sideSeconds,queues,musicFormat}');
+const {sideLimit,sideSeconds,queues,musicFormat}=helpers();
+assert.equal(sideLimit(),960);assert.equal(sideLimit(45),660);
+queues[0].push({duration:300});
+assert.equal(sideSeconds(0,658),960);
+assert(sideSeconds(0,658.1)>sideLimit());
+assert.equal(sideSeconds(0),300);assert.equal(sideSeconds(1),0);
+queues[0].push({duration:358});assert.equal(sideSeconds(0),660);
+queues[0].shift();assert.equal(sideSeconds(0),358);
+async function check(name,header,expected,type=''){
+ const f=Object.assign(new Blob([header],{type}),{name});
+ assert.equal(await musicFormat(f),expected,name);
+}
+(async()=>{
+ await check('a.MP3','ID3',true);
+ await check('b.flac','fLaC',true);
+ await check('c.aif','FORM....AIFF',true);
+ await check('d.wav','RIFF....WAVE',true);
+ await check('e.ogg','OggS'+'\0'.repeat(22)+'\x01\x10OpusHead',true);
+ await check('video.ogg','OggS'+'\0'.repeat(22)+'\x01\x10theora',false);
+ await check('renamed.wav','....ftypisom',false);
+ await check('clip.mp4','....ftypisom',false);
+ await check('sound.m4a','....ftypM4A ',false);
+ await check('clip.wav','RIFF....WAVE',false,'video/mp4');
+})().catch(err=>{console.error(err);process.exitCode=1});
+""")
+
     def test_movie_deadlines_and_retry(self):
         self.run_js("""
 const src=read('export.js');

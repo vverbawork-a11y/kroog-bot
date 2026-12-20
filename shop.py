@@ -44,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-20-82"
+RELEASE = "2026-12-20-83"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -572,6 +572,9 @@ async def place(request):
         rpm = data.get("rpm", 33)
         if type(rpm) is not int or rpm not in (33, 45):
             raise web.HTTPBadRequest(text="Выберите скорость 33⅓ или 45 RPM.")
+        if artwork.AUDIO_FIELDS.intersection(files):
+            timing = await asyncio.to_thread(artwork.measure_sides, files, stage, profiles.LIMITS[rpm], data)
+            data.update(timing)
         durations = profiles.durations(data, rpm)
         tracklists = {}
         for side in ("a", "b"):

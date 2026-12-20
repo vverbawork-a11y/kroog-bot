@@ -46,7 +46,7 @@ async function api(path,data) {
   try {
     const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
       headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
-    if(response.status===413&&isForm)throw Error("Файлы слишком большие. Вернитесь к пластинке и укажите ссылку на музыку.");
+    if(response.status===413&&isForm)throw Error("Файлы слишком большие. Уменьшите размер макетов или треков.");
     if (!response.ok) throw new Error(response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240));
     return await response.json();
   } catch(e) {
@@ -798,6 +798,11 @@ $("toDelivery").onclick=async()=>{
     const design=await builder.apply();
     $("buildStatus").textContent="";
     if(!design||choosing||document.body.dataset.panel!=="shop")return;
+    if(design.needsLink){
+      $("studioHost").inert=false;
+      builder.requestLink();
+      return;
+    }
     if(design.atlas!==stockIndex(color)||!availableStock(design.atlas))throw Error("Проверьте выбранный цвет.");
     if(!$("form").reportValidity())return;
     prepared=design;requestId=null;
@@ -898,7 +903,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=82";
+    studioFrame.src="/assets/studio/index.html?v=83";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
