@@ -1,5 +1,5 @@
 'use strict';
-all('[data-close]').forEach(b=>{b.setAttribute('aria-label','Закрыть');b.onclick=()=>b.closest('dialog').close()});
+all('[data-close]').forEach(b=>{if(b.textContent==='✕')b.setAttribute('aria-label','Закрыть');b.onclick=()=>b.closest('dialog').close()});
 const speeds=all('[data-speed]');
 function refreshSpeed(){
  $('#rate').textContent=rateName();
@@ -138,11 +138,15 @@ function message(text,error=false){
  $('#musicInfo').classList.toggle('warn',error)
 }
 function musicBadge(){
- const n=queues[side].length,linked=embedded&&$('#musicUrl').value.trim();
- $('#music span').textContent=n?'Музыка · '+n:linked?'Музыка ✓':'Музыка';
- $('#music').classList.toggle('active',!!(n||linked));
- $('#hint').className=sideSeconds(side)>sideLimit()?'warn':'';
- $('#hint').textContent=n?'Сторона '+faceName(side)+' · '+timeLeft(side).toLowerCase():learned?'':'Свайп — переворот · Два пальца — зум'
+ const linked=embedded&&$('#musicUrl').value.trim();
+ all('[data-music-side]').forEach(b=>{
+  const k=Number(b.dataset.musicSide),has=queues[k].length>0;
+  const status=linked?'По ссылке':timeLeft(k);
+  b.classList.toggle('filled',has);
+  b.querySelector('small').textContent=status;
+  b.setAttribute('aria-label',(has||linked?'Музыка на стороне ':'Добавить музыку на сторону ')+faceName(k)+'. '+status)
+ });
+ $('#hint').textContent=learned?'':'Свайп — переворот · Два пальца — зум'
 }
 async function playTrack(){
  cue();const key=++ticket;
@@ -193,12 +197,15 @@ function showMusic(){
  });
  progress();musicBadge()
 }
-function openMusic(){
- if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
+function openMusic(k=side,pick=false){
+ // Resolve an in-flight turn before the picker can deliver files.
+ if(side!==k)stopPlayback();
+ stopTurn();targetYaw=k*180;rotate(targetYaw);
  if(!reading)message('');
- showMusic();tunes.showModal();tunes.scrollTop=0
+ showMusic();tunes.showModal();tunes.scrollTop=0;
+ if(pick&&!reading&&!queues[k].length&&!$('#musicUrl').value.trim())$('#tracks').click()
 }
-$('#music').onclick=openMusic;
+all('[data-music-side]').forEach(b=>b.onclick=()=>openMusic(Number(b.dataset.musicSide),true));
 function requestLink(){
  askLink=true;openMusic();$('#musicUrl').focus()
 }

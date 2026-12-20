@@ -199,8 +199,8 @@ function paintGrooves(g,plan,dark,glass,film,i){
 function updateSide(){
  all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
  $('#label').setAttribute('aria-label','Яблоко '+(side?'B':'A'));
- $('#sleeve').textContent=side?'Оборот':'Обложка';
- all('.buttons button').forEach((b,i)=>b.classList.toggle('filled',!!art[i][side]));
+ $('#sleeve').setAttribute('aria-label',side?'Обложка · оборот':'Обложка');
+ all('#artButtons button').forEach((b,i)=>b.classList.toggle('filled',!!art[i][side]));
 }
 function rotate(degrees){
  yaw=degrees;
@@ -532,11 +532,21 @@ function release(e){
  drag=null;settle(n*180)
 }
 stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=release;
-all('.buttons button').forEach((b,i)=>b.onclick=()=>{
+all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
  // Bind the editor to the intended face even if the flip is still settling.
  if(frame&&!drag){const end=Math.round(targetYaw/180)*180;stopTurn();rotate(end)}
- editing=i;$('#title').textContent=b.getAttribute('aria-label')||b.textContent;$('#swatches').hidden=!i;$('#copy').hidden=!art[i][1-side];$('#clear').hidden=!art[i][side];
- all('.sw').forEach((b,n)=>b.setAttribute('aria-checked',n===paper&&!art[1].some(Boolean)));$('#recrop').hidden=!art[i][side];$('#spec').textContent='JPG, PNG · sRGB · '+(i?'3800 × 3800':'1300 × 1300')+' px';d.showModal()
+ editing=i;
+ const has=!!art[i][side],other=!!art[i][1-side],clear=$('#clear');
+ $('#title').textContent=b.getAttribute('aria-label');
+ $('#upload').textContent=(has?'Заменить ':'Добавить ')+(i?(side?'оборот':'обложку'):'яблоко');
+ $('#swatches').hidden=!i;$('#copy').hidden=!other;$('#recrop').hidden=!has;
+ clear.hidden=!!i&&!(has&&other);
+ clear.classList.toggle('blank',!i);
+ clear.textContent=i?'Убрать с этой стороны':'Белое яблоко';
+ if(i)clear.removeAttribute('aria-pressed');else clear.setAttribute('aria-pressed',!has);
+ all('.sw').forEach((btn,n)=>btn.setAttribute('aria-pressed',n===paper&&!art[1].some(Boolean)));
+ $('#spec').textContent='JPG, PNG · sRGB · '+(i?'3800 × 3800':'1300 × 1300')+' px';
+ d.showModal()
 });
 function setArtwork(im){
  art[editing][side]=im;

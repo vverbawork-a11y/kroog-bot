@@ -16,6 +16,25 @@ const read = file => require('node:fs').readFileSync(file, 'utf8');
 """ + script, text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_side_buttons_target_the_named_queue(self):
+        self.run_js(r"""
+const src=read('studio.js'),queues=[[],[]],buttons=[0,1].map(k=>({dataset:{musicSide:String(k)}}));
+let side=0,targetYaw=120,reading=false,opened=[],picked=[],value='';
+const tunes={showModal(){opened.push(side)}},stopTurn=()=>{},stopPlayback=()=>{};
+const rotate=yaw=>{side=yaw/180},showMusic=()=>{},message=()=>{},all=()=>buttons;
+const $=s=>s==='#tracks'?{click(){picked.push(side)}}:{value};
+eval(src.slice(src.indexOf('function openMusic('),src.indexOf('function requestLink(')));
+buttons[1].onclick();
+assert.equal(targetYaw,180);
+queues[1].push({duration:12});
+buttons[1].onclick();
+buttons[0].onclick();
+value='https://example.org/music';
+buttons[0].onclick();
+assert.deepEqual(opened,[1,1,0,0]);
+assert.deepEqual(picked,[1,0]);
+""")
+
     def test_preview_geometry(self):
         self.run_js("""
 const src = read('preview.js');

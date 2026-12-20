@@ -810,6 +810,7 @@ $("toDelivery").onclick=async()=>{
     $("orderRecap").textContent=[
       lines().map(x=>catalog.colors.find(c=>c.id===x.color).name+" × "+x.quantity).join(", ")+" · "+(design.speed===45?"45":"33⅓")+" RPM",
       Object.keys(design.files).map(k=>ARTWORK_NAMES[k]).join(" · "),
+      !design.files.sleeve_front&&!design.files.sleeve_back?(design.black?"Чёрный":"Белый")+" конверт с окном":"",
       design.info.audio_link?"Музыка по ссылке":music?"Треков прикреплено · "+music:""
     ].filter(Boolean).join("\n");
     setStep(true);window.scrollTo(0,0);
@@ -903,7 +904,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=83";
+    studioFrame.src="/assets/studio/index.html?v=84";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
