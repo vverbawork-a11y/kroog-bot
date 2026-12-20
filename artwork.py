@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 
 from aiohttp import web
-from tinytag import TinyTag, TinyTagException
+# TinyTag 2.1.2 (MIT) ships with the release for offline VPS updates.
+from vendor_tinytag import TinyTag, TinyTagException
 
 import database
 
