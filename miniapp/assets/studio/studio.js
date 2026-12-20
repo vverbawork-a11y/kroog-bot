@@ -118,7 +118,7 @@ function musicBadge(){
  const linked=embedded&&$('#musicUrl').value.trim();
  $('#music span').textContent=linked?'Музыка ✓':n?'Музыка · '+n:'Музыка';
  $('#music').classList.toggle('active',n>0);
- const overflow=layout(side).used>85;
+ const overflow=layout(side).used>cutWidth;
  $('#hint').className=overflow?'warn':'';
  $('#hint').textContent=overflow?'Сторона выходит за рабочий радиус':n?clock(queues[side].reduce((s,t)=>s+t.duration,0)+(n-1)*settings[side].gap)+' · '+rateName()+' об/мин · '+settings[side].pitch+' витк./мм':learned?'':'Свайп — переворот · Два пальца — зум'
 }
@@ -163,8 +163,8 @@ function showMusic(){
   trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
   list.append(row)
  });
- $('#summary').className=plan.used>85?'warn':'';
- $('#summary').textContent=q.length?(plan.used>85?'За пределами стороны на '+(plan.used-85).toFixed(1)+' мм':'Радиус записи 145 → '+(145-plan.used).toFixed(1)+' мм')+' · '+rateName()+' об/мин':'Загрузи музыку для расчёта ширины записи.';
+ $('#summary').className=plan.used>cutWidth?'warn':'';
+ $('#summary').textContent=q.length?(plan.used>cutWidth?'За пределами стороны на '+(plan.used-cutWidth).toFixed(1)+' мм':'Радиус записи '+String(cutStart).replace('.',',')+' → '+(cutStart-plan.used).toFixed(1).replace('.',',')+' мм')+' · '+rateName()+' об/мин':'Загрузи музыку для расчёта ширины записи.';
  progress();musicBadge()
 }
 $('#music').onclick=()=>{showMusic();tunes.showModal()};

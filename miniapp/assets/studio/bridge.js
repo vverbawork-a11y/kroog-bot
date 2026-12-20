@@ -82,7 +82,7 @@ const studioAPI=(()=>{
  }
  function reset(){
   stopPlayback();stopTurn();resetZoom();edit=null;
-  for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]={pitch:7,gap:2}}
+  for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultCut()}
   $('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
  }
  return {open,apply,choose,reset,availability,pause:stopPlayback};

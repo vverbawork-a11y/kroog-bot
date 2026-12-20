@@ -60,7 +60,10 @@ function updateLight(){
 const images=new Map();
 const spin=$('#spin');
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
-const queues=[[],[]],positions=[0,0],settings=[{pitch:7,gap:2},{pitch:7,gap:2}];
+// Preview only. Order duration limits are independent of this geometry.
+const cutStart=146.5,cutEnd=60,cutWidth=cutStart-cutEnd;
+const defaultCut=()=>({pitch:8.5,gap:2});
+const queues=[[],[]],positions=[0,0],settings=[defaultCut(),defaultCut()];
 let rpm=100/3,running=false,angle=0,raf=0,viewZoom=1;
 const moving=[...all('.stock'),...stickers];
 const motor={time:0,start:0,end:0,velocity:0,goal:0,origin:0};
@@ -90,15 +93,15 @@ function rateName(){return rpm===45?'45':'33⅓'}
 function layout(k){
  const {pitch,gap}=settings[k],tracks=queues[k];
  if(!tracks.length&&queues[1-k].length)return {blank:true,used:0,bands:[]};
- if(!tracks.length)return {demo:true,used:73,bands:[[.915,.953],[.78,.905],[.638,.77],[.474,.628]],end:.474};
+ if(!tracks.length)return {demo:true,used:cutStart-71.1,bands:[[.915,cutStart/150],[.78,.909],[.638,.774],[.474,.632]],end:.474};
  const step=rpm/60/pitch,bands=[];let used=0;
  for(let j=0;j<tracks.length;j++){
-  if(j)used+=gap>0?Math.max(.95,step*gap):0;
-  let outer=(145-used)/150;used+=step*tracks[j].duration;
-  let inner=Math.max(.4,(145-used)/150);
+  if(j)used+=gap>0?Math.max(.7,step*gap):0;
+  let outer=(cutStart-used)/150;used+=step*tracks[j].duration;
+  let inner=Math.max(cutEnd/150,(cutStart-used)/150);
   if(outer>inner)bands.push([inner,outer])
  }
- return {used,bands,end:Math.max(.4,(145-used)/150),demo:false}
+ return {used,bands,pitch,end:Math.max(cutEnd/150,(cutStart-used)/150),demo:false}
 }
 function material(i){
  if(!images.has(i)){
@@ -161,16 +164,20 @@ function paintGrooves(g,plan,dark,glass,film,i){
   const shade=g.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
   const put=(r,a)=>shade.addColorStop(clamp(r,0,1),'rgba('+(a>0?'255,255,255,':'12,6,26,')+Math.abs(a)+')');
   put(0,0);put(.338,0);put(.39,dark?.012:-.014);
+  // Group subpixel turns into a fine texture. Vary the envelope slowly so
+  // resizing or rotating the 768 px surface does not create hard moiré rings.
+  const density=clamp((plan.pitch??8.5)*30,110,280);
   for(const [a,b] of plan.bands){
-   put(a-.0006,0);put(a,dark?.048:-.046);
-   for(let n=0;n<Math.floor((b-a)*165);n++){
-    const r=a+n/165,k=.036+.009*Math.sin(n*.67);
-    put(r,dark?k:-k);put(r+.0028,dark?.008:-.008)
+   const count=Math.max(1,Math.round((b-a)*density)),step=(b-a)/count;
+   put(a,0);
+   for(let n=0;n<count;n++){
+    const r=a+n*step,k=.055+.011*Math.sin(n*.49)+.006*Math.sin(n*1.78);
+    put(r+step*.18,dark?k:-k);put(r+step*.70,dark?.013:-.013)
    }
-   put(b-.0001,dark?.04:-.04);put(b,0)
+   put(b,0)
   }
   if(glass){
-   put(.972,-.014);put(.980,-.092);put(.984,.31);put(.987,-.08);put(.991,-.25);put(.995,-.45);put(1,-.48)
+   put(.978,-.014);put(.980,-.092);put(.984,.31);put(.987,-.08);put(.991,-.25);put(.995,-.45);put(1,-.48)
   }else{
    put(.979,0);put(.993,dark?.028:-.045);put(.996,-.11);put(1,-.12)
   }
@@ -180,13 +187,13 @@ function paintGrooves(g,plan,dark,glass,film,i){
   g.save();if(film&&!film.yellow)g.globalAlpha=.38;
   g.fillStyle=tone;g.fillRect(0,0,N,N);g.restore();
   if(!plan.blank){
-  const outer=plan.end,lock=Math.max(.367,outer-.066);
+  const outer=plan.end,lock=Math.max(.367,outer-.055);
   g.beginPath();
   for(let j=0;j<=780;j++){
-   const t=j/780,phase=t*7*Math.PI,r=N*.5*(outer-(outer-lock)*Math.min(1,1.4*t));
+   const t=j/780,phase=t*10*Math.PI,r=N*.5*(outer-(outer-lock)*Math.min(1,1.25*t));
    g.lineTo(N/2+r*Math.cos(phase),N/2+r*Math.sin(phase))
   }
-  g.strokeStyle=dark?'#ffffff30':'#19062423';g.lineWidth=1.6;g.stroke()
+  g.strokeStyle=dark?'#ffffff30':'#19062423';g.lineWidth=1.15;g.stroke()
   }
 }
 function updateSide(){

@@ -1,0 +1,95 @@
+"""Run the studio's JS against a deterministic recorder and clock, without a device."""
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+
+@unittest.skipUnless(shutil.which("node"), "JavaScript runtime required")
+class StudioTests(unittest.TestCase):
+    def run_js(self, script):
+        folder = Path(__file__).resolve().parents[1] / "miniapp" / "assets" / "studio"
+        result = subprocess.run(
+            ["node", "-"], cwd=folder, input="""
+const assert = require('node:assert/strict');
+const read = file => require('node:fs').readFileSync(file, 'utf8');
+""" + script, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_preview_geometry(self):
+        self.run_js("""
+const src = read('preview.js');
+const section = (a,b) => src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
+const layoutFor = new Function(section('const cutStart','let rpm=') + 'let rpm=100/3;' +
+    section('function layout(k)','function material') +
+    'return {layout,settings,queues,speed:value=>rpm=value}');
+const {layout,settings,queues,speed} = layoutFor();
+assert.equal(layout(0).bands[0][1]*150,146.5);
+queues[0]=[{duration:180},{duration:140}];
+assert(layout(1).blank);
+assert.equal(layout(0).bands.length,2);
+assert.equal(layout(0).bands[0][1]*150,146.5);
+assert.equal(settings[0].pitch,8.5);
+const used=layout(0).used;
+settings[0].pitch=7;
+assert(layout(0).used>used);
+settings[0].pitch=8.5;
+speed(45);
+assert(layout(0).used>used);
+queues[0]=[{duration:3000}];
+assert.equal(layout(0).end,.4);
+""")
+
+    def test_movie_deadlines_and_retry(self):
+        self.run_js("""
+const src=read('export.js');
+const elements={}, $=id=>elements[id]??={};
+let timeout,recorder,active=false,taskId=0,cancelMovie,saved=0,failed=0;
+const document={addEventListener(){},removeEventListener(){}};
+const deliver={open:true},meter={},audio={},angle=0,rpm=45,side=0,idx=31,textured=new Set();
+const begin=()=>++taskId, selected=()=>({file:{}}), stopPlayback=()=>{};
+const URL={createObjectURL(){return 'blob:test'},revokeObjectURL(){}};
+const setTimeout=(fn,ms)=>timeout={fn,ms},clearTimeout=()=>timeout=null;
+const setInterval=()=>active=true,clearInterval=()=>active=false;
+const stream={getTracks:()=>[],getAudioTracks:()=>[{}],addTrack(){}};
+class HTMLCanvasElement {captureStream(){return stream}}
+const renderProduct=()=>({paint(){},work:new HTMLCanvasElement()});
+class MediaRecorder {
+ static isTypeSupported(){return true}
+ constructor(){recorder=this;this.mimeType='video/mp4'}
+ start(){this.state='recording'}
+ stop(){this.state='inactive'}
+}
+const window={MediaRecorder};
+class Audio {play(){return Promise.resolve()} pause(){} removeAttribute(){} load(){}}
+class AudioContext {
+ createMediaStreamDestination(){return {stream}}
+ createMediaElementSource(){return {connect(){}}}
+ resume(){return new Promise(()=>{})}
+ async close(){}
+}
+function fail(){failed++}
+function finish(key,blob,name){assert.equal(name,'KROOG_A.mp4');assert(blob.size);saved++}
+eval(src.slice(src.indexOf('const movieDuration=')));
+const ready=()=>new Promise(resolve=>setImmediate(resolve));
+(async()=>{
+ $('#sound').checked=true;
+ $('#movie').onclick();
+ assert.equal(timeout.ms,5000);
+ timeout.fn();
+ assert.equal(failed,1);
+ assert.equal($('#silentMovie').hidden,false);
+ $('#silentMovie').onclick();await ready();
+ assert.equal(timeout.ms,9000);assert(active);
+ timeout.fn();assert(!active);assert.equal(timeout.ms,5000);
+ const delayed=recorder.onstop;
+ timeout.fn();assert.equal(failed,2);
+ $('#silentMovie').onclick();await ready();
+ delayed();assert(active);assert.equal(saved,0);
+ cancelMovie();assert(!active);assert.equal(timeout,null);
+ $('#sound').checked=false;
+ $('#movie').onclick();await ready();
+ timeout.fn();recorder.ondataavailable({data:new Blob(['clip'])});recorder.onstop();
+ assert.equal(saved,1);assert.equal(timeout,null);assert.equal(failed,2);
+})().catch(err=>{console.error(err);process.exitCode=1});
+""")

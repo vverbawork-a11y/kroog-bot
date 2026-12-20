@@ -898,7 +898,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=81";
+    studioFrame.src="/assets/studio/index.html?v=82";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
