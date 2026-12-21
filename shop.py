@@ -46,10 +46,10 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-92"
+RELEASE = "2026-12-21-93"
 
 
-CONSENT_VERSION = "2026-12-12-retention"
+CONSENT_VERSION = "2026-12-21-contact"
 
 
 def require_consent(data):
@@ -179,7 +179,7 @@ FINANCIAL_FIELDS = {
     "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
     "consent_version", "offer_at_request", "items", "reserved", "reserve_hours"
 }
-MATERIAL_FIELDS = {"files", "audio_link", "tracklist_a", "tracklist_b"}
+MATERIAL_FIELDS = {"files", "audio_link", "tracklist_a", "tracklist_b", "comment", "extra_contact"}
 
 
 def three_years_ago(now):
@@ -404,7 +404,8 @@ async def api_security(request, handler):
                     if request.path == "/api/order-upload":
                         if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                             raise web.HTTPUnsupportedMediaType()
-                        limit_requests(user["id"], "order-upload", 360, 600)
+                        if request.headers.get("X-Upload-Start") == "1":
+                            limit_requests(user["id"], "upload-start", 10, 600)
                     elif request.path.endswith("/cdek") or request.path in ("/api/cdek/buyer","/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
                         limit_requests(user["id"],"cdek-map",240)
                     else:
@@ -414,6 +415,9 @@ async def api_security(request, handler):
                     if request.content_type == "multipart/form-data":
                         if request.path != "/api/orders":
                             raise web.HTTPUnsupportedMediaType()
+                        # The streaming reader enforces each field's budget separately.
+                        request = request.clone(client_max_size=2 * artwork.MAX_LABEL +
+                            2 * artwork.MAX_SLEEVE + artwork.MAX_AUDIO + 1024 * 1024)
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
@@ -422,7 +426,7 @@ async def api_security(request, handler):
                         if request.path == "/api/order-upload":
                             limit = artwork.MAX_CHUNK + 1
                         if request.path == "/api/orders" and request.content_type == "application/json":
-                            limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST
+                            limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST + artwork.NOTE_BYTES
                         request = request.clone(client_max_size=limit)
                         request["body_size"] = len(await request.read())
             response = await handler(request)
@@ -577,8 +581,39 @@ async def manage_promos(request):
 async def upload_part(request):
     if not config.ADMIN_ID:
         raise web.HTTPServiceUnavailable(text="Приём заказов временно закрыт.")
-    offset = artwork.append_chunk(identity(request)["id"], request.headers, await request.read())
+    owner = identity(request)["id"]
+    body = await request.read()
+    full = len(body) == artwork.MAX_CHUNK
+    maximum = artwork.FULL_CHUNK_BUDGET if full else 360
+    bucket = "upload-block" if full else "order-upload"
+    if "web_upload_ip" in request:
+        limit_requests(request["web_upload_ip"], "website-" + bucket, maximum * 2, 600)
+    limit_requests(owner, bucket, maximum, 600)
+    offset = artwork.append_chunk(owner, request.headers, body)
     return web.json_response({"offset": offset})
+
+
+def order_notes(data):
+    comment, contact = data.get("comment", ""), data.get("extra_contact", "")
+    if (not isinstance(comment, str) or len(comment) > 5000 or
+            re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", comment)):
+        raise web.HTTPBadRequest(text="Комментарий к заказу должен содержать не более 5000 символов.")
+    if not isinstance(contact, str) or len(contact) > 64:
+        raise web.HTTPBadRequest(text="Проверьте дополнительный контакт.")
+    result = {}
+    if comment.strip():
+        result["comment"] = comment.strip()
+    contact = contact.strip()
+    if contact:
+        username = re.fullmatch(r"(?:@|(?:https://)?t\.me/)?([A-Za-z][A-Za-z0-9_]{4,31})/?", contact)
+        phone = re.sub(r"[ ()-]", "", contact)
+        if username:
+            result["extra_contact"] = "@" + username[1]
+        elif re.fullmatch(r"\+?[0-9]{7,15}", phone):
+            result["extra_contact"] = "+7" + phone[1:] if phone.startswith("8") and len(phone)==11 else phone
+        else:
+            raise web.HTTPBadRequest(text="Укажите @username в Telegram или телефон с кодом страны.")
+    return result
 
 
 async def place(request):
@@ -590,6 +625,8 @@ async def place(request):
     committed = False
     try:
         require_consent(data)
+        notes = order_notes(data)
+        artwork.apply_crops(data, files)
         if any(type(data.get(k)) is not bool for k in ("sleeve", "label", "rush")):
             raise web.HTTPBadRequest(text="Проверьте параметры заказа.")
         if any(files.get(k) for k in ("sleeve_front", "sleeve_back")) and not data["sleeve"]:
@@ -656,7 +693,7 @@ async def place(request):
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     window_sleeve=None if data["sleeve"] else data.get("window_sleeve","white"),
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
-                    tracklist_b=tracklists["b"], audio_link=audio_link, **totals
+                    tracklist_b=tracklists["b"], audio_link=audio_link, **notes, **totals
                 )
                 if data.get("cdek_point"):
                     if oz_token or data.get("carrier","cdek")!="cdek":
@@ -1216,10 +1253,12 @@ async def download_artwork(request):
             "Cache-Control": "private, no-store",
         })
     with closing(database.get_connection()) as db:
-        row = db.execute("SELECT details FROM live_orders WHERE id=?", (order_id,)).fetchone()
+        row = db.execute("SELECT details,display_no FROM live_orders WHERE id=?", (order_id,)).fetchone()
     if not row:
         raise web.HTTPNotFound(text="Заказ не найден.")
     details = json.loads(row["details"])
+    if field in ("audio_a", "audio_b"):
+        return await artwork.side_archive(request, order_id, details.get("files", {}), field[-1], row["display_no"])
     path, original = artwork.stored_file(order_id, details.get("files", {}), field)
     return web.FileResponse(path, headers={
         "Content-Disposition": "attachment; filename*=UTF-8''" + quote(original),

@@ -23,6 +23,8 @@ function syncBuilder(){
   else{delete document.body.dataset.building;builder?.pause();}
 }
 function display(panel) {
+  delete $("receipt").dataset.manager;
+  $("otherActions").open=false;$("otherActions").hidden=true;$("parcelEditor").open=false;
   if(panel!=="shop")orderGuide.stop();
   if(panel!=="inventory")$("cdekManager").open=false;
   picker?.close();picker=null;$("parcelEditor").hidden=true;
@@ -51,7 +53,8 @@ async function api(path,data,extraHeaders={}) {
       headers, body:data ? (isForm || binary ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
     if (!response.ok) {
       let message=response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240);
-      if(response.status===413&&!/МБ/.test(message))message="Сервер не принял загрузку. Повторите отправку, макеты сохранены в форме.";
+      if(response.status===413&&!/[МГ]Б/.test(message))message="Сервер не принял загрузку. Повторите отправку, макеты сохранены в форме.";
+      if(response.status===507)message="На сервере недостаточно места. Файлы остались в форме, попробуйте позже.";
       const error=new Error(message);
       error.status=response.status;
       if(response.status===429)error.retryAfter=Number(response.headers.get("Retry-After"));
@@ -391,7 +394,7 @@ function shipmentActions(o){
   const z=o.oz,root=$("receiptFiles");
   if(!z)return;
   const postal=z.carrier==="postal";
-  $("receiptText").textContent+="\n\n"+carrierName(z)+" · "+money(z.fee/100)+(postal?" · до востребования":" со страховкой")+"\n"+z.address+" · "+z.point+"\n"+z.name+" · "+z.phone+
+  $("orderInfo").textContent+="\n\n"+carrierName(z)+" · "+money(z.fee/100)+(postal?" · до востребования":" со страховкой")+"\n"+z.address+" · "+z.point+"\n"+z.name+" · "+z.phone+
     "\n"+o.boxes.map(b=>b.length+" × "+b.width+" × "+b.height+" см · "+b.weight+" г").join("\n")+
     (z.order?"\nЗаказ · "+carrierName(z)+" "+z.order+"\n"+packageText(z.packages):"");
   if(!o.paid||o.cancelled||o.completed_at)return;
@@ -1190,38 +1193,48 @@ async function submitOrder(payload){
   const files=Object.entries({...prepared.files,...prepared.tracks});
   if(!files.length)return api("orders",data);
   const chunkSize=768*1024,total=files.reduce((sum,[,f])=>sum+f.size,0);
-  if(total<=chunkSize){
+  if(total<=chunkSize&&new Blob([JSON.stringify(data)]).size<=16384){
     const form=new FormData();
     form.append("payload",JSON.stringify(data));
     for(const [key,file] of files)form.append(key,file,file.name);
     try{return await api("orders",form);}
     catch(e){if(e.status!==413)throw e;}
   }
-  // Each attempt has fresh private files. Only the final order uses the
-  // persistent request_id, so a lost receipt cannot reserve stock twice.
-  const upload={id:crypto.randomUUID().replaceAll("-",""),files:{}};
+  // Keep the last acknowledged offset for this exact set of files. A new
+  // design replaces prepared. The server expires abandoned transfers in 30 min.
+  const design=prepared;
+  if(design.transfer&&Date.now()-design.transfer.updated>29*60000)delete design.transfer;
+  const t=design.transfer||={id:crypto.randomUUID().replaceAll("-",""),positions:{},sent:0,updated:Date.now()};
+  const upload={id:t.id,files:{}};
   for(const [key,file] of files){
     if(!file.size)throw Error("Пустой файл «"+file.name+"». Замените его в конструкторе.");
     upload.files[key]={name:file.name,size:file.size,type:file.type};
   }
-  let sent=0;
-  $("orderStatus").textContent="Загружаем файлы… 0%";
+  const progress=()=>{
+    const show=n=>(n/1048576).toLocaleString("ru-RU",{maximumFractionDigits:1});
+    $("orderStatus").textContent="Загружаем файлы · "+Math.floor(t.sent*100/total)+"% · "+show(t.sent)+" из "+show(total)+" МБ";
+  };
+  progress();
   for(const [key,file] of files){
-    for(let offset=0;offset<file.size;offset+=chunkSize){
+    for(let offset=t.positions[key]||0;offset<file.size;offset+=chunkSize){
       const part=file.slice(offset,offset+chunkSize);
       const headers={"X-Upload-Id":upload.id,"X-Upload-Field":key,"X-Upload-Offset":String(offset)};
-      if(!sent)headers["X-Upload-Start"]="1";
+      if(!t.sent)headers["X-Upload-Start"]="1";
       let result;
-      try{result=await api("order-upload",part,headers);}
-      catch(e){
-        if(e.status&&e.status<500)throw e;
-        result=await api("order-upload",part,headers);
+      for(let attempt=0;;attempt++){
+        try{result=await api("order-upload",part,headers);break;}
+        catch(e){
+          if(e.status===409)delete design.transfer;
+          if((e.status&&e.status<500)||e.status===507||attempt>=3)throw e;
+          $("orderStatus").textContent="Связь прервалась. Продолжаем загрузку с "+Math.floor(t.sent*100/total)+"%…";
+          await new Promise(resolve=>setTimeout(resolve,750*2**attempt));
+        }
       }
       if(result.offset!==offset+part.size)throw Error("Загрузка прервалась. Отправьте заказ ещё раз.");
-      sent+=part.size;
-      $("orderStatus").textContent="Загружаем файлы… "+Math.floor(sent*100/total)+"%";
+      t.positions[key]=result.offset;t.sent+=part.size;t.updated=Date.now();progress();
     }
   }
+  delete design.transfer;
   $("orderStatus").textContent="Проверяем файлы и оформляем заказ…";
   return api("orders",{...data,upload});
 }
@@ -1289,14 +1302,15 @@ async function openStudio(order){
       if(!live())return;
       try{
         const app=studioFrame.contentWindow.printStudio;
-        await app.open({files,atlas,speed,black,manager,savePDF});
+        const crops=Object.fromEntries(Object.keys(files).map(key=>[key,order.files[key].crop]));
+        await app.open({files,crops,atlas,speed,black,manager,savePDF});
         if(!live())return;
         msg.textContent=order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id);
         studioFrame.style.visibility="visible";
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=92";
+    studioFrame.src="/assets/studio/index.html?v=93";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1304,29 +1318,85 @@ $("proof").onclick=async()=>{
   if(!catalog?.admin)return;
   try{await detail(0);}catch(e){$("ordersStatus").textContent=e.message;}
 };
+async function saveOrderFile(id,key,name){
+  const href="/api/orders/"+id+"/artwork/"+key;
+  const link=document.createElement("a");
+  link.download=name;
+  if(website){
+    // Session-cookie authentication lets the browser stream directly to disk.
+    link.href=href;
+  }else if(window.showSaveFilePicker){
+    const handle=await window.showSaveFilePicker({suggestedName:name});
+    const response=await fetch(href,{headers:{"X-Telegram-Init-Data":tg?.initData||""},cache:"no-store"});
+    if(!response.ok)throw Error("Не удалось скачать файл.");
+    await response.body.pipeTo(await handle.createWritable());
+    return;
+  }else{
+    const blob=await artBlob(id,key);
+    link.href=URL.createObjectURL(blob);
+    setTimeout(()=>URL.revokeObjectURL(link.href),120000);
+  }
+  document.body.append(link);link.click();link.remove();
+}
 function printFiles(o){
   const root=$("receiptFiles");root.replaceChildren();
-  const keys=Object.keys(ARTWORK_NAMES).filter(k=>o.files?.[k]?.name);
-  if(keys.some(k=>/[.](png|jpe?g)$/i.test(o.files[k].name))){
-    const b=button("Открыть в конструкторе",()=>openStudio(o));b.className="studio-button";root.append(b);
-    if(keys.some(k=>!/[.](png|jpe?g)$/i.test(o.files[k].name)))part(root,"small","В предпросмотре только JPG и PNG. Остальные файлы скачайте отдельно.");
+  const files=o.files||{},keys=Object.keys(files);
+  const number=orderNumber(o.id),rows=[
+    ["label_a","Яблоко A"],["label_b","Яблоко B"],
+    ["sleeve_front","Конверт A"],["sleeve_back","Конверт B"],
+    ["audio_a","Музыка A"],["audio_b","Музыка B"]
+  ];
+  if(o.comment){
+    const note=part(root,"details","");note.className="buyer-note";
+    part(note,"summary","Пожелания заказчика");
+    part(note,"p",o.comment);
+    note.open=o.comment.length<=150;
   }
-  const audio=Object.keys(o.files||{}).filter(key=>/^audio_[ab]_\d{2}$/.test(key)).sort();
-  keys.push(...audio);
-  if(!keys.length)return;
-  const more=part(root,"details","");part(more,"summary","Файлы заказа · "+keys.length);
-  for(const key of keys){
-    const title=ARTWORK_NAMES[key]||key.slice(6,7).toUpperCase()+key.slice(-2)+" · "+o.files[key].name;
-    const b=button("Скачать · "+title,async()=>{
-      b.disabled=true;
+  const grid=part(root,"div","");grid.className="order-downloads";
+  grid.setAttribute("aria-label","Скачать материалы заказа");
+  const feedback=part(root,"small","");feedback.role="status";feedback.className="download-note";
+  for(const [field,title] of rows){
+    if(o.proof&&field.startsWith("audio"))continue;
+    const music=field.startsWith("audio"),side=field.endsWith("_b")?1:0;
+    const entries=music?keys.filter(k=>/^audio_[ab]_\d{2}$/.test(k)&&k.startsWith(field+"_")).sort():files[field]?[field]:[];
+    const zip=entries.length>1,folder=music&&!entries.length&&/^https:\/\//i.test(o.audio_link||"");
+    const key=zip?field:entries[0],file=files[key];
+    const available=!!(file||zip||folder);
+    const b=button("",async()=>{
+      if(folder){window.open(o.audio_link,"_blank","noopener,noreferrer");return;}
+      b.disabled=true;feedback.textContent="";b.setAttribute("aria-busy","true");
       try{
-        const url=URL.createObjectURL(await artBlob(o.id,key));
-        const a=document.createElement("a");a.href=url;a.download=o.files[key].name;
-        document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-      }catch(e){$("status").textContent=e.message;}
-      finally{b.disabled=false;}
+        const name=zip?"KROOG_"+number+"_"+title.slice(-1)+".zip":
+          music?file.name:"KROOG_"+number+"_"+field+"."+file.name.split(".").pop();
+        await saveOrderFile(o.id,key,name);
+      }catch(e){if(e.name!=="AbortError")feedback.textContent=e.message;}
+      finally{b.disabled=false;b.removeAttribute("aria-busy");}
     });
-    more.append(b);
+    b.disabled=!available;b.dataset.file=field;
+    b.setAttribute("aria-label",available?(folder?"Открыть папку · ":"Скачать · ")+title:title+" · нет файла");
+    const label=part(b,"span",title);
+    const info=folder?"Открыть папку":!available?"Нет файла":music?
+      [zip?entries.length+" в ZIP":file.name.split(".").pop().toUpperCase(),o.durations?.[side]].filter(Boolean).join(" · "):
+      file.name.split(".").pop().toUpperCase();
+    part(label,"small",info);
+    if(available)part(b,"span",folder?"↗":"↓").setAttribute("aria-hidden","true");
+    grid.append(b);
+  }
+  const more=part(root,"details","");more.className="order-details";
+  part(more,"summary","Детали заказа и печать");
+  if(keys.some(k=>ARTWORK_NAMES[k]&&/[.](png|jpe?g)$/i.test(files[k].name))){
+    const b=button("Открыть в конструкторе",()=>openStudio(o));b.className="studio-button";more.append(b);
+    if(keys.some(k=>files[k].crop))part(more,"small","Кнопки скачивают оригиналы. В PDF для печати применяется кадрирование заказчика.");
+  }
+  const extra=part(more,"p","");extra.id="orderInfo";
+  if(o.paid&&!o.cancelled){
+    const check=part(root,"details","");check.className="order-details";
+    part(check,"summary","Чек · "+money(o.total));
+    part(check,"p",o.rk_state==="paid"?
+      "Оплата через Робокассу. Если подключены «Робочеки СМЗ», проверьте готовый чек в «Моём налоге».":
+      "Оплату отметили вручную. Проверьте, есть ли чек в «Моём налоге». Если его нет, оформите продажу и передайте чек покупателю.");
+    const link=part(check,"a","Открыть «Мой налог» ↗");
+    link.href="https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
   }
 }
 
@@ -1334,11 +1404,34 @@ $("rpmFaqLink").onclick=()=>{
   display("faq");
   requestAnimationFrame(()=>$("faqSpeed").scrollIntoView({block:"start",behavior:"auto"}));
 };
+for(const opener of document.querySelectorAll(".support-open")){
+  opener.onclick=()=>$("supportDialog").showModal();
+}
+$("supportClose").onclick=()=>$("supportDialog").close();
+$("supportTelegram").onclick=event=>{
+  if(tg?.openTelegramLink){event.preventDefault();tg.openTelegramLink(event.currentTarget.href);}
+};
+
+$("orderComment").oninput=()=>{
+  const input=$("orderComment"),chars=Array.from(input.value);
+  if(chars.length>5000)input.value=chars.slice(0,5000).join("");
+  $("commentCount").textContent=Math.min(chars.length,5000)+" / 5000";
+};
+$("extraContact").oninput=()=>{
+  const input=$("extraContact"),value=input.value.trim();
+  const telegram=/^(?:@|(?:https:\/\/)?t\.me\/)?[A-Za-z][A-Za-z0-9_]{4,31}\/?$/.test(value);
+  const phone=/^\+?[0-9]{7,15}$/.test(value.replace(/[ ()-]/g,""));
+  input.setCustomValidity(!value||telegram||phone?"":"Укажите @username в Telegram или телефон с кодом страны.");
+};
+$("form").addEventListener("reset",()=>{
+  $("commentCount").textContent="0 / 5000";
+  $("extraContact").setCustomValidity("");
+});
 $("form").oninput=event=>{
   if(event.target.id==="studioHost")return;
   if($("builderStep").contains(event.target))builder?.saveSoon();
   requestId=null;promoEpoch++;
-  if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
+  if(["contact","mailCode","orderConsent","captchaInput","extraContact","orderComment"].includes(event.target.id))return;
 
   if(event.target.id==="promoCode") activePromo=null;
   if(!activePromo) $("promoMessage").textContent="";
@@ -1362,6 +1455,8 @@ $("form").onsubmit=async e=>{
     }
     const payload = {...orderPayload(),contact:$("contact").value,consent_version:$("orderConsent").checked ? $("orderConsent").value : null,request_id:requestId,
       rpm:prepared.speed};
+    if($("orderComment").value.trim())payload.comment=$("orderComment").value.trim();
+    if($("extraContact").value.trim())payload.extra_contact=$("extraContact").value.trim();
     if(!prepaid()&&ozSelection)payload.cdek_point=ozSelection.code;
     if(prepaid()){
       if(!buyerRate||!$("buyerPermit").checked)throw Error("Рассчитайте доставку перед оформлением.");
@@ -1375,6 +1470,7 @@ $("form").onsubmit=async e=>{
     payload.reserve_hours=lastQuote.reserve_hours;
     if(payload.carrier&&buyerRate?.token!==payload.oz_quote)throw Error("Повторите расчёт доставки.");
     payload.expected_total=payload.carrier?(buyerRate.goods+buyerRate.fee)/100:lastQuote.total;
+    $("checkoutStep").disabled=true;
     const result=await submitOrder(payload);
     const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
@@ -1392,7 +1488,7 @@ $("form").onsubmit=async e=>{
     }
     prices();$("orderStatus").textContent=error.message+" Если заказ уже был принят, повторная попытка с той же формой не создаст дубль.";
   }
-  finally {busy=false;$("submit").disabled=false;$("submit").textContent="Оформить заказ";if(document.body.dataset.panel==="receipt")$("orderStatus").textContent="";}
+  finally {busy=false;$("checkoutStep").disabled=$("checkoutStep").hidden;$("submit").disabled=false;$("submit").textContent="Оформить заказ";if(document.body.dataset.panel==="receipt")$("orderStatus").textContent="";}
 };
 let inquiriesCursor = null, inquiriesLoading = false;
 async function loadInquiries(reset=true) {
@@ -1667,23 +1763,35 @@ async function detail(id) {
     $("receiptText").textContent="Орбита · 1 экземпляр\nДва яблока на A4 · конверт 594 × 650 мм\nМасштаб 100% · без подгонки\n\nБез оплаты, резерва, нарезки и доставки.";
     printFiles(o);return;
   }
-  const opts=[o.sleeve&&"печать конверта с вашим дизайном",o.label&&"печать яблока с вашим дизайном",o.rush&&"срочно"].filter(Boolean).join(", ");
-  $("receiptText").textContent=[o.cancelled?(o.cancel_reason==="expired"?"Истёк срок резерва":"Отменён"):stageNames[o.stage],o.color+" · всего "+o.quantity+" шт.",opts||"Без доплат",
-    "Итого "+money(o.total),
-    ...(o.offer_at_request ? ["Оферта при заявке · "+o.offer_at_request] : []),
-    ...(!o.cancelled && !o.paid && o.expires_at ? [(o.reserved===false?"Без резерва · заявка до ":"Резерв до ")+new Date(o.expires_at*1000).toLocaleString("ru-RU")] : []),
-    ...(o.promo_applied ? ["Промокод: "+o.promo_code+" · "+o.promo_percent+"%"] : []),
-    ...(o.cdek_point&&!o.pickup?["Выбран при заказе · СДЭК · "+[o.cdek_point.city,o.cdek_point.address,o.cdek_point.code].join(" · ")]:[]),
-    "Скорость: "+(o.rpm||33)+" RPM",
-    (o.tracklist_a?.length ? "A: "+o.tracklist_a.join("; ") : "A: треклист позже"),
-    (o.tracklist_b?.length ? "B: "+o.tracklist_b.join("; ") : "B: треклист позже"),
-    ...(o.audio_link ? ["Аудио: "+o.audio_link] : []),
-    ...(o.completed_at ? ["Выполнен: "+new Date(o.completed_at*1000).toLocaleString("ru-RU")] : []),
-    ...(o.privacy_hold ? ["Автоудаление приостановлено: требуется разрешение спора"] : []),
-    o.personal_erased_at ? "Контактные данные удалены" : (o.contact || "Контакт не указан")].join("\n");
+  $("receipt").dataset.manager="1";
+  const state=o.cancelled?(o.cancel_reason==="expired"?"Резерв истёк":"Отменён"):stageNames[o.stage]||"";
+  const summary=$("receiptText");summary.replaceChildren();
+  const top=part(summary,"span","");top.className="order-brief";
+  part(top,"span",state+(o.rush?" · срочно":""));part(top,"b",money(o.total));
+  const spec=[o.color+" × "+o.quantity,o.rpm===45?"45 RPM":"33⅓ RPM",o.pickup?"Самовывоз":o.oz?carrierName(o.oz):o.cdek_point?"СДЭК":""];
+  part(summary,"span",spec.filter(Boolean).join(" · "));
+  if(!o.personal_erased_at){
+    for(const value of [o.contact,o.extra_contact].filter(Boolean)){
+      const handle=value.match(/^@?([a-zA-Z][a-zA-Z0-9_]{3,31})$/);
+      const href=handle?"https://t.me/"+handle[1]:value.includes("@")?"mailto:"+value:"tel:"+value;
+      const link=part(summary,"a",value);link.href=href;link.rel="noopener noreferrer";link.target="_blank";
+    }
+  }
+  if(o.rk_state==="review")part(summary,"strong","Нужно сверить оплату в Робокассе");
   printFiles(o);
-  if(!o.sleeve&&o.window_sleeve)$("receiptText").textContent+="\nКонверт с окном · "+(o.window_sleeve==="black"?"чёрный":"белый");
-  if(o.durations?.some(Boolean))$("receiptText").textContent+="\nA / B · "+o.durations.map(t=>t||"—").join(" / ");
+  $("orderInfo").textContent=[
+    o.sleeve?"Печать конверта":o.window_sleeve?"Конверт с окном · "+(o.window_sleeve==="black"?"чёрный":"белый"):"",
+    o.label?"Печать яблок":"",
+    o.offer_at_request?"Оферта · "+o.offer_at_request:"",
+    !o.cancelled&&!o.paid&&o.expires_at?(o.reserved===false?"Заявка до ":"Резерв до ")+new Date(o.expires_at*1000).toLocaleString("ru-RU"):"",
+    o.promo_applied?"Промокод "+o.promo_code+" · "+o.promo_percent+"%":"",
+    o.cdek_point&&!o.pickup?["СДЭК",o.cdek_point.city,o.cdek_point.address,o.cdek_point.code].filter(Boolean).join(" · "):"",
+    o.tracklist_a?.length?"A · "+o.tracklist_a.join(" / "):"",
+    o.tracklist_b?.length?"B · "+o.tracklist_b.join(" / "):"",
+    o.completed_at?"Выполнен "+new Date(o.completed_at*1000).toLocaleString("ru-RU"):"",
+    o.privacy_hold?"Автоудаление приостановлено до разрешения спора":"",
+    o.personal_erased_at?"Контактные данные удалены":""
+  ].filter(Boolean).join("\n");
   shipmentActions(o);
   const next=({paid:"production",production:o.pickup?"ready":"sent"})[o.stage];
   if(next && !(o.cs&&!o.cs.track) && !o.personal_erased_at && !(o.oz_fee&&next==="sent"&&(!o.oz?.order||o.oz.packages.some(p=>!["ready_for_shipping","in_container","acceptance_in_progress","on_way","in_delivery_point","in_courier_service","delivered"].includes(p.status))))){
@@ -1699,7 +1807,7 @@ async function detail(id) {
   const pickup=$("togglePickup");
   pickup.hidden=!!o.cs||!!o.oz_fee||!!(["sent","ready"].includes(o.stage)||o.cancelled||o.completed_at||o.personal_erased_at);
   pickup.textContent=o.pickup?"Вернуть доставку СДЭК":"Выбрать самовывоз";
-  if(o.pickup)$("receiptText").textContent+="\nСамовывоз";
+  $("otherActions").hidden=false;
   pickup.onclick=async()=>{
     if(!confirm(o.pickup?"Вернуть доставку СДЭК? После оплаты клиент получит форму.":"Выбрать самовывоз? Сохранённые данные доставки будут удалены."))return;
     pickup.disabled=true;
@@ -1707,7 +1815,7 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
   const emailOrder=o.user_id<0;
-  $("markPaid").textContent=o.oz_fee?"Подтвердить оплату с доставкой":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
+  $("markPaid").textContent="Подтвердить оплату вручную";
   if(!o.cs&&!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
   if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
@@ -1727,7 +1835,7 @@ async function detail(id) {
     } catch(e) {$("deliverySummary").textContent=e.message;}
   }
   const issue=$("rkIssue");
-  if(o.rk_number)$("receiptText").textContent+="\nРобокасса №"+o.rk_number+" · "+(o.rk_state==="review"?"Оплата требует сверки":o.rk_state==="paid"?"Оплачено":!o.rk_url?"Счёт закрыт":o.rk_sent===1?"Счёт отправлен":o.rk_sent===-1?"Счёт в профиле":"Отправляем счёт");
+  if(o.rk_number)$("orderInfo").textContent+="\nРобокасса №"+o.rk_number+" · "+(o.rk_state==="review"?"Оплата требует сверки":o.rk_state==="paid"?"Оплачено":!o.rk_url?"Счёт закрыт":o.rk_sent===1?"Счёт отправлен":o.rk_sent===-1?"Счёт в профиле":"Отправляем счёт");
   issue.hidden=!o.rk_enabled||o.cancelled||o.paid||o.reserved===false||!o.total||!!(o.rk_number&&!o.rk_url);
   issue.textContent=o.rk_url?"Скопировать ссылку на оплату":"Выставить счёт · "+money(o.total);
   issue.onclick=async()=>{
@@ -1738,6 +1846,7 @@ async function detail(id) {
     catch(e){alert(e.message);}finally{issue.disabled=false;}
   };
   $("markPaid").hidden=o.cancelled||o.paid||o.rk_state==="review";
+  if(issue.hidden)$("markComplete").before($("markPaid"));else $("togglePickup").after($("markPaid"));
   $("markPaid").onclick=async()=>{
     if(o.rk_url&&!confirm("У клиента есть счёт Робокассы. Убедись, что он не платит по ссылке. Подтвердить отдельный перевод вручную?"))return;
     if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee?" с доставкой?":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;

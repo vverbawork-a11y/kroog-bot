@@ -263,7 +263,7 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
                                 ("audio_a_01", "test.jpg", wav), ("audio_b_01", "test.wav", b"bad")]:
             self.assertEqual((await self.send_track(key, name, data)).status, 400)
         from unittest.mock import patch
-        with patch("artwork.MAX_TOTAL", 32):
+        with patch("artwork.MAX_AUDIO", 32):
             self.assertEqual((await self.send_track("audio_a_01", "test.wav", wav)).status, 413)
         result = await self.send_track("audio_b_01", "test.wav", wav)
         self.assertEqual(result.status, 201, await result.text())
@@ -326,6 +326,80 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(database.get_color(1)["stock"], 3)
             self.assertEqual(list(artwork.directory().glob(".*")), [])
 
+    async def test_separate_upload_budgets_and_large_offsets(self):
+        import artwork
+        from aiohttp import web
+        gib = 1024 ** 3
+        token = uuid.uuid4().hex
+        folder = artwork.incoming(43, token)
+        folder.mkdir(parents=True)
+        for key in sorted(artwork.FIELDS) + ["audio_a_01"]:
+            limit = gib * 2 if key.startswith("audio") else gib
+            # Sparse files exercise offsets above a billion without allocating gigabytes.
+            with (folder / key).open("wb") as target:
+                target.truncate(limit - 1)
+            headers = {"X-Upload-Id": token, "X-Upload-Field": key, "X-Upload-Offset": str(limit - 1)}
+            self.assertEqual(artwork.append_chunk(43, headers, b"z"), limit)
+            with self.assertRaises(web.HTTPRequestEntityTooLarge):
+                artwork.append_chunk(43, headers | {"X-Upload-Offset":str(limit)}, b"x")
+        with self.assertRaises(web.HTTPRequestEntityTooLarge):
+            artwork.append_chunk(43, headers | {"X-Upload-Offset":"0", "X-Upload-Field":"audio_b_01"}, b"x")
+
+    async def test_side_zip_is_private_ordered_and_lossless(self):
+        import io
+        import zipfile
+        form = FormData()
+        form.add_field("payload", json.dumps(self.params()))
+        for key, seconds in (("audio_a_02",2), ("audio_b_01",3), ("audio_a_01",1)):
+            form.add_field(key, self.recording(seconds), filename="track.wav")
+        r = await self.client.post("/api/orders", data=form, headers=self.headers(43))
+        self.assertEqual(r.status, 201, await r.text())
+        path = "/api/orders/" + str((await r.json())["id"]) + "/artwork/audio_a"
+        self.assertEqual((await self.client.get(path, headers=self.headers(43))).status, 403)
+        r = await self.client.get(path, headers=self.headers(42))
+        self.assertEqual(r.status, 200)
+        self.assertIn("no-store", r.headers["Cache-Control"])
+        with zipfile.ZipFile(io.BytesIO(await r.read())) as archive:
+            self.assertEqual(archive.namelist(), ["A01 track.wav","A02 track.wav"])
+            for i, name in enumerate(archive.namelist(), start=1):
+                self.assertEqual(archive.read(name), self.recording(i))
+
+    async def test_order_notes_and_retention(self):
+        from aiohttp import web
+        for bad in [{"comment":"я"*5001}, {"extra_contact":"mail@example.org"}, {"comment":3}, {"comment":"\x00"}]:
+            with self.assertRaises(web.HTTPBadRequest):
+                shop.order_notes(bad)
+        self.assertEqual(shop.order_notes({"comment":"  "}), {})
+        self.assertEqual(shop.order_notes({"extra_contact":"https://t.me/example"})["extra_contact"], "@example")
+        data = self.params() | {"comment":"🎵"*5000,"extra_contact":"8 (999) 123-45-67"}
+        r = await self.client.post("/api/orders", json=data, headers=self.headers(43))
+        self.assertEqual(r.status, 201, await r.text())
+        oid = (await r.json())["id"]
+        path = f"/api/orders/{oid}"
+        self.assertEqual((await self.client.get(path, headers=self.headers(43))).status, 403)
+        manager = await (await self.client.get(path, headers=self.headers(42))).json()
+        self.assertEqual(manager["extra_contact"], "+79991234567")
+        self.assertEqual(manager["comment"], data["comment"])
+        with database.get_connection() as db:
+            row = db.execute("SELECT * FROM shop_orders WHERE id=?", (oid,)).fetchone()
+            shop.erase_materials(db, row, int(time.time()), "retention")
+            after = json.loads(db.execute("SELECT details FROM shop_orders WHERE id=?", (oid,)).fetchone()[0])
+            self.assertNotIn("comment", after)
+            self.assertNotIn("extra_contact", after)
+            self.assertIn("contact", after)
+
+    async def test_crop_and_original(self):
+        crop = {"zoom":1.5,"dx":0.1,"dy":-0.1}
+        bad = await self.submit(self.params() | {"artwork_crops":{"label_a":crop | {"zoom":99}}})
+        self.assertEqual(bad.status, 400)
+        r = await self.submit(self.params() | {"artwork_crops":{"label_a":crop}})
+        self.assertEqual(r.status, 201, await r.text())
+        url = "/api/orders/" + str((await r.json())["id"])
+        manager = await (await self.client.get(url, headers=self.headers(42))).json()
+        self.assertEqual(manager["files"]["label_a"]["crop"], crop)
+        image = await self.client.get(url+"/artwork/label_a", headers=self.headers(42))
+        self.assertEqual(await image.read(), b"\xff\xd8\xffTEST FILE label_a")
+
     async def test_staged_upload_boundaries_and_retention(self):
         import artwork
         excessive = self.params() | {"padding": "x"*artwork.MAX_PAYLOAD}
@@ -343,9 +417,9 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await send(b"abc"), 200)
         self.assertEqual(await send(b"xyz"), 409)
         self.assertEqual(await send(b"xyz", **{"X-Upload-Offset":"4"}), 409)
-        with patch("artwork.MAX_FILE", 4):
+        with patch("artwork.MAX_LABEL", 4):
             self.assertEqual(await send(b"xyz", **{"X-Upload-Offset":"3"}), 413)
-        with patch("artwork.MAX_TOTAL", 4):
+        with patch("artwork.MAX_LABEL", 2):
             self.assertEqual(await send(b"xyz", **{"X-Upload-Field":"label_b"}), 413)
         entries = {"label_a":{"name":"a.jpg","size":3}}
         data = self.params() | {"upload":{"id":token,"files":entries}}

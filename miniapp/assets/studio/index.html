@@ -290,12 +290,13 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <small id="ppi"></small><div class="pair"><button id="resetCrop">Сбросить</button><button id="apply" class="primary">Готово</button></div>
 <div class="pair" id="cropActions"><label id="replacePhoto">Заменить<input id="replacement" type="file" accept="image/*"></label><button id="clear">Убрать</button></div>
 <small id="changeNote" role="status"></small>
-<small>Два пальца — масштаб, один — сдвиг. Затемнённые края уйдут под обрезку.</small></dialog>
+<small>Два пальца — масштаб, один — сдвиг. Мастерская получит исходный JPG или PNG целиком. В печать пойдёт выбранная область с вылетами под обрезку.</small></dialog>
 <dialog id="tunes" aria-labelledby="musicTitle"><div class="line"><strong id="musicTitle">Музыка</strong><button data-close>Готово</button></div>
 <div id="summary" role="status"></div>
 <input id="tracks" type="file" multiple accept=".mp3,.wav,.flac,.aif,.aiff,.ogg" hidden>
 <small id="sortHelp" hidden>Потяни за ≡, чтобы поменять порядок</small><div id="list"></div><button id="add" class="primary">Добавить треки</button>
 <small id="formats">MP3 · WAV · FLAC · AIFF · OGG</small>
+<small id="musicSize" hidden></small>
 <small id="musicInfo" role="status"></small>
 <div id="player"><input type="range" id="seek" min="0" max="1000" value="0" aria-label="Позиция в треке"><small id="time"></small><div class="pair"><button id="listen">Слушать</button><button id="next">Следующий</button></div></div>
 <div id="musicUpload" hidden><label for="musicUrl">Ссылка на папку с музыкой</label>
@@ -306,4 +307,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><button id="retryMovie" hidden>Повторить</button><button id="silentMovie" hidden>Записать без звука</button><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=78"></script><script src="preview.js?v=92"></script><script src="studio.js?v=90"></script><script src="export.js?v=92"></script><script src="bridge.js?v=91"></script></html>
+<script src="print.js?v=93"></script><script src="preview.js?v=93"></script><script src="studio.js?v=93"></script><script src="export.js?v=92"></script><script src="bridge.js?v=93"></script></html>

@@ -726,3 +726,46 @@ body[data-building]>header{z-index:2}
 #cdekActions>div>div:not([class]){display:grid;gap:12px}
 #cdekActions :is(div,p):empty,#cdekEstimate:empty,#deliveryRate:empty{display:none}
 #cdekActions a,#cdekEstimate,#deliveryRate{color:#4a1513;font-weight:600}
+
+/* Customer support and optional order details */
+.support-open,#mailDialog .support-open{background:transparent;color:inherit;width:fit-content;display:block;margin:8px auto 0;min-height:40px;padding:8px 10px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+header .support-open{margin:0 0 0 auto;padding:6px 12px;border:1px solid #4a151332;border-radius:22px;text-decoration:none}
+header .support-open + #profileNav{margin-left:0}
+#supportDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:18px;color:#4a1513;background:#fffbf5}
+#supportDialog::backdrop{background:#25173777}
+#supportDialog h2{margin:0;font-size:22px}
+#supportDialog p{margin:14px 0 20px;line-height:1.45}
+#supportDialog a{display:block;color:inherit;text-decoration:none;text-align:center;border-radius:12px;padding:14px 8px;background:#dad3ff;overflow-wrap:anywhere;user-select:text}
+#supportDialog #supportTelegram{margin-top:8px;background:transparent;border:1px solid #4a151338}
+.delivery-contact a[href^="mailto"],.faq-contact a[href^="mailto"]{display:block;margin:12px 0;color:inherit;overflow-wrap:anywhere}
+#form .optional-contact{gap:7px;line-height:1.4;margin:20px 0;font-size:16px}
+#form .optional-contact small{color:#714643;font-weight:400;font-size:13px}
+#form .optional-contact>span{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px}
+#orderComment{width:100%;min-width:0;box-sizing:border-box;resize:vertical;font:inherit;color:inherit;line-height:1.4;border-radius:12px;background:white;border:1px solid #4a151344;padding:12px}
+#commentCount{font-variant-numeric:tabular-nums}
+
+/* Order workspace */
+#receipt[data-manager] #receiptTitle{font-size:clamp(28px,7vw,36px);line-height:1.15;margin:6px 0 16px}
+#receipt[data-manager] #receiptText{display:flex;flex-direction:column;gap:4px;font-size:15px;line-height:1.4;overflow-wrap:anywhere;margin:0}
+#receiptText .order-brief{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:16px}
+#receiptText .order-brief b{white-space:nowrap;font-size:19px}
+#receiptText a,#receiptFiles a{color:inherit;text-underline-offset:3px}
+#receipt[data-manager] #receiptFiles{margin:16px 0 0}
+.order-downloads{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#receiptFiles .order-downloads button{display:flex;align-items:center;justify-content:space-between;gap:3px;margin:0;min-height:60px;padding:10px 12px;color:#4a1513;background:#fffdf9;border:1px solid #4a151320;border-radius:14px;font-size:15px;font-weight:500;line-height:1.3}
+#receiptFiles .order-downloads button:disabled{opacity:1;color:#755e62;background:#ffffff45}
+#receiptFiles .order-downloads button:enabled:active{background:#dad3ff}
+.order-downloads button small{display:block;margin-top:3px;font-size:12px;font-weight:400;opacity:.82}
+.order-downloads button span[aria-hidden]{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#dfd9ff;font-size:18px}
+.download-note:empty{display:none}
+#receiptFiles .order-details,#receipt[data-manager] #parcelEditor{font-size:15px;border-bottom:1px solid #4a15132b;margin:0;padding:12px 0;line-height:1.4}
+#receiptFiles .buyer-note{font-size:15px;line-height:1.4;margin:0 0 14px;padding:10px 12px;background:#ffffff6b;border-radius:12px}
+#receiptFiles summary,#receipt[data-manager] #parcelEditor summary{cursor:pointer;font-weight:500}
+#receiptFiles details p{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 0}
+#receiptFiles details a{display:inline-block;margin-top:10px}
+#receipt[data-manager] .order-actions{margin-top:14px;gap:8px}
+@media(max-width:360px){
+  #receiptFiles .order-downloads button{padding:9px 7px;font-size:14px}
+  .order-downloads button span[aria-hidden]{width:23px;height:23px}
+  header .support-open{font-size:13px;padding:6px 9px}
+}

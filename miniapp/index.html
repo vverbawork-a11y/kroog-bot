@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-21-92">
+<meta name="kroog-release" content="2026-12-21-93">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,18 +49,18 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=92">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=93">
 
 
 <script defer src="/assets/cdek.js?v=89"></script>
-<script defer src="/assets/shop.js?v=92"></script>
+<script defer src="/assets/shop.js?v=93"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
   <video id="ambientVideo" data-src="/assets/white-violet-lines-hq.mp4" muted loop playsinline preload="none" tabindex="-1" disablepictureinpicture></video>
 </div>
-<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
+<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button type="button" class="support-open">Поддержка</button><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
 <button type="button" class="action" id="refreshShop" hidden>Доступна новая версия · Обновить</button>
 <section id="shop">
@@ -108,6 +108,9 @@ window.kroogTimer=setTimeout(()=>{
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
 <button id="orderLogin" type="button" class="text-back" hidden>Войти по почте</button>
+<label class="contact optional-contact">Дополнительный контакт
+<input id="extraContact" maxlength="64" placeholder="@username или +7…" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="extraHelp">
+<small id="extraHelp">По желанию. Оставьте свой Telegram или телефон, если так удобнее обсудить заказ.</small></label>
 <div id="personalOffers" hidden></div>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
@@ -133,10 +136,14 @@ window.kroogTimer=setTimeout(()=>{
 <p id="buyerRate" role="status"></p></div></div>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-12-retention" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
+<label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
+<textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentHelp commentCount"></textarea>
+<small id="commentHelp">По желанию. Не указывайте данные карт и чужие контакты.</small></label>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-21-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
 <p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p>
 <p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p><button class="action" id="submit">Оформить заказ</button>
+<button type="button" class="support-open">Связаться с менеджером</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">После согласования — полная предоплата. Доставку СДЭК вы оплачиваете отдельно при получении. Самовывоз по договорённости.</p>
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
@@ -150,7 +157,7 @@ window.kroogTimer=setTimeout(()=>{
   <p>Сейчас заготовок этого цвета нет. Когда цвет появится, мы отправим одно уведомление. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-12-retention" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-21-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -216,7 +223,9 @@ window.kroogTimer=setTimeout(()=>{
 </article>
 <article class="faq-item">
 <h2>5. Как оформить заказ и передать музыку?</h2>
-<p>Выберите цвет, укажите тираж и скорость. Добавьте треки кнопками «Музыка на A» и «Музыка на B». Если музыка и макеты вместе весят больше 80 МБ, конструктор попросит ссылку на папку с музыкой. Нажмите «К доставке», чтобы указать контакты и применить промокод.</p>
+<p>Выберите цвет, тираж и скорость. Добавьте треки кнопками «Музыка на A» и «Музыка на B». На музыку обеих сторон вместе доступно 2 ГБ. Если треки весят больше, укажите ссылку на папку с музыкой.</p>
+<p>На каждое яблоко и каждую сторону конверта можно загрузить по 1 ГБ. Изображения не занимают место для музыки. Мастерская получит исходные JPG и PNG целиком и напечатает выбранную область.</p>
+<p>Нажмите «К доставке», чтобы указать контакты и применить промокод.</p>
 <p>Передавайте музыку и изображения, на использование которых для изготовления тиража у вас есть права или разрешение правообладателя.</p><p>После оформления менеджер свяжется с вами для согласования деталей.</p>
 </article>
 <article class="faq-item" id="faqProduction">
@@ -242,7 +251,8 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 <div class="faq-contact">
 <p>Есть вопрос? Напишите менеджеру.</p>
-<a id="faqManagerLink" class="faq-contact-button" href="" target="_blank" rel="noopener noreferrer" hidden>Написать</a>
+<a id="faqManagerLink" class="faq-contact-button" href="" target="_blank" rel="noopener noreferrer" hidden>В Telegram</a>
+<a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a>
 </div>
 </section>
 <section id="about" hidden>
@@ -413,11 +423,11 @@ window.kroogTimer=setTimeout(()=>{
 <small id="shopVersion" class="help"></small>
 </details>
 </section>
-<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><details id="parcelEditor" hidden><summary>Упаковка · из Москвы</summary>
+<section id="receipt" hidden><h1 id="receiptTitle"></h1><p id="receiptText"></p><div id="receiptFiles"></div><details id="parcelEditor" hidden><summary>Упаковка</summary>
 <p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
-<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
+<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <div id="pvzPicker"></div><p class="checkout-note" id="deliveryRate" role="status"></p>
@@ -427,7 +437,7 @@ window.kroogTimer=setTimeout(()=>{
 <label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
 <div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
 <button type="submit" class="action" id="deliverySubmit">Подтвердить данные доставки</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
-<section id="deliveryReceipt" hidden><h1>Данные доставки сохранены</h1><p id="deliveryReceiptOrder"></p><p>Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать менеджеру</a></div></section>
+<section id="deliveryReceipt" hidden><h1>Данные доставки сохранены</h1><p id="deliveryReceiptOrder"></p><p>Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать в Telegram</a> <a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
 </main>
 <aside id="orderGuide" hidden aria-label="Как заказать">
@@ -448,6 +458,12 @@ window.kroogTimer=setTimeout(()=>{
 <small id="restockTerms">Нажимая «Да», даю <a href="/assets/consent.html#inquiry">согласие на обработку данных</a> для уведомления. <a href="/privacy">Политика</a></small>
 <p role="status" id="restockStatus"></p>
 </dialog>
+<dialog id="supportDialog" aria-labelledby="supportTitle">
+<div class="mailHeader"><h2 id="supportTitle">Поддержка</h2><button type="button" id="supportClose" aria-label="Закрыть">×</button></div>
+<p>Задайте вопрос менеджеру, поделитесь идеей или сообщите об ошибке. Если вопрос по заказу, укажите его номер.</p>
+<a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a>
+<a id="supportTelegram" href="https://t.me/othawords" target="_blank" rel="noopener noreferrer">Написать в Telegram</a>
+</dialog>
 <dialog id="mailDialog" aria-labelledby="mailTitle">
 <div class="mailHeader"><h2 id="mailTitle">Вход по почте</h2>
 <button type="button" id="closeMail" aria-label="Закрыть">×</button></div>
@@ -460,6 +476,7 @@ window.kroogTimer=setTimeout(()=>{
 <div id="checkCode" hidden><label>Код из письма<input id="mailCode" autocomplete="one-time-code" inputmode="numeric" maxlength="6"></label>
 <button type="button" id="verifyCode">Подтвердить</button></div>
 <p class="help" id="mailStatus" role="status"></p></div>
+<button type="button" class="support-open">Связаться с менеджером</button>
 </dialog><dialog id="studioDialog" class="legal-dialog" aria-label="Конструктор пластинки">
 <div id="studioBar"><button type="button" id="studioBack">Назад</button><span id="studioMsg" role="status"></span></div>
 <div id="studioResult" hidden><p id="pdfInfo" role="status"></p><a id="pdfDownload" hidden>Скачать</a><button type="button" id="pdfShare" hidden>Поделиться</button><button type="button" id="pdfBack">К макету</button></div>

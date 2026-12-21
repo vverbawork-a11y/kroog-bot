@@ -120,7 +120,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
             if (request.path in ("/api/orders","/api/order-upload","/api/cdek/buyer","/api/ozon/buyer","/api/postal/buyer") or request.path.startswith("/api/delivery/")) and not verified:
                 raise web.HTTPForbidden(text="Подтвердите электронную почту.")
             if request.path == "/api/order-upload":
-                shop.limit_requests(ip, "website-upload", 720, 600)
+                request["web_upload_ip"] = ip
             request["web_guest"] = verified or uid
         response = await handler(request)
         if request.path == "/" and read_session(request) is None:

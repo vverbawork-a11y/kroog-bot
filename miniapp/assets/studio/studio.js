@@ -17,9 +17,13 @@ speeds.forEach((b,j)=>b.onclick=()=>{
 });
 $('#rate').onclick=()=>{$('#speedNote').textContent='';$('#speed').showModal()};
 // Keep the source file and the exact crop. Only the preview is downsampled.
+const GiB=1024**3,artLimits=[GiB,GiB],musicLimit=2*GiB;
+function checkArtwork(file,k){
+ if(file.size>artLimits[k])throw Error(k?'На каждую сторону конверта можно загрузить до 1 ГБ.':'На каждое яблоко можно загрузить до 1 ГБ.');
+}
 function readImage(url){
  return new Promise((ok,fail)=>{
-  const im=new Image(),timer=setTimeout(()=>fail(Error('timeout')),18000);
+  const im=new Image(),timer=setTimeout(()=>fail(Error('timeout')),90000);
   im.onload=()=>{clearTimeout(timer);ok(im)};
   im.onerror=()=>{clearTimeout(timer);fail(Error('format'))};
   im.src=url
@@ -28,7 +32,9 @@ function readImage(url){
 async function imageOf(file){
  let url;
  try{url=URL.createObjectURL(file);return await readImage(url)}
- catch{
+ catch(error){
+  // Avoid a second, base64-encoded copy of a large image on a phone.
+  if(file.size>16*1024**2)throw error;
   const source=await new Promise((ok,fail)=>{
    const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);
    reader.onabort=()=>fail(Error('aborted'));reader.readAsDataURL(file)
@@ -38,7 +44,7 @@ async function imageOf(file){
 }
 const crop=$('#crop'),cv=$('#cropView');
 let edit=null;
-function ppi(s,k){return Math.floor(Math.min(4000,s.n)*25.4/(k?320.1417:104))}
+function ppi(s,k){return Math.floor(s.n*25.4/(k?320.1417:104))}
 function renderCrop(){
  const s=edit;printEngine.bounds(s);
  const g=cv.getContext('2d'),n=cv.width;
@@ -73,13 +79,15 @@ function attachPhoto(input,k){
   const request=++artRequest;
   note.textContent='Открываю фото…';
   try{
+   checkArtwork(file,editing);
    const im=await imageOf(file);
    if(!owner.open||request!==artRequest)return;
    if(k!==undefined)artFace=k;
    openCrop({file,im,zoom:1,dx:0,dy:0});
    note.textContent=''
-  }catch{
-   if(owner.open&&request===artRequest)note.textContent='Фото не открылось. Попробуй JPG или PNG из «Файлов».'
+  }catch(error){
+   if(owner.open&&request===artRequest)note.textContent=file.size>artLimits[editing]?error.message:
+    'Устройство не смогло открыть фото. Попробуй JPG или PNG из «Файлов» или открой конструктор на компьютере.'
   }finally{if(pending===file){input.value='';pending=null}}
  }
 }
@@ -177,7 +185,8 @@ function timeLeft(k){
  return left<0?'Убери ещё '+clock(-left):left===0?'Сторона заполнена':'Осталось '+clock(left)
 }
 let askLink=false,reading=false;
-const needsLink=()=>queues.flat().reduce((n,t)=>n+t.file.size,0)>80*1024*1024;
+const musicBytes=()=>queues.flat().reduce((n,t)=>n+t.file.size,0);
+const needsLink=()=>musicBytes()>musicLimit;
 function message(text,error=false){
  $('#musicInfo').textContent=text;
  $('#musicInfo').classList.toggle('warn',error)
@@ -278,9 +287,11 @@ function showMusic(){
  $('#summary').textContent=timeLeft(side);
  $('#summary').classList.toggle('warn',sideSeconds(side)>sideLimit());
  $('#formats').hidden=!!q.length;
+ $('#musicSize').hidden=!embedded;
+ $('#musicSize').textContent='Музыка на A и B · '+(musicBytes()/GiB).toLocaleString('ru-RU',{maximumFractionDigits:3})+' из 2 ГБ';
  $('#musicUpload').hidden=!embedded||!(needsLink()||askLink||$('#musicUrl').value.trim());
  $('#musicUpload small').textContent=needsLink()||askLink?
-  'Файлы больше 80 МБ. Загрузи все треки в облако, раздели их по сторонам A и B и открой доступ по ссылке. В заказ попадут ссылка и макеты.':
+  'Музыка на A и B вместе больше 2 ГБ. Убери лишние треки или укажи ссылку на папку со всеми треками по сторонам. Макеты загружаются отдельно.':
   'В заказ попадут ссылка и макеты. Удали ссылку, чтобы отправить выбранные треки напрямую.';
  $('#sortHelp').hidden=q.length<2;list.replaceChildren();$('#player').hidden=!q.length;$('#next').hidden=q.length<2;
  q.forEach((track,j)=>{

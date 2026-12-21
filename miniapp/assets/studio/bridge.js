@@ -3,7 +3,7 @@
 const studioAPI=(()=>{
  const rendered=new WeakMap();
  const fields=[['label_a','label_b'],['sleeve_front','sleeve_back']];
- async function open({files,atlas,speed,black,manager,savePDF}){
+ async function open({files,crops={},atlas,speed,black,manager,savePDF}){
   rpm=speed===45?45:100/3;paper=black?1:0;
   if(manager){
    $('#draft').hidden=true;
@@ -26,36 +26,48 @@ const studioAPI=(()=>{
     const file=files[key];
     if(!file)continue;
     const im=await imageOf(file);
-    art[k][j]=await previewArt({im,file,zoom:1,dx:0,dy:0});
+    art[k][j]=await previewArt({im,file,zoom:1,dx:0,dy:0,...crops[key]});
    }
   }
   kit=art[1].some(Boolean)?1:0;
   refreshSpeed();choose(Number.isInteger(atlas)&&names[atlas]?atlas:31);
  }
- async function square(s,key){
+ async function printFile(s,key,k){
+  checkArtwork(s.file,k);
+  const head=new Uint8Array(await s.file.slice(0,8).arrayBuffer());
+  const jpg=head[0]===255&&head[1]===216&&head[2]===255;
+  const png=head[0]===137&&headerText(head,1,3)==='PNG';
+  if(jpg||png){
+   // Keep the full source. Zoom and pan travel separately to the print studio.
+   const type=png?'image/png':'image/jpeg';
+   const file=new File([s.file],key+(png?'.png':'.jpg'),{type});
+   return {file,crop:{zoom:s.zoom,dx:s.dx,dy:s.dy}}
+  }
+  // Other images decoded by the device (e.g. HEIC) need a printable format.
   printEngine.bounds(s);
-  const c=document.createElement('canvas'),n=Math.min(4000,Math.max(1,Math.floor(s.n)));
+  const c=document.createElement('canvas'),n=Math.max(1,Math.floor(s.n));
   c.width=c.height=n;
-  const g=c.getContext('2d',{alpha:false,colorSpace:'srgb'});
   try{
+   const g=c.getContext('2d',{alpha:false,colorSpace:'srgb'});
+   if(!g)throw Error('Для этого изображения нужен исходный JPG или PNG.');
    g.fillStyle='white';g.fillRect(0,0,n,n);g.imageSmoothingQuality='high';
    g.drawImage(s.im,s.x,s.y,s.n,s.n,0,0,n,n);
-   const encode=(mime,q)=>new Promise(resolve=>c.toBlob(resolve,mime,q));
-   let data=await encode('image/png');
-   if(!data||data.size>20*1024*1024)data=await encode('image/jpeg',.98);
-   if(!data||data.size>20*1024*1024)throw Error('Макет слишком большой. Нужен файл до 20 МБ.');
-   return new File([data],key+(data.type==='image/png'?'.png':'.jpg'),{type:data.type});
+   const data=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+   if(!data?.size)throw Error('Устройство не смогло подготовить макет. Выбери JPG или PNG.');
+   checkArtwork(data,k);
+   return {file:new File([data],key+'.png',{type:data.type})};
   }finally{c.width=c.height=1;}
  }
  async function apply(){
   if($('dialog[open]'))throw Error('Сначала закрой окно в конструкторе.');
   if($('#add').disabled)throw Error('Дождись загрузки треков.');
-  const files={},low=[],tracks={},info={};
+  const files={},low=[],tracks={},info={},crops={};
   const link=$('#musicUrl').value.trim();
   if(link){
    if(!/^https:\/\//i.test(link)||!$('#musicUrl').checkValidity())throw Error('Проверь ссылку на папку с музыкой. Она должна начинаться с https://');
    info.audio_link=link
   }
+  if(!link&&needsLink())return {needsLink:true};
   for(const [k,q] of queues.entries()){
    if(!q.length)continue;
    const suffix=k?'b':'a',seconds=sideSeconds(k);
@@ -72,13 +84,14 @@ const studioAPI=(()=>{
    for(const [j,key] of row.entries()){
     const s=art[k][j];if(!s)continue;
     if(ppi(s,k)<300)low.push((k?['Лицо','Оборот']:['A','B'])[j]+' · '+ppi(s,k)+' ppi');
-    if(!rendered.has(s))rendered.set(s,await square(s,key));
-    files[key]=rendered.get(s);
+    if(!rendered.has(s))rendered.set(s,await printFile(s,key,k));
+    const {file,crop}=rendered.get(s);
+    files[key]=file;
+    if(crop)crops[key]=crop;
    }
   }
   if(low.length&&!confirm('Для печати желательно 300 ppi. '+low.join(', ')+'. Оставить эти макеты?'))return;
-  if([...Object.values(files),...Object.values(tracks)].reduce((n,f)=>n+f.size,0)>80*1024*1024)
-   return {needsLink:true};
+  if(Object.keys(crops).length)info.artwork_crops=crops;
   return {files,tracks,info,black:paper===1,speed:rpm===45?45:33,atlas:idx};
  }
  function reviewFace(k){

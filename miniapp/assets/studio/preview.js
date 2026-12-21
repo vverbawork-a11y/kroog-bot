@@ -570,7 +570,7 @@ function showArtwork(){
  $('#artDone').textContent=has?'Готово':'Оставить белыми';
  $('#swatches').hidden=!editing;
  all('.sw').forEach((b,n)=>b.setAttribute('aria-pressed',n===paper&&!has));
- $('#spec').textContent='JPG, PNG · sRGB · '+(editing?'3800 × 3800':'1300 × 1300')+' px'
+ $('#spec').textContent='JPG, PNG · sRGB · до 1 ГБ на сторону. Рекомендуем от '+(editing?'3800 × 3800':'1300 × 1300')+' px'
 }
 all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
  editing=i;artRequest++;$('#photoNote').textContent='';d.returnValue='';showArtwork();d.showModal();d.scrollTop=0

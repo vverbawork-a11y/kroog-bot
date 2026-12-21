@@ -4,6 +4,7 @@ Artwork is stored beside the persistent SQLite DB, never in public static routes
 Only the Telegram-authenticated manager can download it.
 """
 from contextlib import closing
+import asyncio
 import math
 import json
 import os
@@ -11,6 +12,7 @@ import re
 import shutil
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 from aiohttp import web
@@ -23,12 +25,20 @@ FIELDS = {"sleeve_front", "sleeve_back", "label_a", "label_b"}
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".pdf", ".tif", ".tiff", ".psd", ".ai"}
 AUDIO_FIELDS = {f"audio_{side}_{n:02}" for side in "ab" for n in range(1, 31)}
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".aif", ".aiff", ".flac"}
-MAX_TOTAL = 80 * 1024 * 1024
-MAX_FILE = 20 * 1024 * 1024
+GIB = 1024 ** 3
+MAX_LABEL = GIB            # each face, A and B
+MAX_SLEEVE = GIB           # each face, front and back
+MAX_AUDIO = 2 * GIB        # tracks on both sides together
+DISK_RESERVE = 512 * 1024 ** 2
 MAX_PAYLOAD = 16384
 # Staged orders may also list four designs and up to 60 Unicode track names.
 MAX_MANIFEST = 48 * 1024
+# Even a JSON encoder escaping every astral Unicode character uses at most
+# 12 bytes per code point. The order handler enforces the character limit.
+NOTE_BYTES = 5000 * 12 + 512
 MAX_CHUNK = 768 * 1024
+# Enough full-size requests for the largest order plus delivery retries.
+FULL_CHUNK_BUDGET = math.ceil((2 * MAX_LABEL + 2 * MAX_SLEEVE + MAX_AUDIO) / MAX_CHUNK * 1.25)
 UPLOAD_TTL = 30 * 60
 MAX_PENDING_UPLOADS = 32
 
@@ -124,13 +134,37 @@ def file_info(key, original, mime):
     return original, key + suffix, suffix
 
 
-def check_size(key, size, total):
-    if total > MAX_TOTAL:
-        raise web.HTTPRequestEntityTooLarge(max_size=MAX_TOTAL, actual_size=total,
-            text="Макеты и треки вместе должны занимать до 80 МБ.")
-    if key in FIELDS and size > MAX_FILE:
-        raise web.HTTPRequestEntityTooLarge(max_size=MAX_FILE, actual_size=size,
-            text="Каждый макет должен быть не больше 20 МБ.")
+def check_size(key, size, audio_total=0):
+    if key in AUDIO_FIELDS:
+        if max(size, audio_total) > MAX_AUDIO:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_AUDIO, actual_size=max(size, audio_total),
+                text="Музыка на A и B вместе превышает 2 ГБ. Можно передать треки по ссылке.")
+    elif key in FIELDS:
+        label = key.startswith("label_")
+        limit = MAX_LABEL if label else MAX_SLEEVE
+        if size > limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=size,
+                text="Каждое яблоко должно быть до 1 ГБ." if label else
+                     "Каждая сторона конверта должна быть до 1 ГБ.")
+
+
+def check_space(folder, size):
+    if shutil.disk_usage(folder).free < DISK_RESERVE + size:
+        raise web.HTTPInsufficientStorage(text="На сервере недостаточно места для файлов. Повторите отправку позже.")
+
+
+def apply_crops(data, files):
+    """Keep the original pixels and the same normalised crop as the preview."""
+    crops = data.pop("artwork_crops", {})
+    if not isinstance(crops, dict) or not crops.keys() <= FIELDS.intersection(files):
+        raise web.HTTPBadRequest(text="Проверьте стороны макетов.")
+    for key, crop in crops.items():
+        if (not isinstance(crop, dict) or set(crop) != {"zoom", "dx", "dy"} or
+                any(type(v) not in (int, float) or not -100000 <= v <= 100000 for v in crop.values()) or
+                not 1 <= crop["zoom"] <= 6 or
+                Path(files[key]["stored"]).suffix not in {".jpg", ".jpeg", ".png"}):
+            raise web.HTTPBadRequest(text="Проверьте область кадрирования макета.")
+        files[key]["crop"] = crop
 
 
 def incoming(owner, token):
@@ -150,14 +184,14 @@ def expire_uploads(now):
 def append_chunk(owner, headers, body):
     key = headers.get("X-Upload-Field")
     offset = headers.get("X-Upload-Offset", "")
-    if key not in FIELDS | AUDIO_FIELDS or not re.fullmatch("[0-9]{1,8}", offset) or not body:
+    if key not in FIELDS | AUDIO_FIELDS or not re.fullmatch("[0-9]{1,10}", offset) or not body:
         raise web.HTTPBadRequest(text="Неверная часть файла.")
     if len(body) > MAX_CHUNK:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_CHUNK, actual_size=len(body))
     offset = int(offset)
     folder = incoming(owner, headers.get("X-Upload-Id"))
     path = folder / key
-    check_size(key, offset + len(body), offset + len(body))
+    check_size(key, offset + len(body))
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if not folder.exists():
@@ -178,9 +212,10 @@ def append_chunk(owner, headers, body):
                     if source.read() == body:
                         return size
             raise web.HTTPConflict(text="Нарушена последовательность загрузки. Отправьте заказ ещё раз.")
-        check_size(key, size + len(body), sum(f.stat().st_size for f in folder.iterdir()) + len(body))
-        if shutil.disk_usage(folder).free < MAX_TOTAL + len(body):
-            raise web.HTTPServiceUnavailable(text="Повторите загрузку позже.")
+        if key in AUDIO_FIELDS:
+            audio_total = sum(f.stat().st_size for f in folder.iterdir() if f.name in AUDIO_FIELDS)
+            check_size(key, size + len(body), audio_total + len(body))
+        check_space(folder, len(body))
         with path.open("ab") as output:
             output.write(body)
         os.utime(folder)
@@ -192,7 +227,7 @@ def claim_upload(owner, upload):
         raise web.HTTPBadRequest(text="Проверьте список файлов.")
     folder = incoming(owner, upload.get("id"))
     entries = upload["files"]
-    files, total = {}, 0
+    files, audio_total = {}, 0
     stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=directory()))
     try:
         with closing(database.get_connection()) as db, db:
@@ -209,8 +244,9 @@ def claim_upload(owner, upload):
             size = path.stat().st_size
             if not size or type(entry.get("size")) is not int or size != entry["size"]:
                 raise web.HTTPConflict(text="Файл загружен не полностью. Отправьте заказ ещё раз.")
-            total += size
-            check_size(key, size, total)
+            if key in AUDIO_FIELDS:
+                audio_total += size
+            check_size(key, size, audio_total)
             validate_signature(path, suffix)
             path.rename(stage / name)
             files[key] = {"name": original, "stored": name, "size": size}
@@ -248,8 +284,8 @@ async def receive(request, owner=None):
             raise web.HTTPBadRequest(text="Некорректная заявка.")
         body_size = request.get("body_size", 0)
         if body_size > MAX_PAYLOAD:
-            order = {k: v for k, v in data.items() if k != "upload"}
-            if "upload" not in data or len(json.dumps(order).encode()) > MAX_PAYLOAD:
+            order = {k: v for k, v in data.items() if k not in ("upload", "comment", "extra_contact")}
+            if len(order) == len(data) or len(json.dumps(order).encode()) > MAX_PAYLOAD:
                 raise web.HTTPRequestEntityTooLarge(max_size=MAX_PAYLOAD, actual_size=body_size)
         if "upload" in data:
             files, stage = claim_upload(owner, data.pop("upload"))
@@ -258,7 +294,7 @@ async def receive(request, owner=None):
 
     stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=directory()))
     files = {}
-    total = 0
+    audio_total = 0
     data = None
     try:
         reader = await request.multipart()
@@ -280,8 +316,10 @@ async def receive(request, owner=None):
                 with (stage / name).open("wb") as output:
                     while chunk := await part.read_chunk(size=65536):
                         size += len(chunk)
-                        total += len(chunk)
-                        check_size(key, size, total)
+                        if key in AUDIO_FIELDS:
+                            audio_total += len(chunk)
+                        check_size(key, size, audio_total)
+                        check_space(stage, len(chunk))
                         output.write(chunk)
                 if not size:
                     raise web.HTTPBadRequest(text="Прикреплён пустой файл.")
@@ -324,3 +362,46 @@ def stored_file(order_id, manifest, field):
     if not result.is_file():
         raise web.HTTPNotFound(text="Файл макета не найден.")
     return result, entry.get("name", field)
+
+
+class _ZipBuffer:
+    """Non-seekable output so ZIP entries can be sent before the directory."""
+    def __init__(self):
+        self.data = bytearray()
+
+    def write(self, block):
+        self.data.extend(block)
+        return len(block)
+
+    def flush(self):
+        pass
+
+    def drain(self):
+        chunk, self.data = self.data, bytearray()
+        return chunk
+
+
+async def side_archive(request, order_id, manifest, side, number):
+    """Manager-only, lossless tracks in cutting order. No public links or temporary copies."""
+    keys = sorted(k for k in AUDIO_FIELDS if k.startswith(f"audio_{side}_") and k in manifest)
+    if not keys:
+        raise web.HTTPNotFound(text="На этой стороне нет треков.")
+    sources = [stored_file(order_id, manifest, key) for key in keys]
+    headers = {"Content-Type": "application/zip", "Cache-Control": "private, no-store",
+               "X-Content-Type-Options": "nosniff",
+               "Content-Disposition": f'attachment; filename="KROOG_{number}_{side.upper()}.zip"'}
+    response = web.StreamResponse(headers=headers)
+    await response.prepare(request)
+    if request.method != "HEAD":
+        buffer = _ZipBuffer()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_STORED) as archive:
+            for key, (path, name) in zip(keys, sources):
+                safe_name = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", name)
+                entry = f"{side.upper()}{key[-2:]} {safe_name}"
+                with path.open("rb") as source, archive.open(entry, "w", force_zip64=True) as target:
+                    while block := await asyncio.to_thread(source.read, 512 * 1024):
+                        target.write(block)
+                        await response.write(buffer.drain())
+        await response.write(buffer.drain())
+    await response.write_eof()
+    return response

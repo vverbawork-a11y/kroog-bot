@@ -127,6 +127,38 @@ class BuilderBrowserTest(unittest.TestCase):
     def test_artwork_audio_and_recovery(self):
         self.run_shop(TEST)
 
+    def test_order_files_and_support(self):
+        self.run_shop(r"""
+const originalFetch=window.fetch;
+const order={id:4,user_id:11,total:13000,quantity:2,color:"Чёрный",stage:"pending",durations:["3:12",null],
+ comment:"<em>Оставить паузу</em>",extra_contact:"@example",files:{audio_a_01:{name:"one.wav"}}};
+window.fetch=(url,options)=>url==="/api/orders/4"?Promise.resolve(Response.json(order)):originalFetch(url,options);
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ const result=t=>fetch("/result",{method:"POST",body:t});
+ try{
+   for(let i=0;i<120&&el("boot");i++)await new Promise(r=>setTimeout(r,60));
+   document.querySelector("header .support-open").click();
+   check(el("supportDialog").open&&el("supportDialog").querySelector("a[href^='mailto:']"),"support");
+   el("supportClose").click();
+   el("orderComment").value="🎵".repeat(5001);
+   el("orderComment").oninput();
+   check(el("commentCount").textContent==="5000 / 5000"&&Array.from(el("orderComment").value).length===5000,"note");
+   await detail(4);
+   const get=k=>document.querySelector('[data-file="'+k+'"]');
+   check(document.querySelectorAll(".order-downloads button").length===6,"files");
+   check(!get("audio_a").disabled&&get("audio_a").textContent.includes("3:12")&&get("audio_b").disabled,"audio");
+   check(!el("receipt").textContent.includes("треклист позже")&&!el("receiptFiles").querySelector("em"),"text");
+   check(!el("receiptFiles").querySelector("a[href*='lknpd']"),"unpaid");
+   order.files.audio_a_02={name:"two.wav"};order.paid=true;order.pickup=true;
+   await detail(4);
+   check(get("audio_a").textContent.includes("ZIP")&&el("receiptFiles").querySelector("a[href*='lknpd']"),"zip and receipt");
+   result("ok");
+ }catch(e){result(String(e))}
+});
+""", owner=True)
+
     def test_cdek_settings(self):
         self.run_shop(r"""
 const originalFetch=window.fetch;

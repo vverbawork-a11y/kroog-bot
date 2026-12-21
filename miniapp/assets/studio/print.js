@@ -37,18 +37,34 @@ function bounds(s){
  s.y=Math.max(0,Math.min(h-n,(h-n)/2+s.dy*n));s.dy=(s.y-(h-n)/2)/n;s.n=n;
 }
 const enc=new TextEncoder(), bytes=t=>enc.encode(t),icc=Uint8Array.from(atob('AAACTGxjbXMEQAAAbW50clJHQiBYWVogB+oADAASABUAIgA6YWNzcEFQUEwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPbWAAEAAAAA0y1sY21zAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAALZGVzYwAAAQgAAAA2Y3BydAAAAUAAAABMd3RwdAAAAYwAAAAUY2hhZAAAAaAAAAAsclhZWgAAAcwAAAAUYlhZWgAAAeAAAAAUZ1hZWgAAAfQAAAAUclRSQwAAAggAAAAgZ1RSQwAAAggAAAAgYlRSQwAAAggAAAAgY2hybQAAAigAAAAkbWx1YwAAAAAAAAABAAAADGVuVVMAAAAaAAAAHABzAFIARwBCACAAYgB1AGkAbAB0AC0AaQBuAABtbHVjAAAAAAAAAAEAAAAMZW5VUwAAADAAAAAcAE4AbwAgAGMAbwBwAHkAcgBpAGcAaAB0ACwAIAB1AHMAZQAgAGYAcgBlAGUAbAB5WFlaIAAAAAAAAPbWAAEAAAAA0y1zZjMyAAAAAAABDEIAAAXe///zJQAAB5MAAP2Q///7of///aIAAAPcAADAblhZWiAAAAAAAABvoAAAOPUAAAOQWFlaIAAAAAAAACSfAAAPhAAAtsNYWVogAAAAAAAAYpcAALeHAAAY2XBhcmEAAAAAAAMAAAACZmYAAPKnAAANWQAAE9AAAApbY2hybQAAAAAAAwAAAACj1wAAVHsAAEzNAACZmgAAJmYAAA9c'),c=>c.charCodeAt(0));
-function stream(opts,b){return new Blob(['<< '+opts+' /Length '+b.length+' >>\nstream\n',b,'\nendstream'])}
+function stream(opts,b){return new Blob(['<< '+opts+' /Length '+(b.size??b.length)+' >>\nstream\n',b,'\nendstream'])}
 async function raster(s){
- bounds(s);const w=Math.min(4000,Math.max(1,Math.floor(s.n))),c=document.createElement('canvas');c.width=c.height=w;
- if(!w)throw Error('Слишком сильное увеличение');
- const g=c.getContext('2d',{alpha:false,willReadFrequently:true,colorSpace:'srgb'});g.fillStyle='white';g.fillRect(0,0,w,w);g.imageSmoothingQuality='high';g.drawImage(s.im,s.x,s.y,s.n,s.n,0,0,w,w);
- const cs=new CompressionStream('deflate'),out=new Response(cs.readable).arrayBuffer(),writer=cs.writable.getWriter();
- for(let y=0;y<w;y+=96){
- const rgba=g.getImageData(0,y,w,Math.min(96,w-y)).data,rgb=new Uint8Array(rgba.length*.75);
- for(let i=0,j=0;i<rgba.length;i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2]}
- await writer.write(rgb)}
- await writer.close();c.width=c.height=1;
- return stream('/Type /XObject /Subtype /Image /ColorSpace [/ICCBased 5 0 R] /Width '+w+' /Height '+w+' /BitsPerComponent 8 /Filter /FlateDecode',new Uint8Array(await out))
+ // Render the same crop in small tiles to avoid a full-size square canvas.
+ bounds(s);
+ const w=Math.max(1,Math.floor(s.n)),c=document.createElement('canvas');
+ c.width=Math.min(w,4096);c.height=Math.min(w,64);
+ const g=c.getContext('2d',{alpha:false,willReadFrequently:true,colorSpace:'srgb'});
+ g.fillStyle='white';g.imageSmoothingQuality='high';
+ const cs=new CompressionStream('deflate'),out=new Response(cs.readable).blob(),writer=cs.writable.getWriter();
+ try{
+  for(let y=0;y<w;y+=c.height){
+   const height=Math.min(c.height,w-y),rgb=new Uint8Array(w*height*3);
+   for(let x=0;x<w;x+=c.width){
+    const width=Math.min(c.width,w-x);
+    g.fillRect(0,0,width,height);
+    g.drawImage(s.im,s.x,s.y,s.n,s.n,-x,-y,w,w);
+    const rgba=g.getImageData(0,0,width,height).data;
+    for(let row=0,i=0;row<height;row++){
+     let j=(row*w+x)*3;
+     for(let p=0;p<width;p++,i+=4){rgb[j++]=rgba[i];rgb[j++]=rgba[i+1];rgb[j++]=rgba[i+2]}
+    }
+   }
+   await writer.write(rgb)
+  }
+  await writer.close();
+  return stream('/Type /XObject /Subtype /Image /ColorSpace [/ICCBased 5 0 R] /Width '+w+' /Height '+w+' /BitsPerComponent 8 /Filter /FlateDecode',await out)
+ }catch(error){await writer.abort().catch(()=>{});await out.catch(()=>{});throw error}
+ finally{c.width=c.height=1}
 }
 function circle(x,y,r){
  let k=r*.55228474983;
