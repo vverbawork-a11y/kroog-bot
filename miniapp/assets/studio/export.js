@@ -6,10 +6,10 @@ function rectangleImage(g,item,x,y,w,factor){
  if(!item)return;
  const n=w*factor;g.drawImage(item.thumb,x-n/2,y-n/2,n,n)
 }
-function renderProduct(pixelSize){
+function renderProduct(pixelSize,face=side,mode=kit){
  const work=document.createElement('canvas'),g=work.getContext('2d',{alpha:false});
  work.width=work.height=pixelSize;
- const inside=kit===2,both=kit===1,front=side===0,show=!!kit,plain=!art[1].some(Boolean);
+ const inside=mode===2,both=mode===1,front=face===0,show=!!mode,plain=!art[1].some(Boolean);
  const direction=front?1:-1;
  const r=(both?.246:inside?.402:.423)*pixelSize,x=(.5+(both?direction*.197:0))*pixelSize,y=pixelSize*.5;
  const w=(both?.513:.84)*pixelSize,cx=(.5-(both?direction*.188:0))*pixelSize;
@@ -42,7 +42,7 @@ function renderProduct(pixelSize){
  }
  const shine=g.createConicGradient(-Math.PI*.75,x,y);
  for(const [a,t] of [[0,0],[25,.067],[34,.169],[42,.067],[62,0],[116,0],[144,.078],[170,0],[193,0],[203,.067],[214,.169],[222,.067],[246,0],[296,0],[324,.094],[346,0],[360,0]])shine.addColorStop(a/360,'rgba(255,255,255,'+t+')');
- const texture=boards[side],apple=art[0][side],cover=art[1][side];
+ const texture=boards[face],apple=art[0][face],cover=art[1][face];
  const boardColor=plain&&paper?'#1b191e':'#fffeff';
  const sleeve=document.createElement('canvas');sleeve.width=sleeve.height=pixelSize;
  if(show){

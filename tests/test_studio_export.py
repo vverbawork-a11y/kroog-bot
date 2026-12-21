@@ -39,7 +39,7 @@ assert.deepEqual(picked,[1,0]);
         self.run_js(r"""
 const src=read('preview.js'),art=[[null,null],[null,null]];
 let side=0,kit=0,targetYaw=0,editing=0;
-const noop=()=>{},ui=noop,showArtwork=noop,resetZoom=noop,stopTurn=noop,stopPlayback=noop;
+const noop=()=>{},saveSoon=noop,ui=noop,showArtwork=noop,resetZoom=noop,stopTurn=noop,stopPlayback=noop;
 const rotate=angle=>{side=angle/180},copy={},$=()=>copy;
 const section=(a,b)=>src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
 eval(section('function artworkSummary(', 'function updateArtButtons(')+
@@ -63,6 +63,19 @@ assert.deepEqual(art[1],[cover,cover]);
 applyFace(1,null);applyFace(0,null);
 assert.equal(kit,2);
 assert.deepEqual(art[0],[null,label]);
+""")
+
+    def test_track_moves_keep_selected_track(self):
+        self.run_js(r"""
+const src=read('studio.js');
+eval(src.slice(src.indexOf('function moveTrack('),src.indexOf('function dragHandle('))+
+     'globalThis.move=moveTrack;');
+const q=['a','b','c','d'];
+assert.equal(move(q,0,3,'b'),0);
+assert.deepEqual(q,['b','c','d','a']);
+assert.equal(move(q,3,1,'a'),1);
+assert.deepEqual(q,['b','a','c','d']);
+assert.equal(move(q,2,2,'a'),1);
 """)
 
     def test_preview_geometry(self):

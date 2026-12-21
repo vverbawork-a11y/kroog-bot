@@ -44,7 +44,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-20-86"
+RELEASE = "2026-12-21-87"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -1580,7 +1580,23 @@ def builder_module():
     markup = "<style>" + style + "</style>" + body.split("<script", 1)[0]
     sources = [(folder / (name + ".js")).read_text(encoding="utf-8")
                for name in ("print", "preview", "studio", "export", "bridge")]
-    return ("export function createStudio(host, config){\n"
+    return ("""function draftOperation(key,remove){
+  return new Promise((resolve,reject)=>{
+    const req=indexedDB.open('KroogPreview',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('projects');
+    req.onerror=()=>reject(req.error);
+    req.onsuccess=()=>{
+      const db=req.result,tx=db.transaction('projects',remove?'readwrite':'readonly');
+      const store=tx.objectStore('projects'),check=remove?store.delete(key):store.count(key);
+      tx.oncomplete=()=>resolve(check.result>0);
+      tx.onabort=()=>reject(tx.error);
+      db.close()
+    }
+  })
+}
+export function hasDraft(key){return draftOperation(key,false)}
+export function deleteDraft(key){return draftOperation(key,true)}
+""" + "export function createStudio(host, config){\n"
             "const mount={...config,root:host.shadowRoot||host.attachShadow({mode:'open'})};\n"
             "mount.root.innerHTML=" + json.dumps(markup, ensure_ascii=False) + ";\n"
             + "\n;\n".join(sources) + "\nreturn studioAPI;\n}").encode()

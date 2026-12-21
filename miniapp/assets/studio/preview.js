@@ -410,7 +410,7 @@ for(const i of order){
     return
    }
    if(catalog.open&&(!embedded||embedded.available(i)))catalog.close();
-   choose(i)
+   choose(i);saveSoon()
   };
   el.append(b)
  }
@@ -554,7 +554,10 @@ function showArtwork(){
   thumb.style.backgroundImage=pic?'url('+pic.src+')':'none';
   thumb.classList.toggle('filled',!!pic);
   btn.querySelector('b').textContent=artNames[editing][k];
-  btn.querySelector('small').textContent=pic?'Изменить':'Добавить'
+  const action=pic?'Изменить':'Добавить',input=btn.querySelector('input'),change=btn.querySelector('button');
+  btn.querySelector('small').textContent=action;
+  input.hidden=!!pic;change.hidden=!pic;
+  (pic?change:input).setAttribute('aria-label',action+' · '+artNames[editing][k])
  });
  copy.hidden=!has||row.every(Boolean);
  copy.textContent=editing?(row[0]?'Скопировать на оборот':'Скопировать на лицо'):
@@ -566,7 +569,7 @@ function showArtwork(){
  $('#spec').textContent='JPG, PNG · sRGB · '+(editing?'3800 × 3800':'1300 × 1300')+' px'
 }
 all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
- editing=i;artRequest++;d.returnValue='';showArtwork();d.showModal();d.scrollTop=0
+ editing=i;artRequest++;$('#photoNote').textContent='';d.returnValue='';showArtwork();d.showModal();d.scrollTop=0
 });
 function setArtwork(k,im){
  art[editing][k]=im;
@@ -574,7 +577,7 @@ function setArtwork(k,im){
  else if(kit!==2||art[1].some(Boolean))kit=0;
  if(side!==k)stopPlayback();
  stopTurn();targetYaw=k*180;rotate(targetYaw);
- resetZoom();ui();showArtwork()
+ resetZoom();ui();showArtwork();saveSoon()
 }
 $('#copy').onclick=()=>{
  const row=art[editing],k=row[0]?1:0;
@@ -582,7 +585,7 @@ $('#copy').onclick=()=>{
 };
 all('.sw').forEach((b,i)=>b.onclick=()=>{
  if(art[1].some(Boolean)&&!confirm('Заменить обложку и оборот на стандартный конверт с окнами?'))return;
- paper=i;art[1].fill(null);kit=2;resetZoom();ui();d.close('sleeve')
+ paper=i;art[1].fill(null);kit=2;resetZoom();ui();saveSoon();d.close('sleeve')
 });
 $('#close').onclick=()=>d.close();
 $('#artDone').onclick=()=>d.close(editing?'sleeve':'label');

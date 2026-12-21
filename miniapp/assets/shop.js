@@ -109,7 +109,7 @@ function drawExtras(){
     input.oninput=()=>{line.quantity=input.valueAsNumber;};
     const step=delta=>{delta>0?input.stepUp():input.stepDown();input.dispatchEvent(new Event("input",{bubbles:true}));};
     counter.append(button("−",()=>step(-1)),input,button("+",()=>step(1)));
-    const remove=button("Убрать",()=>{extras=extras.filter(x=>x!==line);requestId=null;drawExtras();prices();});
+    const remove=button("Убрать",()=>{extras=extras.filter(x=>x!==line);requestId=null;drawExtras();prices();builder?.saveSoon();});
     row.append(name,counter,remove);$("extraColors").append(row);
   }
   $("addColor").hidden=!catalog.colors.some(c=>c.stock>0&&c.id!==color.id&&!extras.some(x=>x.color===c.id));
@@ -357,7 +357,7 @@ function choose(c, fromClick=false) {
   $("colors").hidden=!choosing;
   $("colorHeading").hidden=!choosing;
   $("stockHint").hidden=!choosing;
-  color = c;
+  color = c;showResume();
   for (const b of $("colors").children) b.setAttribute("aria-pressed",String(Number(b.dataset.id)===c.id));
   $("qty").max = c.stock;
   if(entering&&!extras.length)$("qty").value=1;
@@ -366,7 +366,8 @@ function choose(c, fromClick=false) {
   prices();
   syncBuilder();
   if(!choosing&&!$("builderStep").hidden)mountBuyer();
-  if(choosing)studioModule().catch(()=>{});
+  if(choosing)studioModule().then(checkResume).catch(()=>{});
+  else if(fromClick&&builder&&!resuming&&(!entering||!hasRecovery))builder.saveSoon();
   if (fromClick) {
     requestAnimationFrame(()=>{
       // Form replaces the catalogue at the same scroll position, not below it.
@@ -472,7 +473,7 @@ async function load() {
     choose(existing);
   }
   else {
-    color=null;choosing=true;setStep(false);
+    color=null;choosing=true;showResume();setStep(false);
     $("colors").hidden=false;$("colorHeading").hidden=false;$("form").hidden=true;
     $("stockHint").hidden=false;
     $("colors").hidden=false;
@@ -678,7 +679,7 @@ const orderGuide=(()=>{
       [studio("#label"),"Яблоки","Добавь картинки для A и B в одном окне. Без макетов этикетки останутся белыми."],
       [studio("#sleeve"),"Обложка","Загрузи лицо и оборот или выбери белый либо чёрный конверт с окном."],
       [studio("#musicA"),"Музыка на A","Нажми и выбери один или несколько треков. Под кнопкой видно, сколько времени осталось."],
-      [studio("#musicB"),"Музыка на B","Добавь треки на вторую сторону. Переворачивать пластинку не нужно."],
+      [studio("#musicB"),"Музыка на B","Добавь треки на вторую сторону."],
       [$("firstColor"),"Тираж","Укажи количество пластинок. Если нужна одна, оставь как есть."],
       [$("toDelivery"),"Проверь стоимость","Перейди к доставке. До отправки заказа можно вернуться и изменить макеты."]
     ];
@@ -761,7 +762,7 @@ const orderGuide=(()=>{
   function mount(node){
     if(root===node)return;
     root=node;
-    const btn=studio("#howTo");btn.hidden=false;btn.onclick=()=>start(btn);
+    const btn=studio("#howTo");btn.hidden=false;btn.onclick=()=>{btn.classList.remove("invite");start(btn)};
     observer.observe(root,{subtree:true,attributes:true,attributeFilter:["open"]});
     for(const id of ["artChoice","tunes","speed","catalog"]){
       studio("#"+id).addEventListener("close",()=>{
@@ -898,6 +899,69 @@ function changeStock(atlas,label,sleeve){
   }
   $("buildStatus").textContent="";prices();
 }
+// The last edit is local to this browser. Never persist checkout or contact fields.
+let hasRecovery=false,resuming=false;
+function recoveryKey(){
+ if(website)return "auto:web";
+ try{
+  const user=tg?.initDataUnsafe?.user||JSON.parse(new URLSearchParams(tg.initData).get("user"));
+  return user?.id?"auto:tg:"+user.id:null
+ }catch{return null}
+}
+function showResume(value=hasRecovery){
+ hasRecovery=value;
+ $("resumeBuild").hidden=!hasRecovery||!choosing||!color||!!picking;
+}
+async function checkResume(module){
+ if(!recoveryKey())return;
+ try{showResume(await module.hasDraft(recoveryKey()))}catch{}
+}
+$("resumeBuild").onclick=()=>{
+ if(!color||resuming||preparing)return;
+ resuming=true;$("resumeBuild").disabled=true;
+ choose(color,true)
+};
+function restoreItems(items,atlas){
+ const wanted=catalogStock(atlas),first=wanted?.stock>0?wanted:color;
+ const used=new Set([first.id]);
+ let adjusted=first!==wanted;
+ function count(c,n){
+  if(Number.isInteger(n)&&n>=1&&n<=c.stock)return n;
+  adjusted=true;return 1
+ }
+ $("qty").value=count(first,items?.[0]?.quantity??1);
+ $("qty").max=first.stock;
+ extras=[];
+ for(const item of items?.slice(1)||[]){
+  const c=catalog.colors.find(x=>x.id===item.color);
+  if(!c||!c.stock||used.has(c.id)){adjusted=true;continue}
+  used.add(c.id);extras.push({color:c.id,quantity:count(c,item.quantity)})
+ }
+ drawExtras();prices();requestId=null;
+ return {atlas:stockIndex(first),adjusted}
+}
+function showReview(design){
+ const area=$("orderReview");area.replaceChildren();
+ for(const k of [0,1]){
+  const face=k?"B":"A",duration=design.info[k?"duration_b":"duration_a"];
+  const section=document.createElement("section"),pair=document.createElement("figure");
+  const heading=document.createElement("strong"),audio=document.createElement("small");
+  heading.textContent="Сторона "+face;
+  audio.textContent=duration?(design.info.audio_link?"В макете · ":"Музыка · ")+duration:design.info.audio_link?"По ссылке":"Без музыки";
+  try{
+   builder.reviewFace(k).forEach((canvas,i)=>{
+    canvas.setAttribute("role","img");
+    canvas.setAttribute("aria-label",i?(k?"Оборот конверта":"Лицо конверта"):"Пластинка "+face);
+    pair.append(canvas)
+   });
+   section.append(pair)
+  }catch{ /* Keep the summary available without canvas support. */ }
+  section.append(heading,audio);area.append(section)
+ }
+}
+function mirrorTotal(){$("reviewAmount").textContent=$("total").textContent}
+new MutationObserver(mirrorTotal).observe($("total"),{childList:true,subtree:true,characterData:true});
+
 async function mountBuyer(){
   const node=$("studioHost"),next=$("toDelivery");
   try{
@@ -905,7 +969,7 @@ async function mountBuyer(){
       next.disabled=true;$("buildStatus").textContent="Загружаем конструктор…";
       const {createStudio}=await studioModule();
       if(choosing||!color||builder)return;
-      builder=createStudio(node,{atlas:stockIndex(color),
+      builder=createStudio(node,{atlas:stockIndex(color),autoKey:recoveryKey(),items:lines,restoreItems,resume:showResume,
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
         available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,
         stockOrder:()=>catalog.colors.filter(c=>c.stock>0).concat(catalog.colors.filter(c=>c.stock<=0)).map(stockIndex),
@@ -914,21 +978,29 @@ async function mountBuyer(){
       builder.availability();builder.choose(stockIndex(color));
     }
     orderGuide.mount(node.shadowRoot);
+    if(resuming){
+      next.disabled=true;node.inert=true;
+      try{await builder.resume()}
+      catch{$("buildStatus").textContent="Не удалось открыть автосохранение. Попробуй ещё раз из «Черновика».";next.disabled=false;return}
+      finally{node.inert=false;resuming=false;$("resumeBuild").disabled=false}
+    }
     $("buildStatus").textContent="";next.disabled=false;
   }catch(error){
+    resuming=false;$("resumeBuild").disabled=false;
     $("buildStatus").textContent="Не удалось загрузить конструктор. ";
     $("buildStatus").append(button("Повторить",mountBuyer));
     next.disabled=true;
   }
 }
 $("toDelivery").onclick=async()=>{
-  if(!builder||preparing||busy||choosing)return;
+  if(!builder||preparing||resuming||busy||choosing)return;
   if(!$("form").reportValidity())return;
   if($("studioHost").shadowRoot.querySelector("dialog[open]"))return;
   preparing=true;
   $("studioHost").inert=true;$("toDelivery").disabled=$("addColor").disabled=true;
   $("buildStatus").textContent="Готовим заказ…";
   try{
+    builder.flushAuto();
     const design=await builder.apply();
     $("buildStatus").textContent="";
     if(!design||choosing||document.body.dataset.panel!=="shop")return;
@@ -939,7 +1011,7 @@ $("toDelivery").onclick=async()=>{
     }
     if(design.atlas!==stockIndex(color)||!availableStock(design.atlas))throw Error("Проверьте выбранный цвет.");
     if(!$("form").reportValidity())return;
-    prepared=design;requestId=null;
+    prepared=design;requestId=null;showReview(design);
     const music=Object.keys(design.tracks).length;
     $("orderRecap").textContent=[
       lines().map(x=>catalog.colors.find(c=>c.id===x.color).name+" × "+x.quantity).join(", ")+" · "+(design.speed===45?"45":"33⅓")+" RPM",
@@ -974,7 +1046,7 @@ async function artBlob(id,key){
   return response.blob();
 }
 $("form").addEventListener("reset",()=>{
-  prepared={files:{},black:false};builder?.reset();setStep(false);
+  prepared={files:{},black:false};$("orderReview").replaceChildren();builder?.reset();setStep(false);
 });
 $("studioBack").onclick=()=>studioDialog.close();
 let pdfEpoch=0,pdfURL="";
@@ -1078,6 +1150,7 @@ $("rpmFaqLink").onclick=()=>{
 };
 $("form").oninput=event=>{
   if(event.target.id==="studioHost")return;
+  if($("builderStep").contains(event.target))builder?.saveSoon();
   requestId=null;promoEpoch++;
   if(["contact","mailCode","orderConsent","captchaInput"].includes(event.target.id))return;
 
@@ -1085,8 +1158,8 @@ $("form").oninput=event=>{
   if(!activePromo) $("promoMessage").textContent="";
   prices();
 };
-$("minus").onclick=()=>{$("qty").stepDown();requestId=null;prices();};
-$("plus").onclick=()=>{$("qty").stepUp();requestId=null;prices();};
+$("minus").onclick=()=>{$("qty").stepDown();requestId=null;prices();builder?.saveSoon();};
+$("plus").onclick=()=>{$("qty").stepUp();requestId=null;prices();builder?.saveSoon();};
 $("form").onsubmit=async e=>{
   e.preventDefault();if (!color || busy) return;
   if($("checkoutStep").hidden)return $("toDelivery").click();
@@ -1523,7 +1596,7 @@ async function detail(id) {
     try {await api("orders/"+id+"/cancel",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
 }
-async function openShop(){stopPick();extras=[];$("qty").value=1;choosing=true;$("form").hidden=true;setStep(false);display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
+async function openShop(){builder?.flushAuto();stopPick();extras=[];$("qty").value=1;choosing=true;$("form").hidden=true;setStep(false);display("shop");try{await load();}catch(e){$("status").textContent=e.message;}}
 $("changeColor").onclick=openShop;
 $("shopNav").onclick=()=>{
   if(!choosing&&!$("form").hidden&&document.body.dataset.panel!=="shop"){display("shop");return;}
@@ -1805,12 +1878,19 @@ async function showProfile(promptLogin=true){
   }catch(e){$("profileSummary").textContent=e.message;}
 };
 $("profileNav").onclick=()=>showProfile();
+async function discardRecovery(){
+  try{
+    if(builder)await builder.clearAuto();
+    else await (await studioModule()).deleteDraft(recoveryKey())
+  }catch{/* Logout still needs to finish if storage is unavailable. */}
+}
 $("profileLogout").onclick=async()=>{
   if(!website)return;
   $("profileLogout").disabled=true;
   $("logoutStatus").textContent="";
   try{
     await api("logout",{});
+    await discardRecovery();
     $("profile").hidden=true;
     try{localStorage.setItem("kroog.logout",String(Date.now()));}catch{}
     location.replace("/?profile=guest");
@@ -1821,7 +1901,7 @@ $("profileLogout").onclick=async()=>{
 };
 if(website){
   window.addEventListener("storage",e=>{
-    if(e.key==="kroog.logout")location.reload();
+    if(e.key==="kroog.logout")discardRecovery().finally(()=>location.reload());
   });
   window.addEventListener("pageshow",e=>{if(e.persisted)location.reload();});
 }

@@ -1,0 +1,138 @@
+"""Exercise the actual shop in a clean browser profile with a loopback-only fake API."""
+import json
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
+
+import shop
+
+CHROME = shutil.which("google-chrome") or shutil.which("chromium")
+BOOT = """
+window.Telegram={WebApp:{initData:'test',initDataUnsafe:{user:{id:12345}}}};
+window.confirm=()=>true;
+window.setupPickup=()=>({close(){}});
+"""
+TEST = r"""
+window.addEventListener('load',async()=>{
+ const el=id=>document.getElementById(id);
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<150;i++){if(fn())return;await wait(60)}throw Error('timeout '+fn)}
+ const result=t=>fetch('/result',{method:'POST',body:t});
+ try{
+  await until(()=>!el('boot'));
+  const resume=location.search==='?resume';
+  if(resume){
+   await until(()=>!el('resumeBuild').hidden);
+   el('resumeBuild').click()
+  }else document.querySelector('.tile[data-id="1"]').click();
+  await until(()=>!el('toDelivery').disabled);
+  const root=el('studioHost').shadowRoot,sel=s=>root.querySelector(s),click=s=>sel(s).click();
+  const send=(input,files)=>{
+   const dt=new DataTransfer();
+   for(const f of files)dt.items.add(f);
+   input.files=dt.files;
+   for(const event of ['input','change'])input.dispatchEvent(new Event(event,{bubbles:true}))
+  };
+  const upload=async(opt,k,path)=>{
+   click(opt);
+   const img=await (await fetch(path)).blob();
+   send(root.querySelectorAll('.facePick input')[k],[new File([img],'image.jpg',{type:img.type})]);
+   await until(()=>sel('#crop').open);
+   click('#apply');await until(()=>!sel('#crop').open);click('#artDone')
+  };
+  const wav=n=>{
+   const bytes=new Uint8Array(44+16000*n),v=new DataView(bytes.buffer);
+   const ascii=(i,t)=>bytes.set(new TextEncoder().encode(t),i);
+   ascii(0,'RIFF');ascii(8,'WAVEfmt ');ascii(36,'data');
+   for(const [i,x] of [[4,bytes.length-8],[16,16],[24,8000],[28,16000],[40,bytes.length-44]])v.setUint32(i,x,true);
+   for(const [i,x] of [[20,1],[22,1],[32,2],[34,16]])v.setUint16(i,x,true);
+   return new File([bytes],n+'.wav',{type:'audio/wav'})
+  };
+  const order=()=>[...root.querySelectorAll('#list .track button:first-child')].map(b=>b.textContent.trim().split(' ').pop()).join();
+  if(!resume){
+   await upload('#label',1,'/assets/studio/lines.jpg');
+   await upload('#sleeve',0,'/assets/supplier/31.jpg');
+   el('plus').click();click('#rate');click('[data-speed="45"]');
+   sel('#tracks').click=()=>{};click('#musicA');send(sel('#tracks'),[1,2,3].map(wav));
+   await until(()=>!sel('#add').disabled);
+   check(order()==='1.wav,2.wav,3.wav','added '+order());
+   sel('.moveTrack').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+   check(order()==='2.wav,1.wav,3.wav','reordered '+order());
+   click('#tunes [data-close]');
+   await builder.flushAuto();
+   check(!sel('#autosaveNote').textContent,'save failed');
+   location.replace('/?resume');return
+  }
+  check(sel('#label small').textContent==='Только B','label');
+  check(sel('#sleeve small').textContent==='Только лицо','cover');
+  check(el('qty').value==='2'&&sel('#rate').textContent==='45','quantity and speed');
+  click('#musicA');check(order()==='2.wav,1.wav,3.wav','restored '+order());
+  click('#tunes [data-close]');
+  el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
+  check(el('orderReview').querySelectorAll('canvas').length===4,'four thumbnails');
+  check(el('orderReview').textContent.includes('0:10'),'duration');
+  check(el('reviewAmount').textContent===el('total').textContent,'total');
+  result('ok')
+ }catch(e){result(String(e)+' '+el('buildStatus').textContent+' '+el('status').textContent)}
+});
+"""
+
+
+@unittest.skipUnless(CHROME, "headless Chrome required")
+class BuilderBrowserTest(unittest.TestCase):
+    def test_artwork_audio_and_recovery(self):
+        results = queue.Queue()
+        html = (shop.APP / 'index.html').read_text(encoding="utf-8")
+        start = html.index('<script>window.addEventListener("load",()=>{const s=')
+        html = html[:start] + '<script>' + BOOT + TEST + '</script>' + html[html.index('<link rel="stylesheet" media="print"'):]
+        assets = {"/": (html.encode(), "text/html"), "/assets/builder.js": (shop.builder_module(), "text/javascript")}
+        for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
+            mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
+            assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)
+        data = {"catalog": dict(admin=False, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
+                stock=10, price=5000)], codes=[], contact="@test", sleeve=1000, label=500, rush=25, email_verified=True),
+                "quote": dict(total=13000, reserve_hours=24)}
+        for path, obj in data.items():
+            assets["/api/"+path] = (json.dumps(obj).encode(), "application/json")
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                body, mime = assets.get(urlsplit(self.path).path, (b'', 'text/plain'))
+                self.send_response(200 if body else 404)
+                self.send_header('Content-Type', mime+'; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.send_header("Content-Security-Policy", "default-src 'self' 'unsafe-inline' blob: data:")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_POST(self):
+                if self.path == '/result':
+                    results.put(self.rfile.read(int(self.headers['Content-Length'])).decode())
+                self.send_response(204)
+                self.end_headers()
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, tempfile.TemporaryDirectory() as profile:
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            proc = subprocess.Popen([CHROME, '--headless', '--no-first-run', '--disable-background-networking',
+                                     '--window-size=390,810', '--user-data-dir='+profile,
+                                     'http://127.0.0.1:'+str(server.server_port)+'/'],
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                try:
+                    result = results.get(timeout=38)
+                except queue.Empty:
+                    self.fail("Chrome exited early" if proc.poll() is not None else "No result from test page")
+                self.assertEqual(result, 'ok')
+            finally:
+                proc.terminate()
+                proc.communicate(timeout=10)
+                server.shutdown()

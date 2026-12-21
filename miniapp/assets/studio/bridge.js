@@ -81,12 +81,20 @@ const studioAPI=(()=>{
    return {needsLink:true};
   return {files,tracks,info,black:paper===1,speed:rpm===45?45:33,atlas:idx};
  }
+ function reviewFace(k){
+  // Separate views keep the whole label and the sleeve visible.
+  const disc=renderProduct(360,k,0),sleeve=renderProduct(360,k,2);
+  disc.paint(0);sleeve.paint(0);
+  return [disc.work,sleeve.work]
+ }
  function reset(){
+  clearAuto();
   stopPlayback();stopTurn();resetZoom();edit=null;
   for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultCut()}
   askLink=false;$('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
  }
- return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback};
+ return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback,reviewFace,
+  saveSoon,flushAuto,clearAuto,resume:()=>loadProject(autoKey)};
 })();
 
 if(!embedded)window.printStudio=studioAPI;

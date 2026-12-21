@@ -13,13 +13,28 @@ speeds.forEach((b,j)=>b.onclick=()=>{
   $('#speedNote').textContent='На стороне '+faceName(full)+' уже '+clock(sideSeconds(full))+'. Для '+b.textContent+' нужно убрать '+clock(sideSeconds(full)-sideLimit(next))+'.';
   return
  }
- rpm=next;refreshSpeed();if(running)drive(true);$('#speed').close()
+ rpm=next;refreshSpeed();saveSoon();if(running)drive(true);$('#speed').close()
 });
 $('#rate').onclick=()=>{$('#speedNote').textContent='';$('#speed').showModal()};
 // Keep the source file and the exact crop. Only the preview is downsampled.
+function readImage(url){
+ return new Promise((ok,fail)=>{
+  const im=new Image(),timer=setTimeout(()=>fail(Error('timeout')),18000);
+  im.onload=()=>{clearTimeout(timer);ok(im)};
+  im.onerror=()=>{clearTimeout(timer);fail(Error('format'))};
+  im.src=url
+ })
+}
 async function imageOf(file){
- const im=new Image(),url=URL.createObjectURL(file);
- try{im.src=url;await im.decode();return im}finally{URL.revokeObjectURL(url)}
+ let url;
+ try{url=URL.createObjectURL(file);return await readImage(url)}
+ catch{
+  const source=await new Promise((ok,fail)=>{
+   const reader=new FileReader();reader.onload=()=>ok(reader.result);reader.onerror=()=>fail(reader.error);
+   reader.onabort=()=>fail(Error('aborted'));reader.readAsDataURL(file)
+  });
+  return readImage(source)
+ }finally{if(url)URL.revokeObjectURL(url)}
 }
 const crop=$('#crop'),cv=$('#cropView');
 let edit=null;
@@ -40,28 +55,42 @@ async function previewArt(s){
  printEngine.bounds(s);
  const a=document.createElement('canvas'),n=a.width=a.height=768,g=a.getContext('2d');
  g.fillStyle='white';g.fillRect(0,0,n,n);g.drawImage(s.im,s.x,s.y,s.n,s.n,0,0,n,n);
- const im=new Image();im.src=a.toDataURL();await im.decode();return {...s,src:im.src,thumb:im}
+ const src=a.toDataURL();a.width=a.height=1;return {...s,src,thumb:await readImage(src)}
 }
 function openCrop(s){
- edit={...s};$('#scale').value=s.zoom;
+ $('#changeNote').textContent='';edit={...s};$('#scale').value=s.zoom;
  $('#cropTitle').textContent=editing?('Обложка · '+artNames[editing][artFace].toLowerCase()):'Яблоко '+(artFace?'B':'A');
  $('#cropActions').hidden=!art[editing][artFace];
  renderCrop();if(!crop.open)crop.showModal()
 }
-all('.facePick').forEach((b,k)=>b.onclick=()=>{
- artFace=k;artRequest++;
- const pic=art[editing][k];
- if(pic)openCrop(pic);else $('#photo').click()
+// Put a real file input over each tile. Keep the picker in the current dialog.
+function attachPhoto(input,k){
+ const owner=input.closest('dialog'),note=owner===crop?$('#changeNote'):$('#photoNote');
+ let pending=null;
+ input.oninput=input.onchange=async()=>{
+  const file=input.files[0];if(!file||pending===file)return;
+  pending=file;
+  const request=++artRequest;
+  note.textContent='Открываю фото…';
+  try{
+   const im=await imageOf(file);
+   if(!owner.open||request!==artRequest)return;
+   if(k!==undefined)artFace=k;
+   openCrop({file,im,zoom:1,dx:0,dy:0});
+   note.textContent=''
+  }catch{
+   if(owner.open&&request===artRequest)note.textContent='Фото не открылось. Попробуй JPG или PNG из «Файлов».'
+  }finally{if(pending===file){input.value='';pending=null}}
+ }
+}
+all('.facePick').forEach((b,k)=>{
+ attachPhoto(b.querySelector('input'),k);
+ b.querySelector('button').onclick=()=>{
+  artFace=k;artRequest++;$('#photoNote').textContent='';$('#changeNote').textContent='';
+  openCrop(art[editing][k])
+ }
 });
-$('#replacePhoto').onclick=()=>$('#replacement').click();
-$('#photo').onchange=$('#replacement').onchange=async e=>{
- const input=e.target,file=input.files[0];input.value='';if(!file)return;
- const request=++artRequest,owner=input.closest('dialog');
- try{
-  const im=await imageOf(file);
-  if(owner.open&&request===artRequest)openCrop({file,im,zoom:1,dx:0,dy:0})
- }catch{if(owner.open&&request===artRequest)alert('Файл не открылся. Выбери JPG или PNG.')}
-};
+attachPhoto($('#replacement'));
 $('#clear').onclick=()=>{
  artRequest++;crop.close();setArtwork(artFace,null)
 };
@@ -192,6 +221,57 @@ $('#next').onclick=()=>go((positions[side]+1)%queues[side].length);
 function trackButton(parent,caption,action,label){
  const b=document.createElement('button');b.textContent=caption;b.onclick=action;b.setAttribute('aria-label',label||caption);parent.append(b);return b
 }
+function moveTrack(q,from,to,current){
+ if(from===to)return q.indexOf(current);
+ const [track]=q.splice(from,1);q.splice(to,0,track);
+ return q.indexOf(current)
+}
+function dragHandle(row,list,q,j){
+ const handle=trackButton(row,'≡',()=>{},'Переместить трек '+(j+1)+' · стрелками вверх или вниз');
+ handle.className='moveTrack';
+ function commit(to){
+  if(to===j||queues[side]!==q||!row.isConnected)return;
+  const top=list.scrollTop;
+  positions[side]=Math.max(0,moveTrack(q,j,to,selected()));
+  draw();showMusic();list.scrollTop=top;saveSoon();
+  message('Трек перемещён на позицию '+(to+1))
+ }
+ handle.onkeydown=e=>{
+  if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+  e.preventDefault();
+  const to=clamp(j+(e.key==='ArrowUp'?-1:1),0,q.length-1);
+  commit(to);list.children[to].querySelector('.moveTrack').focus()
+ };
+ handle.onpointerdown=e=>{
+  if(e.button!==0||!e.isPrimary||reading)return;
+  e.preventDefault();handle.setPointerCapture(e.pointerId);
+  let y=e.clientY,to=j,frameId=0;
+  const rows=[...list.children],height=row.offsetHeight,initial=list.scrollTop;
+  const box=list.getBoundingClientRect();
+  row.classList.add('dragging');
+  function paint(){
+   const edge=y<box.top+25?-1:y>box.bottom-25?1:0;
+   if(edge)list.scrollTop+=edge*5;
+   const shift=clamp(y-e.clientY+list.scrollTop-initial,-j*height,(rows.length-j-1)*height);
+   to=j+Math.round(shift/height);
+   rows.forEach((item,i)=>{
+    const dy=i===j?shift:i>j&&i<=to?-height:i<j&&i>=to?height:0;
+    item.style.transform='translateY('+dy+'px)'
+   });
+   frameId=edge&&row.isConnected&&tunes.open?requestAnimationFrame(paint):0
+  }
+  function finish(ev){
+   if(ev.pointerId!==e.pointerId)return;
+   cancelAnimationFrame(frameId);
+   handle.onpointermove=handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=null;
+   row.classList.remove('dragging');rows.forEach(x=>x.style.transform='');
+   if(ev.type==='pointerup')commit(to)
+  }
+  handle.onpointermove=ev=>{if(ev.pointerId===e.pointerId){y=ev.clientY;cancelAnimationFrame(frameId);paint()}};
+  handle.onpointerup=handle.onpointercancel=handle.onlostpointercapture=finish
+ }
+}
+
 function showMusic(){
  const q=queues[side],list=$('#list');
  $('#musicTitle').textContent='Сторона '+(side?'B':'A');
@@ -202,13 +282,13 @@ function showMusic(){
  $('#musicUpload small').textContent=needsLink()||askLink?
   'Файлы больше 80 МБ. Загрузи все треки в облако, раздели их по сторонам A и B и открой доступ по ссылке. В заказ попадут ссылка и макеты.':
   'В заказ попадут ссылка и макеты. Удали ссылку, чтобы отправить выбранные треки напрямую.';
- list.replaceChildren();$('#player').hidden=!q.length;$('#next').hidden=q.length<2;
+ $('#sortHelp').hidden=q.length<2;list.replaceChildren();$('#player').hidden=!q.length;$('#next').hidden=q.length<2;
  q.forEach((track,j)=>{
   const row=document.createElement('div');row.className='track';
   const b=trackButton(row,(j+1)+'. '+clock(track.duration)+'  '+track.file.name,()=>go(j));
   b.setAttribute('aria-pressed',String(j===positions[side]));
-  if(j)trackButton(row,'↑',()=>{const was=selected();[q[j-1],q[j]]=[q[j],q[j-1]];positions[side]=q.indexOf(was);draw();showMusic()},'Выше');
-  trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);askLink=false;message('');positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
+  if(q.length>1)dragHandle(row,list,q,j);
+  trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);saveSoon();askLink=false;message('');positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
   list.append(row)
  });
  progress();musicBadge()
@@ -305,29 +385,32 @@ $('#tracks').onchange=async e=>{
   }
   if(q!==queues[k])return;
   if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
-  draw();showMusic();
+  draw();showMusic();saveSoon();
   if(side!==k)return;
   message(issues.length?(issues.length>1?'Не добавлено несколько треков. ':'')+issues[0]:
    unplayable?'«'+unplayable+'» добавлен. Это устройство не воспроизводит такой формат.':'',!!issues.length)
  }finally{reading=false;$('#add').disabled=false}
 };
-// A single, explicitly saved IndexedDB project, including the original files.
+// Keep the manual draft separate from automatic recovery.
 const local=$('#local');
-function storage(op,val){
+function storage(op,val,key='last'){
  return new Promise((ok,fail)=>{
   const req=indexedDB.open('KroogPreview',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('projects');
   req.onerror=()=>fail(req.error);
   req.onsuccess=()=>{
    const db=req.result,tx=db.transaction('projects',op==='get'?'readonly':'readwrite'),os=tx.objectStore('projects');
-   const r=op==='put'?os.put(val,'last'):os[op]('last');
+   let r;try{r=op==='put'?os.put(val,key):os[op](key)}catch(e){db.close();fail(e);return}
    tx.oncomplete=()=>{db.close();ok(r.result)};tx.onabort=()=>{db.close();fail(tx.error)}
   }
  })
 }
 async function draftStatus(){
  const saved=await storage('get');
- $('#saved').textContent=saved?names[saved.idx]+' · '+new Date(saved.date).toLocaleString('ru-RU'):'Сохранённых проектов пока нет';
+ const auto=autoKey&&await storage('get',null,autoKey);
+ $('#automatic').hidden=!auto;
+ if(auto)$('#autoDate').textContent='Автосохранение · '+new Date(auto.date).toLocaleString('ru-RU');
+ $('#saved').textContent=saved?names[saved.idx]+' · '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
  $('#restore').hidden=$('#forget').hidden=!saved;
  $('#save').textContent=saved?'Обновить черновик':'Сохранить черновик'
 }
@@ -338,29 +421,84 @@ function draftTask(action){
   finally{local.querySelectorAll('button').forEach(b=>b.disabled=false)}
  }
 }
-$('#draft').onclick=()=>{local.showModal();draftTask(draftStatus)()};
+$('#draft').onclick=()=>{local.showModal();draftTask(async()=>{await flushAuto();await draftStatus()})()};
 $('#save').onclick=draftTask(async()=>{
  $('#saved').textContent='Сохраняю…';
- await storage('put',{date:Date.now(),idx,paper,side,kit,rpm,settings,queues,positions,musicUrl:$('#musicUrl').value,panel:$('#panel').value,
-  art:art.map(line=>line.map(v=>v?{file:v.file,dx:v.dx,dy:v.dy,zoom:v.zoom}:null))});
+ await storage('put',project());
  await draftStatus();$('#saved').textContent='Сохранено на этом устройстве'
 });
-$('#restore').onclick=draftTask(async()=>{
- const s=await storage('get');if(!s)return;
- $('#saved').textContent='Открываю…';
- const images=[];
- for(const line of s.art){const row=[];for(const v of line)row.push(v?await previewArt({...v,im:await imageOf(v.file)}):null);images.push(row)}
- stopPlayback();stopTurn();
- for(let k=0;k<2;k++){art[k]=images[k];queues[k]=s.queues[k];settings[k]=s.settings[k];positions[k]=s.positions[k]}
- kit=s.kit;rpm=s.rpm;paper=s.paper;side=s.side;$('#panel').value=s.panel;
- askLink=false;if(embedded)$('#musicUrl').value=s.musicUrl||'';
- rotate(side*180);resetZoom();cue();refreshSpeed();choose(embedded&&!embedded.available(s.idx)?idx:s.idx);musicBadge();local.close()
-});
+const autoKey=embedded?.autoKey;
+let autoTimer=0,autoChain=Promise.resolve(),restoring=false;
+function project(){
+ // Snapshot mutable arrays before the next edit, including both audio sides.
+ return {date:Date.now(),idx,paper,side,kit,rpm,settings:settings.map(o=>({...o})),
+  queues:queues.map(q=>q.map(t=>({...t}))),positions:positions.slice(),
+  musicUrl:$('#musicUrl').value,panel:$('#panel').value,items:embedded?.items(),
+  art:art.map(line=>line.map(v=>v?{file:v.file,dx:v.dx,dy:v.dy,zoom:v.zoom}:null))}
+}
+function saveSoon(){
+ if(!autoKey||restoring)return;
+ clearTimeout(autoTimer);autoTimer=setTimeout(flushAuto,450)
+}
+function flushAuto(){
+ if(!autoTimer)return autoChain;
+ clearTimeout(autoTimer);autoTimer=0;
+ const data=project();
+ autoChain=autoChain.then(()=>storage('put',data,autoKey)).then(()=>{
+  $('#autosaveNote').textContent='';embedded.resume(true)
+ }).catch(()=>{$('#autosaveNote').textContent='Не удалось сохранить черновик. Проверь свободное место.'});
+ return autoChain
+}
+function clearAuto(){
+ if(!autoKey)return;
+ clearTimeout(autoTimer);autoTimer=0;
+ embedded.resume(false);
+ autoChain=autoChain.then(()=>storage('delete',null,autoKey)).then(()=>{
+  $('#autosaveNote').textContent='';embedded.resume(false)
+ }).catch(()=>{$('#autosaveNote').textContent='Не удалось удалить автосохранение.'});
+ return autoChain
+}
+async function loadProject(key){
+ if(restoring||reading||!key)throw Error('busy');
+ restoring=true;
+ try{
+  await flushAuto();
+  const s=await storage('get',null,key);
+  if(!s)throw Error('missing');
+  $('#saved').textContent='Открываю…';
+  const images=[];
+  for(const line of s.art){
+   const row=[];
+   for(const v of line)row.push(v?await previewArt({...v,im:await imageOf(v.file)}):null);
+   images.push(row)
+  }
+  const stock=embedded?.restoreItems(s.items,s.idx);
+  stopPlayback();stopTurn();
+  for(let k=0;k<2;k++){
+   art[k]=images[k];queues[k]=s.queues[k].slice();settings[k]=s.settings[k];positions[k]=s.positions[k]
+  }
+  kit=s.kit;rpm=s.rpm;paper=s.paper;$('#panel').value=s.panel;
+  askLink=false;if(embedded)$('#musicUrl').value=s.musicUrl||'';
+  targetYaw=s.side*180;rotate(targetYaw);resetZoom();cue();refreshSpeed();
+  choose(stock?.atlas??s.idx);musicBadge();
+  $('#autosaveNote').textContent=stock?.adjusted?'Остатки изменились. Проверь цвет и тираж.':'';
+  if(local.open)local.close()
+ }finally{restoring=false}
+}
+$('#restore').onclick=draftTask(async()=>{await loadProject('last');saveSoon()});
+$('#loadAuto').onclick=draftTask(()=>loadProject(autoKey));
+$('#forgetAuto').onclick=draftTask(async()=>{await clearAuto();await draftStatus()});
+if(autoKey){
+ window.addEventListener('pagehide',flushAuto);
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)flushAuto()});
+ $('#panel').addEventListener('change',saveSoon)
+}
+
 $('#forget').onclick=draftTask(async()=>{if(confirm('Удалить сохранённый черновик с этого устройства?')){await storage('delete');await draftStatus()}});
 all('[data-speed]').forEach(b=>b.addEventListener('click',musicBadge));
 rotate(0);musicBadge();
 if(embedded){
- $('#musicUrl').oninput=musicBadge;
+ $('#musicUrl').oninput=()=>{musicBadge();saveSoon()};
  $('#priceInfo').hidden=false;
  all('#priceInfo b').forEach((b,i)=>b.textContent='+'+embedded.costs[i]);
  $('#rate').setAttribute('aria-label','Скорость записи и вращения');
