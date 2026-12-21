@@ -166,12 +166,19 @@ async def challenge(request, secret, session, ip):
         timestamp = time.time()
         now = int(timestamp)
         busy = check_send_budget(db, timestamp)
+        # A corrected address should work straight away. Check the recipient
+        # before showing a captcha so a successful answer isn't wasted on a wait.
+        recipient = -int(digest(secret, f"resend:{session}:{buyer}")[:15], 16)
+        limits = [(recipient, "email-minute", 1, 60), (session, "email-corrections", 3, 60),
+                  (buyer, "email-send", 3, 3600)]
         if busy or count > CAPTCHA_AFTER:
+            for limit in limits:
+                shop.take_limit(db, *limit, now, check_only=True)
             response=captcha(db,secret,session,data,now)
             if response is not None:
                 return response
-        shop.take_limit(db, session, "email-minute", 1, 60, now)
-        shop.take_limit(db, buyer, "email-send", 3, 3600, now)
+        for limit in limits:
+            shop.take_limit(db, *limit, now)
         code=f"{secrets.randbelow(1000000):06d}"
         setup(db)
         # Charge before SMTP, including failures. No network I/O under the lock.

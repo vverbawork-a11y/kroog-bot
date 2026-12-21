@@ -668,7 +668,8 @@ body:has(#studioDialog[open]){overflow:hidden}
 #studioResult #pdfDownload{background:#291c30;color:white}
 
 /* The order preview shares the normal page scroll and safe areas. */
-body[data-building] #ambientBg{visibility:hidden}
+/* Let the translucent vinyl blend with the page's single ambient layer. */
+body[data-building]>main{z-index:auto}
 body[data-building]>header{z-index:2}
 #builderStep>#studioHost~*{position:relative}
 #checkoutStep{margin:0;padding:0;border:none;min-width:0}

@@ -21,7 +21,6 @@ function syncBuilder(){
   if(show===!!document.body.dataset.building)return;
   if(show)document.body.dataset.building="1";
   else{delete document.body.dataset.building;builder?.pause();}
-  document.dispatchEvent(new Event("buildervisibility"));
 }
 function display(panel) {
   if(panel!=="shop")orderGuide.stop();
@@ -40,17 +39,24 @@ function display(panel) {
   $("status").textContent = "";
   window.scrollTo(0,0);
 }
-async function api(path,data) {
+async function api(path,data,extraHeaders={}) {
   const isForm = data instanceof FormData;
-  const headers = {"X-Telegram-Init-Data":tg?.initData || ""};
-  if (data && !isForm) headers["Content-Type"] = "application/json";
+  const binary = data instanceof Blob;
+  const headers = {...extraHeaders,"X-Telegram-Init-Data":tg?.initData || ""};
+  if (data && !isForm) headers["Content-Type"] = binary ? "application/octet-stream" : "application/json";
   const controller = new AbortController();
-  const timer = setTimeout(()=>controller.abort(), isForm ? 180000 : 20000);
+  const timer = setTimeout(()=>controller.abort(), isForm || binary ? 180000 : 20000);
   try {
     const response = await fetch("/api/"+path,{method:data ? "POST":"GET",
-      headers, body:data ? (isForm ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
-    if(response.status===413&&isForm)throw Error("Файлы слишком большие. Уменьшите размер макетов или треков.");
-    if (!response.ok) throw new Error(response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240));
+      headers, body:data ? (isForm || binary ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
+    if (!response.ok) {
+      let message=response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240);
+      if(response.status===413&&!/МБ/.test(message))message="Сервер не принял загрузку. Повторите отправку, макеты сохранены в форме.";
+      const error=new Error(message);
+      error.status=response.status;
+      if(response.status===429)error.retryAfter=Number(response.headers.get("Retry-After"));
+      throw error;
+    }
     return await response.json();
   } catch(e) {
     if(e.name==="AbortError" || e instanceof TypeError) throw new Error("Не удалось получить ответ сервера. Проверьте соединение и повторите попытку.");
@@ -1179,14 +1185,45 @@ $("toBuilder").onclick=()=>{
   if(busy)return;
   setStep(false);prices();window.scrollTo(0,0);
 };
-function orderBody(payload){
+async function submitOrder(payload){
   const data={...payload,...prepared.info,window_sleeve:prepared.black?"black":"white"};
   const files=Object.entries({...prepared.files,...prepared.tracks});
-  if(!files.length)return data;
-  const form=new FormData();
-  form.append("payload",JSON.stringify(data));
-  for(const [key,file] of files)form.append(key,file,file.name);
-  return form;
+  if(!files.length)return api("orders",data);
+  const chunkSize=768*1024,total=files.reduce((sum,[,f])=>sum+f.size,0);
+  if(total<=chunkSize){
+    const form=new FormData();
+    form.append("payload",JSON.stringify(data));
+    for(const [key,file] of files)form.append(key,file,file.name);
+    try{return await api("orders",form);}
+    catch(e){if(e.status!==413)throw e;}
+  }
+  // Each attempt has fresh private files. Only the final order uses the
+  // persistent request_id, so a lost receipt cannot reserve stock twice.
+  const upload={id:crypto.randomUUID().replaceAll("-",""),files:{}};
+  for(const [key,file] of files){
+    if(!file.size)throw Error("Пустой файл «"+file.name+"». Замените его в конструкторе.");
+    upload.files[key]={name:file.name,size:file.size,type:file.type};
+  }
+  let sent=0;
+  $("orderStatus").textContent="Загружаем файлы… 0%";
+  for(const [key,file] of files){
+    for(let offset=0;offset<file.size;offset+=chunkSize){
+      const part=file.slice(offset,offset+chunkSize);
+      const headers={"X-Upload-Id":upload.id,"X-Upload-Field":key,"X-Upload-Offset":String(offset)};
+      if(!sent)headers["X-Upload-Start"]="1";
+      let result;
+      try{result=await api("order-upload",part,headers);}
+      catch(e){
+        if(e.status&&e.status<500)throw e;
+        result=await api("order-upload",part,headers);
+      }
+      if(result.offset!==offset+part.size)throw Error("Загрузка прервалась. Отправьте заказ ещё раз.");
+      sent+=part.size;
+      $("orderStatus").textContent="Загружаем файлы… "+Math.floor(sent*100/total)+"%";
+    }
+  }
+  $("orderStatus").textContent="Проверяем файлы и оформляем заказ…";
+  return api("orders",{...data,upload});
 }
 async function artBlob(id,key){
   const response=await fetch("/api/orders/"+id+"/artwork/"+key,{
@@ -1259,7 +1296,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=91";
+    studioFrame.src="/assets/studio/index.html?v=92";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1338,7 +1375,7 @@ $("form").onsubmit=async e=>{
     payload.reserve_hours=lastQuote.reserve_hours;
     if(payload.carrier&&buyerRate?.token!==payload.oz_quote)throw Error("Повторите расчёт доставки.");
     payload.expected_total=payload.carrier?(buyerRate.goods+buyerRate.fee)/100:lastQuote.total;
-    const result=await api("orders",orderBody(payload));
+    const result=await submitOrder(payload);
     const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
@@ -2126,9 +2163,22 @@ function openMail(){
 }
 $("orderLogin").onclick=$("profileLogin").onclick=openMail;
 $("closeMail").onclick=()=>$("mailDialog").close();
+const mailWaits=new Map();
+let mailTimer,lastMailSent="";
+function mailAddress(){return $("loginEmail").value.trim().toLowerCase()}
+function refreshSend(){
+  clearTimeout(mailTimer);
+  const seconds=Math.ceil(((mailWaits.get(mailAddress())||0)-Date.now())/1000);
+  $("sendCode").disabled=$("loginEmail").readOnly||seconds>0;
+  $("sendCode").textContent=seconds>0?"Запросить код через "+seconds+" с":
+    $("checkCode").hidden?"Получить код на почту":"Отправить ещё раз";
+  if(seconds>0)mailTimer=setTimeout(refreshSend,1000);
+}
 $("loginEmail").oninput=()=>{
-  $("checkCode").hidden=true;$("mailCode").value="";$("mailStatus").textContent="";
-  $("sendCode").textContent="Получить код на почту";
+  $("checkCode").hidden=!lastMailSent||lastMailSent!==mailAddress();
+  $("mailCode").value="";$("mailStatus").textContent="";
+  $("captchaBox").hidden=true;$("captchaInput").value="";
+  refreshSend();
 };
 $("mailDialog").onkeydown=e=>{
   if(e.key==="Enter" && e.target.tagName==="INPUT"){
@@ -2183,17 +2233,24 @@ $("pairButton").onclick=async()=>{
 $("sendCode").onclick=async()=>{
   if(!$("loginEmail").reportValidity())return;
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
+  const address=mailAddress(),answer=$("captchaInput").value.trim();
   try{
-    const result=await api("email/send",{contact:$("loginEmail").value,answer:$("captchaInput").value});
+    const result=await api("email/send",{contact:address,answer});
     $("captchaBox").hidden=!result.challenge;
     $("captchaInput").value="";
     if(result.challenge){
       $("captchaImage").src="data:image/png;base64,"+result.challenge;
-      $("mailStatus").textContent="Введите цифры с картинки и снова запросите код.";return;
+      $("mailStatus").textContent=answer?"Картинка обновилась. Введите новые цифры.":"Введите цифры с картинки и снова запросите код.";
+      $("captchaInput").focus();return;
     }
-    $("sendCode").textContent="Отправить ещё раз";$("checkCode").hidden=false;$("mailCode").focus();$("mailStatus").textContent="Проверьте почту. Код действует 10 минут.";
-  }catch(e){$("mailStatus").textContent=e.message;}
-  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=$("sendCode").disabled=false;}
+    lastMailSent=address;mailWaits.set(address,Date.now()+60000);
+    $("checkCode").hidden=false;$("mailCode").value="";$("mailCode").focus();
+    $("mailStatus").textContent="Код действует 10 минут. Если в почте опечатка, исправьте адрес и запросите код сразу.";
+  }catch(e){
+    if(e.retryAfter>0)mailWaits.set(address,Date.now()+1000*e.retryAfter);
+    $("mailStatus").textContent=e.retryAfter>0?"Достигнут лимит отправки. Дождитесь окончания отсчёта или введите полученный код.":e.message;
+  }
+  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=false;refreshSend();}
 };
 $("verifyCode").onclick=async()=>{
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
@@ -2201,7 +2258,7 @@ $("verifyCode").onclick=async()=>{
     await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
-    $("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
+    lastMailSent="";$("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
     if(restockBusy)return;
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
@@ -2209,7 +2266,7 @@ $("verifyCode").onclick=async()=>{
     if(document.body.dataset.panel==="profile")$("profileNav").click();
     else prices();
   }catch(e){$("mailStatus").textContent=e.message;}
-  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=$("sendCode").disabled=false;}
+  finally{$("loginEmail").readOnly=false;$("verifyCode").disabled=false;refreshSend();}
 };
 async function start(){
   try{tg?.ready?.();tg?.expand?.();}catch{}

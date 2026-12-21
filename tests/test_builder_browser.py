@@ -33,6 +33,9 @@ window.addEventListener('load',async()=>{
   }else document.querySelector('.tile[data-id="1"]').click();
   await until(()=>!el('toDelivery').disabled);
   const root=el('studioHost').shadowRoot,sel=s=>root.querySelector(s),click=s=>sel(s).click();
+  check(getComputedStyle(sel('#lightbox')).display==='none','second backdrop in editor');
+  check(getComputedStyle(sel('main')).backgroundColor==='rgba(0, 0, 0, 0)','opaque studio');
+  check(getComputedStyle(el('ambientBg')).visibility==='visible','missing page backdrop');
   const send=(input,files)=>{
    const dt=new DataTransfer();
    for(const f of files)dt.items.add(f);
@@ -71,6 +74,12 @@ window.addEventListener('load',async()=>{
   }
   check(sel('#label small').textContent==='Только B','label');
   check(sel('#sleeve small').textContent==='Только лицо','cover');
+  click('#share');click('#png');await until(()=>sel('#media img')?.naturalWidth);
+  await sel('#media img').decode();
+  const png=document.createElement('canvas'),ctx=png.getContext('2d');
+  ctx.drawImage(sel('#media img'),0,0,120,120);
+  check(ctx.getImageData(0,0,1,1).data[3]===0&&ctx.getImageData(60,60,1,1).data[3]>0,'PNG transparency');
+  sel('#deliver').close();
   check(el('qty').value==='2'&&sel('#rate').textContent==='45','quantity and speed');
   click('#musicA');check(order()==='2.wav,1.wav,3.wav','restored '+order());
   click('#tunes [data-close]');
@@ -78,13 +87,35 @@ window.addEventListener('load',async()=>{
   check(el('orderReview').querySelectorAll('canvas').length===4,'four thumbnails');
   for(const canvas of el('orderReview').querySelectorAll('canvas')){
    const g=canvas.getContext('2d'),n=canvas.width;
-   for(const [x,y] of [[0,0],[0,n-1],[n-1,0],[n-1,n-1]]){
-    check(g.getImageData(x,y,1,1).data[3]===0,'baked checkout background')
+   const pixels=g.getImageData(0,0,n,n).data;
+   for(let j=0;j<n;j++){
+    for(const i of [j,n*j,n*j+n-1,n*(n-1)+j])check(pixels[4*i+3]===0,'baked checkout background')
    }
    check(g.getImageData(n/2,n/2,1,1).data[3]===255,'missing artwork')
   }
   check(el('orderReview').textContent.includes('0:10'),'duration');
   check(el('reviewAmount').textContent===el('total').textContent,'total');
+  const raw=new Uint8Array(1024*1024+15);
+  raw[raw.length-1]=37;
+  const previous=window.fetch,parts=[];
+  let submitted=null,retry=true;
+  window.fetch=async(url,args)=>{
+   if(url==='/api/order-upload'){
+    check(args.body.size<=768*1024,'large part');
+    const offset=Number(args.headers['X-Upload-Offset']);
+    if(retry){retry=false;throw new TypeError('response lost')}
+    parts.push({offset,bytes:new Uint8Array(await args.body.arrayBuffer())});
+    return Response.json({offset:offset+args.body.size})
+   }
+   if(url==='/api/orders'){submitted=JSON.parse(args.body);return Response.json({id:1})}
+   return previous(url,args)
+  };
+  prepared={files:{label_a:new File([raw],'a.png',{type:'image/png'})}};
+  await submitOrder({request_id:'stable'});
+  check(parts.length===2&&parts[0].offset===0&&parts[1].offset===parts[0].bytes.length,'offsets');
+  check(parts[1].bytes.at(-1)===37&&submitted.upload.files.label_a.size===raw.length,'truncated file');
+  check(submitted.request_id==='stable','order id changed');
+  window.fetch=previous;
   result('ok')
  }catch(e){result(String(e)+' '+el('buildStatus').textContent+' '+el('status').textContent)}
 });

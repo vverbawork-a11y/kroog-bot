@@ -135,6 +135,44 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await r.json())["reserved"],expected)
         self.assertEqual(database.get_color(1)["stock"],22)
 
+    async def test_correct_email_immediately_even_when_captcha_is_required(self):
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        with patch("verification.send") as send, patch("verification.secrets.choice",return_value="5"):
+            wrong={"contact":"tyop@example.ru"}
+            right={"contact":"typo@example.ru"}
+            url="/api/email/send"
+            self.assertEqual((await server.post(url,headers=h,json=wrong)).status,200)
+            for _ in range(2):
+                limited=await server.post(url,headers=h,json=wrong)
+                self.assertEqual(limited.status,429)
+                self.assertLessEqual(int(limited.headers["Retry-After"]),60)
+            puzzle=await server.post(url,headers=h,json=right)
+            self.assertIn("challenge",await puzzle.json())
+            self.assertEqual(send.call_count,1)
+            r=await server.post(url,headers=h,json=right | {"answer":"55555"})
+            self.assertEqual(r.status,200,await r.text())
+            self.assertEqual(send.call_count,2)
+            self.assertEqual(send.call_args.args[0],right["contact"])
+            code=send.call_args.args[1]
+            verified=await server.post("/api/email/check",headers=h,json=right | {"code":code})
+            self.assertEqual(verified.status,200)
+
+    async def test_verified_browser_upload_and_checkout(self):
+        server,h=await self.open_shop()
+        token=secrets.token_hex(16)
+        headers={"X-Upload-Id":token,"X-Upload-Field":"label_a","X-Upload-Offset":"0","X-Upload-Start":"1"}
+        part=b"\xff\xd8\xffimage"
+        url="/api/order-upload"
+        self.assertEqual((await server.post(url,headers=h|headers,data=part)).status,403)
+        await self.verify(server,h,"buyer@example.ru")
+        self.assertEqual((await server.post(url,headers=h|headers|{"Origin":"https://other.ru"},data=part)).status,403)
+        self.assertEqual((await server.post(url,headers=h|headers,data=part)).status,200)
+        upload={"id":token,"files":{"label_a":{"name":"a.jpg","size":len(part)}}}
+        data=self.params()|{"contact":"buyer@example.ru","upload":upload}
+        r=await server.post("/api/orders",headers=h,json=data)
+        self.assertEqual(r.status,201,await r.text())
+
     async def test_repeated_code_requests_require_local_challenge(self):
         from unittest.mock import patch
         server,h=await self.open_shop()

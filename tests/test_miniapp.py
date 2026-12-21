@@ -296,6 +296,68 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(permitted.status, 200)
         self.assertEqual(await permitted.read(), b"\xff\xd8\xffTEST FILE sleeve_front")
 
+    async def test_staged_order_four_designs_and_audio_survive_lost_response(self):
+        import artwork
+        params = self.params()
+        parts = {key: b"\xff\xd8\xff" + key.encode() + bytes(artwork.MAX_CHUNK) for key in artwork.FIELDS}
+        parts["audio_b_01"] = self.recording(2)
+        for expected in [201, 200]:
+            token = uuid.uuid4().hex
+            entries = {}
+            for key, raw in parts.items():
+                for pos in range(0, len(raw), artwork.MAX_CHUNK):
+                    headers = self.headers(43) | {"X-Upload-Id": token, "X-Upload-Field": key,
+                        "X-Upload-Offset": str(pos)}
+                    if not pos and not entries:
+                        headers["X-Upload-Start"] = "1"
+                    chunk = raw[pos:pos+artwork.MAX_CHUNK]
+                    for _ in range(2):
+                        r = await self.client.post("/api/order-upload", headers=headers, data=chunk)
+                        self.assertEqual(r.status, 200, await r.text())
+                        self.assertEqual((await r.json())["offset"], pos+len(chunk))
+                entries[key] = {"name": key + (".wav" if key.startswith("audio") else ".jpg"), "size": len(raw)}
+            data = params | {"upload": {"id": token, "files": entries}}
+            r = await self.client.post("/api/orders", headers=self.headers(43), json=data)
+            self.assertEqual(r.status, expected, await r.text())
+            order_id = (await r.json())["id"]
+            for key, raw in parts.items():
+                saved = await self.client.get(f"/api/orders/{order_id}/artwork/{key}", headers=self.headers(42))
+                self.assertEqual(await saved.read(), raw)
+            self.assertEqual(database.get_color(1)["stock"], 3)
+            self.assertEqual(list(artwork.directory().glob(".*")), [])
+
+    async def test_staged_upload_boundaries_and_retention(self):
+        import artwork
+        excessive = self.params() | {"padding": "x"*artwork.MAX_PAYLOAD}
+        for body in (excessive, excessive | {"upload": {}}):
+            rejected = await self.client.post("/api/orders", headers=self.headers(43), json=body)
+            self.assertEqual(rejected.status, 413)
+        token = uuid.uuid4().hex
+        headers = self.headers(43) | {"X-Upload-Id": token, "X-Upload-Field": "label_a",
+            "X-Upload-Offset": "0", "X-Upload-Start": "1"}
+        url = "/api/order-upload"
+        async def send(body, **extra):
+            return (await self.client.post(url, headers=headers | extra, data=body)).status
+        self.assertEqual(await send(bytes(artwork.MAX_CHUNK+1)), 413)
+        self.assertEqual(await send(b"bad", **{"X-Upload-Field":"other"}), 400)
+        self.assertEqual(await send(b"abc"), 200)
+        self.assertEqual(await send(b"xyz"), 409)
+        self.assertEqual(await send(b"xyz", **{"X-Upload-Offset":"4"}), 409)
+        with patch("artwork.MAX_FILE", 4):
+            self.assertEqual(await send(b"xyz", **{"X-Upload-Offset":"3"}), 413)
+        with patch("artwork.MAX_TOTAL", 4):
+            self.assertEqual(await send(b"xyz", **{"X-Upload-Field":"label_b"}), 413)
+        entries = {"label_a":{"name":"a.jpg","size":3}}
+        data = self.params() | {"upload":{"id":token,"files":entries}}
+        for user, status in [(44, 409), (43, 400)]:
+            response = await self.client.post("/api/orders", headers=self.headers(user), json=data)
+            self.assertEqual(response.status, status)
+        self.assertEqual(list(artwork.directory().iterdir()), [])
+        self.assertEqual(await send(b"abc"), 200)
+        shop.sweep_privacy(int(time.time()) + artwork.UPLOAD_TTL + 1)
+        self.assertEqual(list(artwork.directory().iterdir()), [])
+        self.assertEqual(database.get_color(1)["stock"], 5)
+
     async def test_retry_is_idempotent(self):
         params = self.params()
         first = await self.submit(params)

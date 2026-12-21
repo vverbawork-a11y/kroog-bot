@@ -210,8 +210,8 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 .proofPrint{display:flex;gap:8px}
 .proofPrint button{background:#291c30;color:#fff;border-radius:20px;min-height:44px;font-size:15px}
 [hidden]{display:none!important}
-:host{display:block;overflow:visible;background:none;isolation:isolate}
-:host main{padding:0;background:var(--kroog-cream,#fcfaf5)}
+:host{display:block;overflow:visible;background:none;isolation:auto}
+:host main{padding:0;background:transparent;isolation:auto}
 :host #brand{display:none}
 :host header{display:flex;justify-content:space-between;gap:4px}
 #howTo{border-radius:24px;padding:0 12px;min-height:44px;background:#ffded1;color:#722906;box-shadow:inset 0 0 0 1px #ff602d44;font-size:14px;font-weight:500;line-height:1.15;transition:transform .15s}
@@ -220,7 +220,7 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 @keyframes invite{50%{background:#ffcfb9;box-shadow:0 0 0 5px #fc3e091a,inset 0 0 0 1px #ff7849}}
 @media(max-width:390px){#howTo{font-size:13px;padding:0 8px}#rate{padding-inline:6px;min-width:50px}#spin{padding:0 10px}}
 @media(max-width:355px){#howTo{max-width:76px;font-size:12px;padding:2px 6px}}
-:host #lightbox{z-index:-1}
+:host #lightbox{display:none}
 :host .line strong{font-size:clamp(15px,4.4vw,20px)}
 :host #views button{padding-inline:clamp(7px,2.4vw,16px);font-size:clamp(12px,3.55vw,15px)}
 :host #tools{margin-top:4px}
@@ -306,4 +306,4 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <dialog id="export"><div class="line"><strong>Экспорт</strong><button data-close>✕</button></div><small id="exportInfo"></small><button id="png">Мокап · PNG</button><button id="movie">Видео · 9 секунд</button><label class="setting" id="withAudio">Звук текущего трека<input type="checkbox" id="sound" checked></label>
 <details><summary>Для печати</summary><label>Лицо<select id="panel"><option value="0">Без клапанов</option><option value="1">С клапанами</option></select></label><div class="pair"><button id="jacket">Конверт PDF</button><button id="labels">Яблоки PDF</button></div><small id="quality"></small><small>Масштаб 100%. Перед тиражом проверь пробный экземпляр.</small></details></dialog>
 <dialog id="deliver"><div class="line"><strong id="result">Подготовка</strong><button data-close>✕</button></div><div id="media"></div><progress max="1"></progress><small id="report" role="status"></small><button id="retryMovie" hidden>Повторить</button><button id="silentMovie" hidden>Записать без звука</button><a id="download" hidden>Скачать</a><button id="send" hidden>Поделиться</button></dialog>
-<script src="print.js?v=78"></script><script src="preview.js?v=90"></script><script src="studio.js?v=90"></script><script src="export.js?v=91"></script><script src="bridge.js?v=91"></script></html>
+<script src="print.js?v=78"></script><script src="preview.js?v=92"></script><script src="studio.js?v=90"></script><script src="export.js?v=92"></script><script src="bridge.js?v=91"></script></html>

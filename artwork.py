@@ -3,11 +3,14 @@
 Artwork is stored beside the persistent SQLite DB, never in public static routes.
 Only the Telegram-authenticated manager can download it.
 """
+from contextlib import closing
 import math
 import json
 import os
+import re
 import shutil
 import tempfile
+import time
 from pathlib import Path
 
 from aiohttp import web
@@ -23,6 +26,11 @@ AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".aif", ".aiff", ".flac"}
 MAX_TOTAL = 80 * 1024 * 1024
 MAX_FILE = 20 * 1024 * 1024
 MAX_PAYLOAD = 16384
+# Staged orders may also list four designs and up to 60 Unicode track names.
+MAX_MANIFEST = 48 * 1024
+MAX_CHUNK = 768 * 1024
+UPLOAD_TTL = 30 * 60
+MAX_PENDING_UPLOADS = 32
 
 
 def validate_signature(path, suffix):
@@ -101,7 +109,118 @@ def discard(stage):
         shutil.rmtree(stage, ignore_errors=True)
 
 
-async def receive(request):
+def file_info(key, original, mime):
+    if key not in FIELDS | AUDIO_FIELDS or not isinstance(original, str) or not isinstance(mime, str):
+        raise web.HTTPBadRequest(text="Неизвестный файл заказа.")
+    original = re.sub(r"[\x00-\x1f\x7f]", "_", original.replace("\\", "/").split("/")[-1])
+    suffix = Path(original).suffix.lower()
+    if key in AUDIO_FIELDS:
+        if suffix not in AUDIO_EXTENSIONS or mime.lower().startswith("video/"):
+            raise web.HTTPBadRequest(text="Поддерживаются MP3, WAV, FLAC, AIFF и OGG.")
+    elif suffix not in EXTENSIONS:
+        raise web.HTTPBadRequest(text="Поддерживаются JPG, PNG, PDF, TIFF, PSD и AI.")
+    if len(original) > 150:
+        original = original[:150-len(suffix)] + suffix
+    return original, key + suffix, suffix
+
+
+def check_size(key, size, total):
+    if total > MAX_TOTAL:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_TOTAL, actual_size=total,
+            text="Макеты и треки вместе должны занимать до 80 МБ.")
+    if key in FIELDS and size > MAX_FILE:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_FILE, actual_size=size,
+            text="Каждый макет должен быть не больше 20 МБ.")
+
+
+def incoming(owner, token):
+    # Never use a client-supplied filename or account id in the filesystem.
+    if type(owner) is not int or not isinstance(token, str) or not re.fullmatch("[0-9a-f]{32}", token):
+        raise web.HTTPBadRequest(text="Некорректный номер загрузки.")
+    return directory() / f".incoming-{owner}-{token}"
+
+
+def expire_uploads(now):
+    # Caller holds the same SQLite write lock as append and claim.
+    for folder in directory().glob(".incoming-*"):
+        if folder.stat().st_mtime <= now - UPLOAD_TTL:
+            discard(folder)
+
+
+def append_chunk(owner, headers, body):
+    key = headers.get("X-Upload-Field")
+    offset = headers.get("X-Upload-Offset", "")
+    if key not in FIELDS | AUDIO_FIELDS or not re.fullmatch("[0-9]{1,8}", offset) or not body:
+        raise web.HTTPBadRequest(text="Неверная часть файла.")
+    if len(body) > MAX_CHUNK:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_CHUNK, actual_size=len(body))
+    offset = int(offset)
+    folder = incoming(owner, headers.get("X-Upload-Id"))
+    path = folder / key
+    check_size(key, offset + len(body), offset + len(body))
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not folder.exists():
+            if offset or headers.get("X-Upload-Start") != "1":
+                raise web.HTTPConflict(text="Загрузка прервалась. Отправьте заказ ещё раз.")
+            expire_uploads(time.time())
+            for old in folder.parent.glob(f".incoming-{owner}-*"):
+                discard(old)
+            if sum(1 for _ in folder.parent.glob(".incoming-*")) >= MAX_PENDING_UPLOADS:
+                raise web.HTTPServiceUnavailable(text="Повторите загрузку позже.")
+            folder.mkdir(mode=0o700)
+        size = path.stat().st_size if path.exists() else 0
+        if offset != size:
+            # A lost response may cause the browser to retry the same bytes.
+            if size == offset + len(body):
+                with path.open("rb") as source:
+                    source.seek(offset)
+                    if source.read() == body:
+                        return size
+            raise web.HTTPConflict(text="Нарушена последовательность загрузки. Отправьте заказ ещё раз.")
+        check_size(key, size + len(body), sum(f.stat().st_size for f in folder.iterdir()) + len(body))
+        if shutil.disk_usage(folder).free < MAX_TOTAL + len(body):
+            raise web.HTTPServiceUnavailable(text="Повторите загрузку позже.")
+        with path.open("ab") as output:
+            output.write(body)
+        os.utime(folder)
+        return offset + len(body)
+
+
+def claim_upload(owner, upload):
+    if not isinstance(upload, dict) or not isinstance(upload.get("files"), dict) or not upload["files"]:
+        raise web.HTTPBadRequest(text="Проверьте список файлов.")
+    folder = incoming(owner, upload.get("id"))
+    entries = upload["files"]
+    files, total = {}, 0
+    stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=directory()))
+    try:
+        with closing(database.get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if (not folder.is_dir() or folder.stat().st_mtime <= time.time() - UPLOAD_TTL or
+                    {p.name for p in folder.iterdir()} != set(entries)):
+                raise web.HTTPConflict(text="Файлы загружены не полностью. Отправьте заказ ещё раз.")
+            os.replace(folder, stage)
+        for key, entry in entries.items():
+            if not isinstance(entry, dict):
+                raise web.HTTPBadRequest(text="Проверьте данные файла.")
+            original, name, suffix = file_info(key, entry.get("name"), entry.get("type", ""))
+            path = stage / key
+            size = path.stat().st_size
+            if not size or type(entry.get("size")) is not int or size != entry["size"]:
+                raise web.HTTPConflict(text="Файл загружен не полностью. Отправьте заказ ещё раз.")
+            total += size
+            check_size(key, size, total)
+            validate_signature(path, suffix)
+            path.rename(stage / name)
+            files[key] = {"name": original, "stored": name, "size": size}
+        return files, stage
+    except BaseException:
+        discard(stage)
+        raise
+
+
+async def receive(request, owner=None):
     """Return (JSON payload, files manifest, temporary upload dir).
 
     A JSON-only order remains supported for older clients.
@@ -127,6 +246,14 @@ async def receive(request):
             raise web.HTTPBadRequest(text="Не удалось прочитать заявку.")
         if not isinstance(data, dict):
             raise web.HTTPBadRequest(text="Некорректная заявка.")
+        body_size = request.get("body_size", 0)
+        if body_size > MAX_PAYLOAD:
+            order = {k: v for k, v in data.items() if k != "upload"}
+            if "upload" not in data or len(json.dumps(order).encode()) > MAX_PAYLOAD:
+                raise web.HTTPRequestEntityTooLarge(max_size=MAX_PAYLOAD, actual_size=body_size)
+        if "upload" in data:
+            files, stage = claim_upload(owner, data.pop("upload"))
+            return data, files, stage
         return data, {}, None
 
     stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=directory()))
@@ -148,26 +275,13 @@ async def receive(request):
                 key = part.name
                 if key in files:
                     raise web.HTTPBadRequest(text="Файл для этой стороны уже прикреплён.")
-                original = part.filename.replace("\\", "/").split("/")[-1][:150]
-                suffix = Path(original).suffix.lower()
-                audio = key in AUDIO_FIELDS
-                if audio and (suffix not in AUDIO_EXTENSIONS or
-                              part.headers.get("Content-Type", "").lower().startswith("video/")):
-                    raise web.HTTPBadRequest(text="Поддерживаются MP3, WAV, FLAC, AIFF и OGG.")
-                if not audio and (not original or suffix not in EXTENSIONS):
-                    raise web.HTTPBadRequest(text="Поддерживаются JPG, PNG, PDF, TIFF, PSD и AI.")
-                name = key + suffix
+                original, name, suffix = file_info(key, part.filename, part.headers.get("Content-Type", ""))
                 size = 0
                 with (stage / name).open("wb") as output:
                     while chunk := await part.read_chunk(size=65536):
                         size += len(chunk)
                         total += len(chunk)
-                        if total > MAX_TOTAL:
-                            raise web.HTTPRequestEntityTooLarge(max_size=MAX_TOTAL, actual_size=total,
-                                text="Макеты и треки вместе должны занимать до 80 МБ.")
-                        if not audio and size > MAX_FILE:
-                            raise web.HTTPRequestEntityTooLarge(max_size=MAX_FILE, actual_size=size,
-                                text="Каждый макет должен быть не больше 20 МБ.")
+                        check_size(key, size, total)
                         output.write(chunk)
                 if not size:
                     raise web.HTTPBadRequest(text="Прикреплён пустой файл.")

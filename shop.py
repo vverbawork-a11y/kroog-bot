@@ -46,7 +46,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-91"
+RELEASE = "2026-12-21-92"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -247,6 +247,7 @@ def sweep_privacy(now=None):
     with closing(database.get_connection()) as db, db:
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
+        artwork.expire_uploads(now)
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
         db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
         db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
@@ -373,7 +374,7 @@ def limit_requests(user_id, bucket, maximum, seconds=60):
         return take_limit(db, user_id, bucket, maximum, seconds, now)
 
 
-def take_limit(db, user_id, bucket, maximum, seconds, now):
+def take_limit(db, user_id, bucket, maximum, seconds, now, *, check_only=False):
     """Count inside the caller's write transaction."""
     row = db.execute("SELECT started,count FROM api_limits WHERE user_id=? AND bucket=?",
                      (user_id, bucket)).fetchone()
@@ -382,10 +383,12 @@ def take_limit(db, user_id, bucket, maximum, seconds, now):
             raise web.HTTPTooManyRequests(
                 text="Слишком много запросов. Попробуйте через минуту.",
                 headers={"Retry-After": str(max(1, seconds - (now - row["started"])))})
+        if check_only:
+            return
         db.execute("UPDATE api_limits SET count=count+1 WHERE user_id=? AND bucket=?",
                    (user_id, bucket))
         return row["count"] + 1
-    else:
+    elif not check_only:
         db.execute("INSERT OR REPLACE INTO api_limits VALUES(?,?,?,1)",
                    (user_id, bucket, now))
         return 1
@@ -398,7 +401,11 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    if request.path.endswith("/cdek") or request.path in ("/api/cdek/buyer","/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
+                    if request.path == "/api/order-upload":
+                        if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
+                            raise web.HTTPUnsupportedMediaType()
+                        limit_requests(user["id"], "order-upload", 360, 600)
+                    elif request.path.endswith("/cdek") or request.path in ("/api/cdek/buyer","/api/ozon/setup","/api/ozon/buyer","/api/postal/buyer"):
                         limit_requests(user["id"],"cdek-map",240)
                     else:
                         maximum = 10 if request.path in {"/api/orders", "/api/inquiries"} else 60
@@ -412,8 +419,12 @@ async def api_security(request, handler):
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
                         if request.path == "/api/cdek/setup":
                             limit = 4096
+                        if request.path == "/api/order-upload":
+                            limit = artwork.MAX_CHUNK + 1
+                        if request.path == "/api/orders" and request.content_type == "application/json":
+                            limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST
                         request = request.clone(client_max_size=limit)
-                        await request.read()
+                        request["body_size"] = len(await request.read())
             response = await handler(request)
         except web.HTTPException as error:
             error.headers["Cache-Control"] = "private, no-store"
@@ -563,11 +574,18 @@ async def manage_promos(request):
                                  headers={"Cache-Control": "private, no-store"})
 
 
+async def upload_part(request):
+    if not config.ADMIN_ID:
+        raise web.HTTPServiceUnavailable(text="Приём заказов временно закрыт.")
+    offset = artwork.append_chunk(identity(request)["id"], request.headers, await request.read())
+    return web.json_response({"offset": offset})
+
+
 async def place(request):
     user = identity(request)
     if not config.ADMIN_ID:
         raise web.HTTPServiceUnavailable(text="Приём заказов временно закрыт.")
-    data, files, stage = await artwork.receive(request)
+    data, files, stage = await artwork.receive(request, user["id"])
     saved = None
     committed = False
     try:
@@ -1805,6 +1823,7 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/stage", advance_order)
     app.router.add_get("/api/orders", manager_orders)
     app.router.add_post("/api/orders", place)
+    app.router.add_post("/api/order-upload", upload_part)
     app.router.add_post("/api/pair", verification.pair)
     app.router.add_post(r"/api/orders/{id:[0-9]+}/withdraw", withdraw)
     app.router.add_post("/api/quote", quote_order)

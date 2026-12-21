@@ -141,14 +141,17 @@ const src=read('export.js');
 const elements={}, $=id=>elements[id]??={};
 let timeout,recorder,active=false,taskId=0,cancelMovie,saved=0,failed=0;
 const document={addEventListener(){},removeEventListener(){}};
-const deliver={open:true},meter={},audio={},angle=0,rpm=45,side=0,idx=31,textured=new Set();
+const deliver={open:true},meter={},audio={},angle=0,rpm=45,side=0,kit=0,idx=31,textured=new Set();
 const begin=()=>++taskId, selected=()=>({file:{}}), stopPlayback=()=>{};
 const URL={createObjectURL(){return 'blob:test'},revokeObjectURL(){}};
 const setTimeout=(fn,ms)=>timeout={fn,ms},clearTimeout=()=>timeout=null;
 const setInterval=()=>active=true,clearInterval=()=>active=false;
 const stream={getTracks:()=>[],getAudioTracks:()=>[{}],addTrack(){}};
 class HTMLCanvasElement {captureStream(){return stream}}
-const renderProduct=()=>({paint(){},work:new HTMLCanvasElement()});
+const renderProduct=(size,face,mode,opts)=>{
+ assert.equal(opts.transparent,false);
+ return {paint(){},work:new HTMLCanvasElement()}
+};
 class MediaRecorder {
  static isTypeSupported(){return true}
  constructor(){recorder=this;this.mimeType='video/mp4'}

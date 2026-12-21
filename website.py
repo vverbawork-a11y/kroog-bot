@@ -15,7 +15,7 @@ LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
     "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
+    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
 
 
@@ -117,8 +117,10 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                 return response
             if request.path in {"/api/orders","/api/inquiries","/api/pair"}:
                 shop.limit_requests(ip,"website-writes",30,600)
-            if (request.path in ("/api/orders","/api/cdek/buyer","/api/ozon/buyer","/api/postal/buyer") or request.path.startswith("/api/delivery/")) and not verified:
+            if (request.path in ("/api/orders","/api/order-upload","/api/cdek/buyer","/api/ozon/buyer","/api/postal/buyer") or request.path.startswith("/api/delivery/")) and not verified:
                 raise web.HTTPForbidden(text="Подтвердите электронную почту.")
+            if request.path == "/api/order-upload":
+                shop.limit_requests(ip, "website-upload", 720, 600)
             request["web_guest"] = verified or uid
         response = await handler(request)
         if request.path == "/" and read_session(request) is None:

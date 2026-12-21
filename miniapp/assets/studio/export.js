@@ -6,7 +6,7 @@ function rectangleImage(g,item,x,y,w,factor){
  if(!item)return;
  const n=w*factor;g.drawImage(item.thumb,x-n/2,y-n/2,n,n)
 }
-function renderProduct(pixelSize,face=side,mode=kit,{transparent=false}={}){
+function renderProduct(pixelSize,face=side,mode=kit,{transparent=true}={}){
  const work=document.createElement('canvas'),g=work.getContext('2d',{alpha:transparent});
  work.width=work.height=pixelSize;
  const inside=mode===2,both=mode===1,front=face===0,show=!!mode,plain=!art[1].some(Boolean);
@@ -59,7 +59,7 @@ function renderProduct(pixelSize,face=side,mode=kit,{transparent=false}={}){
   h.strokeStyle='#27192640';h.lineWidth=w*.004;h.stroke()
  }
  function paint(turn){
-  // Checkout floats over the page's moving background. Exports own their backdrop.
+  // Both checkout sides and the downloadable PNG keep their alpha channel.
   if(transparent)g.clearRect(0,0,pixelSize,pixelSize);
   else paintLight();
   g.drawImage(shade,0,0);
@@ -120,7 +120,6 @@ deliver.onclose=()=>{
 $('#png').onclick=async()=>{
  const key=begin();
  try{
-  await lightStill.decode().catch(()=>{});
   if(textured.has(idx))await material(idx).decode();
   const {paint,work}=renderProduct(2160);paint(angle);
   const blob=await new Promise(ok=>work.toBlob(ok,'image/png'));finish(key,blob,'KROOG_'+(side?'B':'A')+'.png')
@@ -188,7 +187,7 @@ function recordMovie(withSound){
   if(stopped)return;
   if(document.hidden)return problem(interrupted);
   if(stock!==idx||face!==side)return problem('Сторона или цвет изменились. Повтори запись.');
-  const {paint,work}=renderProduct(1080);
+  const {paint,work}=renderProduct(1080,side,kit,{transparent:false});
   paint(startAngle);stream=work.captureStream(30);
   if(useAudio)stream.addTrack(audioDest.stream.getAudioTracks()[0]);
   const types=['video/mp4','video/webm;codecs=vp8'+(useAudio?',opus':''),'video/webm'];

@@ -40,11 +40,15 @@ const ambientOpacity=parseFloat(getComputedStyle(embedded?.root.host||document.d
 const filterScene=$('#filterScene'),dyeModel=$('#dye'),dyeCanvas=$('#dye canvas'),oldDye=$('#dye .previous');
 const barrel=$('.barrel');
 const gloss=i=>films.has(i)?.60:i===26?.82:1;
-// Only the backdrop's CSS timeline advances. No delayed video startup on first tap.
-const lightStill=$('#lightbox img');
+// Only opaque video export samples a backdrop. The editor uses the real page.
+const lightStill=embedded?document.querySelector('#ambientBg .ambient-still'):$('#lightbox img');
 let pose=0;
-function lightSource(){return lightStill}
+function lightSource(){
+ const video=embedded&&document.querySelector('#ambientBg.is-playing video');
+ return video&&video.readyState>=2?video:lightStill
+}
 function lightOffset(){
+ if(embedded||!lightStill.offsetWidth)return 0;
  const x=getComputedStyle(lightStill).transform;
  return x==='none'?0:new DOMMatrixReadOnly(x).m41/lightStill.offsetWidth
 }
