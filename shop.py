@@ -31,6 +31,7 @@ import reservations
 import verification
 import cdek
 import cdek_setup
+import cdek_shipping
 import ozon_delivery
 import ozon_checkout
 import print_labels
@@ -45,7 +46,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-88"
+RELEASE = "2026-12-21-89"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -151,6 +152,7 @@ def setup():
         finance.setup(db)
         robopay.setup(db)
         cdek.setup(db)
+        cdek_shipping.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
             SELECT a.id FROM live_orders a JOIN live_orders b ON a.user_id=b.user_id
             JOIN reviews r ON b.id=r.order_id WHERE r.submitted IS NOT NULL)""")
@@ -463,7 +465,7 @@ async def catalog(request):
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
-        "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
+        "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -631,9 +633,7 @@ async def place(request):
                 if data.get("cdek_point"):
                     if oz_token or data.get("carrier","cdek")!="cdek":
                         raise web.HTTPBadRequest(text="Выберите одну службу доставки.")
-                    point=cdek.selected(data["cdek_point"],None)
-                    if any(not cdek.fits(point,box) for box in cdek.boxes(qty)):
-                        raise web.HTTPConflict(text="Этот пункт не подходит по весу. Измените пункт выдачи.")
+                    point=cdek_shipping.check_point(data["cdek_point"],cdek.boxes(qty))
                     details["cdek_point"]={k:point[k] for k in ("code","address","city")}
                 if "limit_owner" in request:
                     details["reserve_owner"] = request["limit_owner"]
@@ -783,6 +783,7 @@ async def cancel_test_orders(request):
             if row["cancelled"]:
                 continue
             ozon_checkout.guard(db,row)
+            cdek_shipping.guard(db,row)
             reservations.restore(db,row)
             db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
@@ -902,12 +903,13 @@ async def manager_order(request):
             if row["completed_at"] is not None:
                 raise web.HTTPConflict(text="Выполненный заказ нельзя вернуть в складской резерв.")
             ozon_checkout.guard(db,row)
+            cdek_shipping.guard(db,row)
             reservations.restore(db,row)
             db.execute("UPDATE shop_orders SET cancelled=1,cancel_reason='manager',cancelled_at=? WHERE id=?", (int(time.time()),row["id"]))
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         inv=robopay.invoice(db,row["id"])
-        return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled, oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
+        return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
                                       boxes=cdek.boxes(row["quantity"]),
                                       rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
@@ -968,6 +970,7 @@ async def hide_order(request):
                 or type(data.get("restock")) is not bool or data.get("stage") != profiles.stage(db,row)):
             raise web.HTTPConflict(text="Проверьте статус заказа и наличие спора.")
         ozon_checkout.guard(db,row)
+        cdek_shipping.guard(db,row)
         db.execute("INSERT INTO hidden_orders VALUES(?,?)",(ref,int(time.time())))
         if not row["cancelled"] and data["restock"]:
             reservations.restore(db,row)
@@ -995,6 +998,9 @@ async def complete_order(request):
         if row["cancelled"] or row["paid_at"] is None:
             raise web.HTTPConflict(text="Выполненным можно отметить только оплаченный и неотменённый заказ.")
         if row["completed_at"] is None:
+            shipment=cdek_shipping.record(db,row["id"])
+            if shipment and (profiles.stage(db,row)!="sent" or shipment["status"]!="DELIVERED"):
+                raise web.HTTPConflict(text="Дождитесь вручения и обновите статус СДЭК.")
             if json.loads(row["details"]).get("oz_fee"):
                 shipment=ozon_checkout.record(db,row["id"])
                 if not shipment or not shipment["order_number"] or any(p["status"]!="delivered" for p in json.loads(shipment["packages"])):
@@ -1010,6 +1016,7 @@ DELIVERY_FIELDS = {"name": 150, "phone": 32, "city": 100, "pickup": 250}
 
 
 def erase_delivery(db, row, now, reason):
+    db.execute("DELETE FROM cdek_shipments WHERE ref=?", (row["id"],))
     db.execute("""UPDATE shop_orders SET details=json_remove(details,'$.cdek_point')
                   WHERE id=? AND json_valid(details) AND details LIKE '%"cdek_point"%'""",(row["id"],))
     if db.execute("DELETE FROM oz_shipping WHERE ref=?",(row["id"],)).rowcount:
@@ -1107,7 +1114,10 @@ async def customer_delivery(request):
         d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
         if not d or row["pickup"] or not row["paid_at"]:
             raise web.HTTPNotFound(text="Менеджер ещё не запросил данные доставки.")
+        locked=bool(cdek_shipping.record(db,row["id"])) or profiles.stage(db,row)=="sent"
         if request.method == "POST":
+            if locked:
+                raise web.HTTPConflict(text="Данные переданы в СДЭК. Изменить их уже нельзя.")
             if row["completed_at"]:
                 raise web.HTTPConflict(text="Заказ уже выполнен. Обратитесь к менеджеру.")
             if data.get("consent_version") != DELIVERY_CONSENT:
@@ -1121,14 +1131,18 @@ async def customer_delivery(request):
             if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\D","",fields["phone"])) <= 15:
                 raise web.HTTPBadRequest(text="Проверьте номер телефона.")
             if data.get("pvz"):
-                point=cdek.selected(data["pvz"],cdek.parcel(db,row))
+                point=cdek_shipping.check_point(data["pvz"],cdek_shipping.packs(db,row))
                 fields.update(city=point["city"],pickup=point["address"],pvz=point["code"])
+                cdek_shipping.accept(data,fields,row)
+                previous=json.loads(d["fields"] or "{}")
+                if not fields.get("fee") and previous.get("fee") and previous.get("pvz")==fields["pvz"]:
+                    fields["fee"]=previous["fee"]
             encoded = json.dumps(fields,ensure_ascii=False)
             if encoded != d["fields"]:
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
+        return web.json_response(dict(delivery_state(d),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=locked or bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):
@@ -1308,7 +1322,10 @@ async def my_profile(request):
         for o in page["orders"]:
             if o.get("oz_fee"):
                 o["oz"]=ozon_checkout.view(db,o["id"])
-            if o["paid_at"] and not (o["pickup"] or o["completed_at"] or o["cancelled_at"]):
+            cs=cdek_shipping.view(db,o["id"])
+            if cs:
+                o["cs"]=cs
+            if not cs and o["stage"]!="sent" and o["paid_at"] and not (o["pickup"] or o["completed_at"] or o["cancelled_at"]):
                 delivery=db.execute("SELECT fields IS NOT NULL FROM shop_delivery WHERE order_id=?",(o["id"],)).fetchone()
                 if delivery:
                     o["delivery_form"]="edit" if delivery[0] else "new"
@@ -1326,6 +1343,9 @@ async def advance_order(request):
         row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or (-(1 << 61) < row["user_id"] <= 0):
             raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
+        shipment=cdek_shipping.record(db,row["id"])
+        if target=="sent" and shipment and not shipment["track"]:
+            raise web.HTTPConflict(text="Дождитесь трек-номера СДЭК.")
         if target=="sent" and json.loads(row["details"]).get("oz_fee"):
             shipment=ozon_checkout.record(db,row["id"])
             if not shipment or not shipment["order_number"] or any(
@@ -1353,6 +1373,7 @@ async def set_pickup(request):
         if json.loads(row["details"]).get("oz_fee"):
             raise web.HTTPConflict(text="В заказ уже включена доставка.")
         if bool(row["pickup"]) != pickup:
+            cdek_shipping.guard(db,row)
             if profiles.stage(db,row) in ("sent","ready"):
                 raise web.HTTPConflict(text="Способ получения уже зафиксирован.")
             if pickup:
@@ -1707,11 +1728,13 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
+        app.cleanup_ctx.append(cdek_shipping.monitor)
         app.cleanup_ctx.append(ozon_delivery.worker)
         app.cleanup_ctx.append(ozon_checkout.monitor)
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post(r"/api/orders/{id:\d+}/cdek",cdek_shipping.manage)
     app.router.add_post("/api/cdek/setup",cdek_setup.setup)
     app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)

@@ -129,6 +129,62 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
+    def test_cdek_shipment_and_two_labels(self):
+        self.run_shop(r"""
+const originalFetch=window.fetch;
+let sent=0,proceed=false;
+window.confirm=()=>proceed;
+window.fetch=async (url,options)=>{
+  if(url==="/api/cdek/setup")return Response.json({saved:true});
+  if(url==="/api/orders/7")return Response.json({id:7,user_id:11,total:3000,quantity:1,paid:true,
+      color:"Чёрный",stage:"production",cs:sent?{track:"1234567890",status:"CREATED",origin:"M1",
+      fee:25000,commission:1250,places:1}:null});
+  if(url==="/api/orders/7/delivery")return Response.json({requested:true,fields:{name:"Test Buyer",
+      city:"Город",phone:"Test",pvz:"P1",pickup:"Выдача"}});
+  if(url==="/api/orders/7/cdek"){
+    const d=JSON.parse(options.body);
+    if(d.op==="origins")return Response.json({points:[{code:"M1",address:"Пункт сдачи"}]});
+    if(d.op==="preview"&&d.origin==="M1")return Response.json({rate:{name:"Посылка",cost:250,fee:25000},
+        sender:"Пункт сдачи",destination:"Выдача",boxes:[{weight:300,length:33,width:33,height:3}],
+        goods:3000,fee:25000,agreed:true,commission:1250,token:"test-token"});
+    if(d.op==="create"&&d.token==="test-token"){sent++;return Response.json({note:""})}
+    throw Error("unhandled "+d.op);
+  }
+  return originalFetch(url,options);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<120;i++){if(fn())return;await wait(60)}throw Error("timeout "+fn)}
+ const result=t=>fetch("/result",{method:"POST",body:t});
+ try{
+   await until(()=>!el("boot")&&!el("cdekCheck").hidden);
+   await detail(7);
+   const area=el("cdekActions");
+   const find=t=>[...area.querySelectorAll("button")].find(b=>b.textContent.includes(t)&&!b.disabled);
+   const click=async t=>{await until(()=>find(t));find(t).click()};
+   await click("Подготовить");await click("Пункт сдачи");await click("Рассчитать");
+   await click("Создать накладную");
+   check(!sent&&area.textContent.includes("250")&&area.textContent.includes("12,5"),"preview");
+   proceed=true;
+   await click("Создать накладную");
+   await until(()=>find("Ярлык 100"));
+   check(sent===1&&el("togglePickup").hidden&&area.textContent.includes("1234567890"),"track");
+   check(area.scrollWidth<=area.clientWidth+1,"overflow");
+   const {PDFDocument}=await import("/assets/label-tools.js?v=71");
+   const {makeLabels}=await import("/assets/labels.js?v=89");
+   const doc=await PDFDocument.create();
+   for(const size of [[298,420],[420,298]])doc.addPage(size).drawText("TEST");
+   const pdf=await doc.saveAsBase64();
+   const blob=await makeLabels([{kind:"ship",carrier:"cdek",places:2,pdf,number:"1234567890"}]);
+   const out=await PDFDocument.load(await blob.arrayBuffer());
+   check(out.getPageCount()===2&&out.getPages().every(p=>Math.abs(p.getWidth()*25.4/72-100)<.01&&Math.abs(p.getHeight()*25.4/72-150)<.01),"paper");
+   result("ok");
+ }catch(e){result(String(e))}
+});
+""", owner=True)
+
     def run_shop(self, script, owner=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
@@ -140,7 +196,10 @@ window.addEventListener("load",async()=>{
         for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
             mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
             assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)
-        data = {"catalog": dict(admin=owner, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
+        if owner:
+            for name in ("cdek.js","labels.js","label-tools.js"):
+                assets["/assets/"+name] = ((shop.APP/"assets"/name).read_bytes(),"text/javascript")
+        data = {"catalog": dict(admin=owner, cdek_available=owner, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
                 stock=10, price=5000)], codes=[], contact="@test", sleeve=1000, label=500, rush=25, email_verified=True),
                 "quote": dict(total=13000, reserve_hours=24)}
         if owner:

@@ -29,6 +29,7 @@ function display(panel) {
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
+  $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
   if(panel!=="finance")$("finReport").replaceChildren();
   document.body.dataset.panel=panel;syncBuilder();
@@ -150,10 +151,151 @@ function invalidateRate(){
   $("buyerRate").textContent="";
   if(lastQuote)$("total").textContent=money(lastQuote.total);
 }
+let cdekTimer, cdekSequence=0, lastCdek;
+function cdekText(r){
+  const days=r.days?.length===2?[...new Set(r.days)].join("–")+" раб. дн.":"";
+  return [money(r.cost)+" при получении",days].filter(Boolean).join(" · ");
+}
+function cdekQuote(code){
+  const payload={...orderPayload(),op:"quote",code},key=JSON.stringify(payload);
+  if(lastCdek?.key===key&&Date.now()-lastCdek.time<60000)return lastCdek.promise;
+  const promise=api("cdek/buyer",payload).then(x=>x.rate).catch(()=>null);
+  lastCdek={key,time:Date.now(),promise};
+  return promise;
+}
+function estimateCdek(){
+  const output=$("cdekEstimate"),epoch=++cdekSequence;
+  clearTimeout(cdekTimer);
+  output.textContent="";
+  if(prepaid()||!ozSelection||!catalog?.cdek_available||!color)return;
+  const code=ozSelection.code;
+  output.textContent="Рассчитываем доставку…";
+  cdekTimer=setTimeout(async()=>{
+    const r=await cdekQuote(code);
+    if(epoch===cdekSequence)output.textContent=r?"Около "+cdekText(r):"Стоимость доставки уточним до отправки.";
+  },220);
+}
+function cdekActions(o,d){
+  const root=$("cdekActions");
+  root.replaceChildren();
+  if(!o.cs&&o.stage!=="production")return;
+  const box=part(root,"div",""),note=part(root,"p","");
+  note.setAttribute("role","status");
+  const path="orders/"+o.id+"/cdek",post=(op,fields={})=>api(path,{...fields,op});
+  const alive=()=>root.contains(box);
+  function action(parent,title,run,primary=false){
+    const b=button(title,async()=>{
+      if(box.dataset.busy)return;
+      box.dataset.busy="1";
+      box.querySelectorAll("button,input,select").forEach(x=>x.disabled=true);
+      note.textContent="Загружаем…";
+      try{await run();if(note.textContent==="Загружаем…")note.textContent="";}
+      catch(e){note.textContent=e.message;}
+      finally{
+        delete box.dataset.busy;
+        box.querySelectorAll("button,input,select").forEach(x=>x.disabled=false);
+      }
+    });
+    if(primary)b.className="action";
+    parent.append(b);
+    return b;
+  }
+  async function reload(result){
+    if(!alive())return;
+    await detail(o.id);
+    if(result.note)$("status").textContent=result.note;
+  }
+  if(o.cs){
+    const s=o.cs,n=s.track;
+    const states={CREATED:"Накладная создана",PENDING:"Ожидаем номер",RECEIVED_AT_SHIPMENT_WAREHOUSE:"Принято СДЭК",DELIVERED:"Вручено",ACCEPTED_AT_PICK_UP_POINT:"В пункте выдачи",DELIVERY_FAILURE:"Не вручено",RETURNED:"Возврат"};
+    part(box,"strong",n?"СДЭК · "+n:"СДЭК · "+s.im);
+    part(box,"p",[states[s.status]||s.status,"Сдача · "+s.origin,"Мест · "+s.places].join(" · "));
+    part(box,"p","К получению за доставку "+money(s.fee/100)+" · комиссия ≈ "+money(s.commission/100));
+    if(!n)part(box,"p","Если ответ задержался, обновите статус. Повторно создавать накладную не нужно.");
+    if(n&&o.stage==="production")part(box,"p","После сдачи отметьте «Отправлен». Трек-номер появится в уведомлении, если покупатель их включил.");
+    const controls=part(box,"div","");
+    controls.className="journal-actions";
+    if(!o.completed_at)action(controls,"Обновить статус",async()=>reload(await post("refresh")));
+    if(!n)return;
+    const output=part(box,"div","");
+    async function download(op,fit){
+      output.replaceChildren();
+      const {pdf}=await post(op,{number:n});
+      const blob=fit?await (await import("/assets/labels.js?v=89")).makeLabels([{kind:"ship",carrier:"cdek",number:n,pdf,places:s.places}]):
+        new Blob([Uint8Array.from(atob(pdf),c=>c.charCodeAt(0))],{type:"application/pdf"});
+      if(!alive())return;
+      const link=part(output,"a","Скачать PDF ещё раз");
+      link.href=URL.createObjectURL(blob);
+      link.download="KROOG_CDEK_"+n+"_"+(fit?"100x150":op)+".pdf";
+      link.click();
+      setTimeout(()=>{URL.revokeObjectURL(link.href);link.remove();},120000);
+    }
+    action(controls,"Ярлык 100 × 150",()=>download("barcode",true));
+    action(controls,"Накладная PDF",()=>download("invoice",false));
+    action(controls,"Оригинал ярлыка",()=>download("barcode",false));
+    return;
+  }
+  if(!catalog.cdek_available){
+    part(box,"p","Для оформления накладных подключите СДЭК в настройках.");
+    return;
+  }
+  if(!d.fields?.pvz){
+    if(d.fields)part(box,"p","Адрес введён вручную. Для накладной нужен пункт, выбранный получателем на карте.");
+    return;
+  }
+  const main=action(box,"Подготовить накладную",async()=>{
+    const {saved,points}=await post("origins");
+    if(!points.length)throw Error("Пункты приёма временно недоступны. Повторите позже.");
+    main.remove();
+    const label=part(box,"label","Куда сдаёшь · Москва");
+    label.className="contact";
+    const field=part(label,"input","");
+    field.type="search";field.placeholder="Улица или код пункта";field.autocomplete="off";
+    const options=part(box,"div",""),result=part(box,"div","");
+    options.className="cdek-options";
+    let selected;
+    function select(p){
+      selected=p;
+      field.value=p.address+" · "+p.code;
+      options.replaceChildren();result.replaceChildren();
+      action(result,"Рассчитать доставку",async()=>{
+        const r=await post("preview",{origin:p.code});
+        if(selected!==p)return;
+        result.replaceChildren();
+        part(result,"p",r.sender+" → "+d.fields.city+", "+r.destination);
+        part(result,"p",r.boxes.map((b,i)=>"№ "+(i+1)+" · "+b.weight+" г · "+[b.length,b.width,b.height].join(" × ")+" см").join("\n")).style.whiteSpace="pre-line";
+        part(result,"p",r.rate.name+" · тариф "+money(r.rate.cost)+" · комиссия 5% ≈ "+money(r.commission/100));
+        part(result,"p","Товар оплачен · объявленная стоимость "+money(r.goods));
+        part(result,"strong","При получении только доставка · "+money(r.fee/100));
+        if(!r.agreed)part(result,"p","Сумма ещё не подтверждена покупателем. Согласуйте её до создания накладной.");
+        else if(r.fee!==r.rate.fee)part(result,"p","Тариф изменился. Для покупателя сохранена подтверждённая сумма.");
+        action(result,"Создать накладную СДЭК",async()=>{
+          if(!confirm((r.agreed?"":"Сумма согласована с получателем? " )+"Создать накладную и передать данные в СДЭК? При выдаче — "+money(r.fee/100)+" за доставку."))return;
+          try{await reload(await post("create",{token:r.token}));}
+          catch(e){await reload({note:e.message});}
+        },true);
+      });
+    }
+    function search(){
+      selected=null;result.replaceChildren();options.replaceChildren();
+      const words=field.value.toLowerCase().trim().split(/\s+/);
+      for(const p of points.filter(p=>words.every(w=>(p.address+" "+p.code).toLowerCase().includes(w))).slice(0,6)){
+        options.append(button(p.address+" · "+p.code,()=>select(p)));
+      }
+      if(!options.childElementCount)part(options,"p","Нет совпадений. Попробуйте код пункта.");
+    }
+    field.oninput=search;
+    field.onfocus=()=>field.select();
+    const previous=points.find(p=>p.code===saved);
+    if(previous)select(previous);else search();
+  },true);
+}
+
 function shippingChoice(point=null){
   invalidateRate();
   requestId=null;
   ozSelection=point;
+  estimateCdek();
   $("clearPoint").hidden=!point;
   $("buyerAddress").textContent=point?[(prepaid()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):"";
   $("buyerPermit").checked=false;
@@ -215,6 +357,10 @@ const ozStatuses={returned:"Возврат отправителю",created:"Со
   in_courier_service:"У курьера",delivered:"Получено",canceled:"Отменено"};
 const packageText=items=>items.map(p=>p.number+" · "+(p.event||ozStatuses[p.status]||"Статус уточняется")).join("\n");
 function showTracking(card,o){
+  if(o.cs){
+    part(card,"p",o.cs.track?"СДЭК · трек-номер "+o.cs.track:"СДЭК · оформляем накладную");
+    if(!o.completed_at)part(card,"p","При получении только доставка · "+money(o.cs.fee/100));
+  }
   const z=o.oz;
   if(!z)return;
   part(card,"p",carrierName(z)+" · "+z.address+" · "+money(z.fee/100));
@@ -301,6 +447,7 @@ function priceBasis(qty,labels,sleeve) {
 }
 function prices() {
   invalidateRate();
+  estimateCdek();
   if (!color) return;
   const items=lines();
   clearTimeout(policyTimer);const epoch=++policyEpoch;lastQuote=null;
@@ -1274,7 +1421,7 @@ const printQueue=(()=>{
     const work=mode.value==="work";
     $("batchInfo").textContent=work?
       "По одной этикетке на оплаченный заказ в очереди производства. QR-код открывает заказ для администратора.":
-      "По одному ярлыку на оформленную коробку, готовую к сдаче. Для СДЭК выдача ярлыков пока недоступна.";
+      "По одному ярлыку на оформленную коробку, готовую к сдаче. Все места одной накладной СДЭК печатаются вместе.";
     for(const o of items){
       if(work?o.kind!=="work":o.kind!=="ship"||(mode.value!=="ship"&&o.carrier!==mode.value))continue;
       const row=part(list,"div","");row.className="batch-row";
@@ -1282,7 +1429,7 @@ const printQueue=(()=>{
       const box=part(label,"input","");box.type="checkbox";box.value=o.key;
       box.checked=box.defaultChecked=!o.printed;box.onchange=clear;
       part(label,"span",["№ "+orderNumber(o.ref),o.rush&&"Вне очереди",work?o.color:null,
-        work?o.quantity+" шт.":o.number,names[o.carrier],o.printed&&"Напечатано"].filter(Boolean).join(" · "));
+        work?o.quantity+" шт.":o.number,o.places>1&&o.places+" мест",names[o.carrier],o.printed&&"Напечатано"].filter(Boolean).join(" · "));
       row.append(button(o.printed?"Повторить PDF":"PDF",()=>{
         inputs().forEach(x=>x.checked=x===box);download();
       }));
@@ -1313,7 +1460,7 @@ const printQueue=(()=>{
         headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg?.initData||""},
         body:JSON.stringify({op:"pdf",keys})});
       if(!response.ok)throw Error(response.status>=500?"Ошибка подготовки PDF. Повторите попытку.":(await response.text()).slice(0,240));
-      const {makeLabels}=await import("/assets/labels.js?v=75");
+      const {makeLabels}=await import("/assets/labels.js?v=89");
       const blob=await makeLabels((await response.json()).items);
       const name="KROOG-"+mode.value+"-100x150.pdf";
       const link=document.createElement("a");
@@ -1502,7 +1649,7 @@ async function detail(id) {
   if(o.durations?.some(Boolean))$("receiptText").textContent+="\nA / B · "+o.durations.map(t=>t||"—").join(" / ");
   shipmentActions(o);
   const next=({paid:"production",production:o.pickup?"ready":"sent"})[o.stage];
-  if(next && !o.personal_erased_at && !(o.oz_fee&&next==="sent"&&(!o.oz?.order||o.oz.packages.some(p=>!["ready_for_shipping","in_container","acceptance_in_progress","on_way","in_delivery_point","in_courier_service","delivered"].includes(p.status))))){
+  if(next && !(o.cs&&!o.cs.track) && !o.personal_erased_at && !(o.oz_fee&&next==="sent"&&(!o.oz?.order||o.oz.packages.some(p=>!["ready_for_shipping","in_container","acceptance_in_progress","on_way","in_delivery_point","in_courier_service","delivered"].includes(p.status))))){
     const advance=$("advance");advance.hidden=false;
     advance.textContent=next==="production"?"Взять в производство":"Отметить «"+stageNames[next]+"»";
     advance.onclick=async()=>{
@@ -1513,7 +1660,7 @@ async function detail(id) {
     };
   }
   const pickup=$("togglePickup");
-  pickup.hidden=!!o.oz_fee||!!(["sent","ready"].includes(o.stage)||o.cancelled||o.completed_at||o.personal_erased_at);
+  pickup.hidden=!!o.cs||!!o.oz_fee||!!(["sent","ready"].includes(o.stage)||o.cancelled||o.completed_at||o.personal_erased_at);
   pickup.textContent=o.pickup?"Вернуть доставку СДЭК":"Выбрать самовывоз";
   if(o.pickup)$("receiptText").textContent+="\nСамовывоз";
   pickup.onclick=async()=>{
@@ -1524,7 +1671,7 @@ async function detail(id) {
   };
   const emailOrder=o.user_id<0;
   $("markPaid").textContent=o.oz_fee?"Подтвердить оплату с доставкой":o.pickup?"Подтвердить оплату · самовывоз":"Подтвердить оплату и запросить доставку";
-  if(!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
+  if(!o.cs&&!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
   if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
     $("deliverySummary").textContent="Загружаем данные доставки…";
@@ -1532,6 +1679,7 @@ async function detail(id) {
     try {
       const d=await api("orders/"+id+"/delivery");
       $("deliverySummary").textContent=d.fields ? [d.fields.name,d.fields.phone,d.fields.city,d.fields.pickup,d.fields.pvz].filter(Boolean).join("\n") : d.requested ? (d.sent?"Запрос отправлен. Ожидаем данные.":"Запрос поставлен в очередь. Повторим попытку.") : "Данные ещё не запрошены.";
+      cdekActions(o,d);
       $("requestDelivery").hidden=!!d.fields||!!o.completed_at;
       $("requestDelivery").textContent=d.requested?"Отправить запрос повторно":"Запросить данные доставки";
       $("requestDelivery").onclick=async()=>{
@@ -1561,7 +1709,7 @@ async function detail(id) {
     finally {$("markPaid").disabled=false;}
   };
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
-  $("markComplete").hidden=o.cancelled||!o.paid||!!o.completed_at||!!(o.oz_fee&&(!o.oz?.order||o.oz.packages.some(p=>p.status!=="delivered")));
+  $("markComplete").hidden=!!(o.cs&&(o.stage!=="sent"||o.cs.status!=="DELIVERED"))||o.cancelled||!o.paid||!!o.completed_at||!!(o.oz_fee&&(!o.oz?.order||o.oz.packages.some(p=>p.status!=="delivered")));
   $("markComplete").onclick=async()=>{
     if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным?"+(emailOrder?"":" Клиент получит приглашение оставить отзыв.")))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
@@ -1578,7 +1726,7 @@ async function detail(id) {
     if(!confirm("Подтверждаете, что нет законных оснований сохранять персональные данные? Контакты и материалы будут удалены из рабочей базы и локальной папки без возможности отмены. Финансовая история сохранится."))return;
     try{await api("orders/"+id+"/privacy",{action:"erase",confirm:"no_remaining_legal_basis"});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
-  $("removeOrder").hidden=!!o.privacy_hold;
+  $("removeOrder").hidden=!!o.privacy_hold||!!(o.cs&&!o.completed_at);
   $("removeOrder").open=false;
   const deducted=o.reserved!==false||o.paid;
   $("restockDeleted").checked=deducted&&!o.cancelled&&!o.paid;
@@ -1591,7 +1739,7 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}
     finally{$("deleteOrder").disabled=false;}
   };
-  $("cancelOrder").hidden=o.cancelled||!!o.completed_at;
+  $("cancelOrder").hidden=!!o.cs||o.cancelled||!!o.completed_at;
   $("cancelOrder").textContent=o.paid?"Отменить оплаченный заказ":"Отменить заказ";
   $("cancelOrder").onclick=async()=>{
     if(!confirm(!deducted?"Отменить заказ без резерва?":"Отменить заказ и вернуть "+o.quantity+" шт. на склад? "+(o.paid?"Оплата автоматически не возвращается. Возврат необходимо оформить отдельно.":"") +""))return;
@@ -1635,7 +1783,7 @@ async function openDelivery(id){
   if(d.manager_url)$("deliveryManagerLink").href=d.manager_url;
   $("deliveryConsent").disabled=d.readonly;
   $("deliverySubmit").hidden=d.readonly;
-  $("deliverySaved").textContent=d.readonly?"Заказ выполнен.":d.fields?"Данные сохранены. До завершения заказа их можно изменить.":"";
+  $("deliverySaved").textContent=d.readonly?"Данные доставки зафиксированы.":d.fields?"Данные сохранены. До оформления накладной их можно изменить.":"";
   if($("delivery").hidden)return;
   const selection=picker=setupPickup(id,preferred?{...d,fields:preferred}:d);
   $("deliveryForm").hidden=false;
@@ -1643,9 +1791,17 @@ async function openDelivery(id){
     event.preventDefault();$("deliverySubmit").disabled=true;$("deliverySubmit").textContent="Оформляем…";$("deliverySaved").textContent="";
     try{
       const data=Object.fromEntries(Object.entries(fields).map(([key,element])=>[key,$(element).value]));
-      if(selection.code)data.pvz=selection.code;
+      if(selection.code){
+        data.pvz=selection.code;
+        if(selection.pending)throw Error("Подождите, проверяем тариф СДЭК.");
+        if(selection.token)data.rate_token=selection.token;
+      }
       data.consent_version=$("deliveryConsent").checked?"2026-12-12-delivery":null;
-      await api("delivery/"+id,data);
+      try{await api("delivery/"+id,data);}
+      catch(e){
+        if(selection.token&&e.message.includes("Расчёт устарел"))selection.price();
+        throw e;
+      }
       $("deliveryReceiptOrder").textContent="Заказ №"+orderNumber(id);
       display("deliveryReceipt");
     }catch(e){$("deliverySaved").textContent=e.message;}
@@ -2192,6 +2348,7 @@ async function cdekSetup(op){
   note.textContent=op==="status"?"Проверяем настройки…":op==="disconnect"?"Удаляем ключи…":"Проверяем доступ и стоимость доставки…";
   try{
     const r=await api("cdek/setup",payload);
+    catalog.cdek_available=r.saved;
     $("cdekCheck").hidden=$("cdekDelete").hidden=!r.saved;
     $("cdekEditor").open=!r.saved;
     clearCdekKeys();

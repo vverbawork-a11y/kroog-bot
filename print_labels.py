@@ -9,6 +9,7 @@ from contextlib import closing
 from aiohttp import web
 import database
 import ozon_checkout
+import cdek_shipping
 
 _batch = asyncio.Lock()
 
@@ -36,6 +37,12 @@ def queue(db,production=None):
                               carrier=row["carrier"], number=number, rush=row["rush"],
                               color=row["color"], quantity=row["quantity"]))
         add("work")
+        if row["carrier"]=="cdek":
+            cs=cdek_shipping.record(db,ref)
+            if cs and cs["track"]:
+                add("ship",cs["track"])
+                items[-1]["places"]=cs["places"]
+            continue
         if row["carrier"] not in ("ozon","postal"):
             continue
         shipping = ozon_checkout.record(db,ref)
@@ -76,6 +83,8 @@ def work_data(db, ref):
 
 async def label(item):
     ref=item["ref"]
+    if item["carrier"]=="cdek":
+        return await cdek_shipping.document(ref,item["number"])
     if ref in ozon_checkout._busy:
         raise web.HTTPConflict(text="Обновляется отправление. Попробуйте через минуту.")
     ozon_checkout._busy.add(ref)

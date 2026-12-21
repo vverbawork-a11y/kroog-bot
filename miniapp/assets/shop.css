@@ -715,3 +715,13 @@ body[data-building]>header{z-index:2}
 #guideTip footer{display:flex;align-items:center;justify-content:space-between}
 #guideNext{margin-left:auto;background:#281c30;color:#fff;padding-inline:20px}
 @media(max-height:420px){#guideTip{padding-block:8px}#guideText{margin-block:4px}#guideCount{display:none}}
+
+#cdekActions>div{display:grid;gap:12px;margin:16px 0}
+#cdekActions p{line-height:1.45;margin:0;font-size:15px;overflow-wrap:anywhere}
+#cdekActions :is(input,button){min-height:44px}
+#cdekActions :is(.action,input){width:100%;margin:0}
+#cdekActions .cdek-options{display:grid;gap:4px}
+#cdekActions .cdek-options button{background:transparent;text-align:left;border-bottom:1px solid #4a15131f;padding:8px 0}
+#cdekActions>div>div:not([class]){display:grid;gap:12px}
+#cdekActions :is(div,p):empty,#cdekEstimate:empty,#deliveryRate:empty{display:none}
+#cdekActions a,#cdekEstimate,#deliveryRate{color:#4a1513;font-weight:600}

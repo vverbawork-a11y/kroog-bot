@@ -6,7 +6,7 @@ function setupParcel(order){
   const boxes=order.boxes||[];
   $("boxPlan").textContent=boxes.length?"Оценка для коробок 33 × 33 × 3 см · "+
     (boxes.length>1?(boxes.length-1)+" × 1100 г + ":"")+boxes.at(-1).weight+" г"+
-    (boxes.length>1?". Авторасчёт нескольких мест пока выключен. Для отправки одной коробкой введите её фактические размеры.":". Уточните вес на весах."):"";
+    (boxes.length>1?". СДЭК рассчитает все места вместе. Для отправки одной коробкой введите её фактические размеры.":". Уточните вес на весах."):"";
   const keys=["weight","length","width","height"];
   for(const key of keys)form.elements.namedItem(key).value=order.parcel?.[key]??"";
   form.onsubmit=async e=>{
@@ -42,7 +42,23 @@ function setupPickup(id,d){
   toggle.className="openMap";panel.hidden=true;
   const caption=()=>toggle.textContent=state.code?"Изменить пункт · "+state.code:combined?"Выбрать пункт на общей карте":"Выбрать пункт "+label+" на карте";
   caption();
-  city.oninput=address.oninput=()=>{state.code=null;caption();};
+  const output=$("deliveryRate");
+  state.price=async()=>{
+    if(oz||abort.signal.aborted)return;
+    const seq=state.seq=(state.seq||0)+1;
+    state.token=null;state.pending=false;output.textContent="";
+    if(!state.code||!d.rates)return;
+    state.pending=true;output.textContent="Рассчитываем доставку…";
+    let r;
+    try{r=(await api(path,{op:"quote",code:state.code})).rate;}catch{}
+    if(abort.signal.aborted||seq!==state.seq)return;
+    state.pending=false;
+    state.token=r?.token;
+    output.textContent=r?(r.token?"Доставка · ":"Около ")+cdekText(r):"Стоимость доставки согласуем до отправки.";
+    if(!r&&d.fields?.fee&&d.fields.pvz===state.code)output.textContent="Ранее подтверждено · "+money(d.fields.fee/100)+". Стоимость уточним до отправки.";
+  };
+  state.price();
+  city.oninput=address.oninput=()=>{state.code=null;caption();state.price();};
   const search=part(panel,"input","");search.placeholder="Город, улица, метро или код";search.type="search";
   search.setAttribute("aria-label",search.placeholder);
   const near=btn(panel,"Найти рядом со мной",locate);
@@ -100,7 +116,7 @@ function setupPickup(id,d){
     hints[k]=text;loading.textContent=Object.values(hints).filter(Boolean).join(" · ");
   }
   function fill(k,rows){
-    pools[k]=rows.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
+    pools[k]=rows.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&(k!=="cdek"||p.cod!==false));
     for(const p of pools[k]){
       p.service=k;
       p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
@@ -201,7 +217,7 @@ function setupPickup(id,d){
       if(!rows.length&&pending)return;
       if(pending)loading.textContent="Загружено ПВЗ: "+rows.length.toLocaleString("ru-RU")+". Список пополняется.";
       const prev=points.length;
-      points=rows.filter(p=>!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000)));
+      points=rows.filter(p=>p.cod!==false&&(!pack||(pack.weight>=p.low*1000&&(!p.kg||pack.weight<=p.kg*1000))));
       for(const p of points)p.key=norm([p.city,p.region,p.address,oz?"":p.code,p.metro].join(" "));
       const saved=points.find(p=>p.code===state.code);
       if(!prev&&!geo&&!search.value)search.value=saved?.city||city.value||"";
@@ -292,15 +308,14 @@ function setupPickup(id,d){
     part(card,"strong",title(p));
     part(card,"small",[p.code,p.metro,p.hours].filter(Boolean).join(" · "));
     if(combined)part(card,"small",p.service==="cdek"?"Оплата при получении. Данные получателя подтвердите после оплаты заказа.":p.service==="postal"?"До востребования · оплата вместе с заказом":"Оплата вместе с заказом · нужен аккаунт Ozon");
-    if(!oz){
-    const rate=part(card,"p","Стоимость уточнит мастерская. Доставка оплачивается при получении.");
-    if(d.rates&&pack)api(path,{op:"quote",code:p.code}).then(({rate:r})=>{
-      if(r)rate.textContent="Ориентировочно "+money(r.cost)+" · "+r.name+". Оплата при получении.";
-    }).catch(()=>{});
+    if((!oz&&d.rates)||(combined&&p.service==="cdek"&&catalog.cdek_available)){
+      const rate=part(card,"p","Рассчитываем доставку…");
+      const quote=combined?cdekQuote(p.code):api(path,{op:"quote",code:p.code}).then(x=>x.rate);
+      quote.catch(()=>null).then(r=>{rate.textContent=r?"Около "+cdekText(r):"Стоимость согласуем до отправки.";});
     }
     btn(card,"Выбрать этот пункт",()=>{
       state.code=p.code;city.value=p.city;address.value=p.address;
-      if(oz)oz.select(p);
+      if(oz)oz.select(p);else state.price();
       panel.hidden=true;caption();root.scrollIntoView({block:"start"});
     });
     card.scrollIntoView({block:"nearest"});

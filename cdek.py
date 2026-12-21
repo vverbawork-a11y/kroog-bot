@@ -47,6 +47,7 @@ def parse(raw):
                         and math.isfinite(kg) and math.isfinite(low)):
                     points[code]=dict(code=code,city=a["City"],region=a.get("RegionName",""),
                         city_id=int(a["CityCode"]),address=a["Address"],hours=a.get("WorkTime",""),
+                        reception=a.get("IsReception")=="true",cod=a.get("AllowedCod","true")!="false",
                         metro=a.get("MetroStation",""),lat=lat,lon=lon,kg=kg,low=low)
             except (KeyError,ValueError,OverflowError):
                 pass
@@ -138,6 +139,8 @@ async def package(request):
         row=db.execute("SELECT * FROM live_orders WHERE id=?",(request.match_info["id"],)).fetchone()
         if not row or row["cancelled"] or row["pickup"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPNotFound()
+        import cdek_shipping
+        cdek_shipping.guard(db,row)
         refs=[row["id"]]
         if data.get("template") is True and row["quantity"]==1:
             refs.append(0)
@@ -153,7 +156,8 @@ def selected(code,pack):
 
 
 def rates_ready():
-    return bool(os.getenv("KROOG_CDEK_CLIENT") and os.getenv("KROOG_CDEK_SECRET"))
+    import cdek_setup
+    return cdek_setup.path().is_file() or bool(os.getenv("KROOG_CDEK_CLIENT") and os.getenv("KROOG_CDEK_SECRET"))
 
 
 async def quote(city,pack):
@@ -226,6 +230,25 @@ async def buyer(request):
     data=await shop.payload(request)
     if data.get("op")=="tile":
         return await tile(data)
+    if data.get("op")=="quote":
+        import cdek_shipping as shipping
+        uid=shop.identity(request)["id"]
+        shop.limit_requests(uid,"cdek-estimate",24,60)
+        if not available():
+            await refresh()
+        with closing(database.get_connection()) as db:
+            _, totals, _=shop.order_totals(db,data,uid,request.get("limit_owner"))
+            if totals["quantity"]>500:
+                raise web.HTTPConflict(text="Для такого тиража доставку рассчитаем отдельно.")
+            packs=boxes(totals["quantity"])
+            if totals["quantity"]==1:
+                template=db.execute("SELECT parcel FROM cdek_packages WHERE ref=0").fetchone()
+                if template:
+                    packs=[json.loads(template[0])]
+            origin=shipping.office(db)
+        point=shipping.check_point(data.get("code"),packs)
+        rate=await shipping.estimate(point,packs,totals["total"],origin)
+        return web.json_response({"rate":rate})
     if data.get("op")!="points":
         raise web.HTTPBadRequest()
     shop.limit_requests(shop.identity(request)["id"],"cdek-directory",12)
@@ -246,7 +269,9 @@ async def lookup(request):
             AND o.completed_at IS NULL AND o.personal_erased_at IS NULL""",(request.match_info["id"],uid)).fetchone()
         if not row:
             raise web.HTTPNotFound()
+        import cdek_shipping as shipping
         pack=parcel(db,row)
+        origin=shipping.office(db)
     if data.get("op")=="tile":
         return await tile(data)
     shop.limit_requests(uid,"cdek-lookup",35,60)
@@ -257,7 +282,14 @@ async def lookup(request):
             raise web.HTTPServiceUnavailable()
         return web.Response(body=_bundle,content_type="application/json",headers={"Content-Encoding":"gzip"})
     if data.get("op")=="quote":
-        point=selected(data.get("code"),pack)
+        import cdek_setup
+        if not available():
+            await refresh()
+        packs=[pack] if pack else boxes(row["quantity"])
+        point=shipping.check_point(data.get("code"),packs)
+        if cdek_setup.path().is_file():
+            rate=await shipping.estimate(point,packs,json.loads(row["details"])["total"],origin,row)
+            return web.json_response({"rate":rate})
         try:
             rate=await quote(point["city_id"],pack)
         except (ValueError,KeyError,TypeError,aiohttp.ClientError,asyncio.TimeoutError):

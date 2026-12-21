@@ -1,4 +1,5 @@
 """Private customer history, preferences and production progress."""
+import asyncio
 import json
 import re
 import time
@@ -128,7 +129,10 @@ async def notify(bot):
         with closing(database.get_connection()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
-            if (not row or row["user_id"]<=0 or not enabled(db,row["user_id"])
+            from cdek_shipping import view
+            ship = view(db,ref) if key=="sent" else None
+            mail = bool(ship and ship["track"] and row and row["user_id"]<=-(1<<61))
+            if (not row or (row["user_id"]<=0 and not mail) or not enabled(db,row["user_id"])
                     or stage(db,row)!=key or (key=="paid" and not row["pickup"] and not json.loads(row["details"]).get("oz_fee"))):
                 db.execute("UPDATE order_progress SET sent=1 WHERE order_id=? AND stage=?", (ref,key))
                 continue
@@ -136,7 +140,16 @@ async def notify(bot):
                 AND sent=0 AND attempt<=?""",(now,ref,key,now-300)).rowcount:
                 continue
         try:
-            await bot.send_message(row["user_id"], f"Заказ №{row['display_no']} · {labels[key]}", parse_mode=None)
+            message = f"Заказ №{row['display_no']} · {labels[key]}"
+            if ship and ship["track"]:
+                amount = f"{ship['fee']/100:.2f}".replace(".",",").removesuffix(",00")
+                message += f"\nСДЭК · трек-номер {ship['track']}\nПри получении только доставка · {amount} ₽"
+            if mail:
+                import verification
+                await asyncio.to_thread(verification.mail_message, json.loads(row["details"])["contact"],
+                                        f"Круг · Заказ №{row['display_no']} отправлен", message)
+            else:
+                await bot.send_message(row["user_id"], message, parse_mode=None)
         except Exception:
             continue
         with closing(database.get_connection()) as db, db:

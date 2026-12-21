@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-21-88">
+<meta name="kroog-release" content="2026-12-21-89">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=88">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=89">
 
 
-<script defer src="/assets/cdek.js?v=78"></script>
-<script defer src="/assets/shop.js?v=88"></script>
+<script defer src="/assets/cdek.js?v=89"></script>
+<script defer src="/assets/shop.js?v=89"></script>
 <script async src="/assets/ambient.js?v=77" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -118,7 +118,7 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <div id="shippingChoice" hidden>
 <h2>Получение заказа</h2>
-<div id="buyerMap"></div><p id="buyerAddress" role="status"></p><button id="clearPoint" type="button" class="text-back" hidden>Выбрать пункт позже · СДЭК</button>
+<div id="buyerMap"></div><p id="buyerAddress" role="status"></p><p id="cdekEstimate" class="checkout-note" role="status"></p><button id="clearPoint" type="button" class="text-back" hidden>Выбрать пункт позже · СДЭК</button>
 <label hidden>Получение заказа<select id="shippingMode">
 <option value="cdek">СДЭК · оплата при получении</option>
 <option id="postalChoice" value="postal" disabled hidden>Почта России · оплата вместе с заказом</option>
@@ -280,6 +280,7 @@ window.kroogTimer=setTimeout(()=>{
 <select id="batchMode" aria-label="Очередь печати">
 <option value="work">Производство</option>
 <option value="ship">Доставка · все службы</option>
+<option value="cdek">СДЭК</option>
 <option value="postal">Почта России</option>
 <option value="ozon">Ozon</option>
 </select>
@@ -416,10 +417,10 @@ window.kroogTimer=setTimeout(()=>{
 <p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
-<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
+<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Вернуться к цветам</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button id="togglePickup" hidden></button><button id="rkIssue" hidden>Выставить счёт</button><button id="markPaid" class="action" hidden>Подтвердить оплату и запросить доставку</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
-<div id="pvzPicker"></div>
+<div id="pvzPicker"></div><p class="checkout-note" id="deliveryRate" role="status"></p>
 <label class="contact">ФИО получателя<input id="deliveryName" maxlength="150" required autocomplete="off"></label>
 <label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" value="+7" placeholder="+7"></label>
 <label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>

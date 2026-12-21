@@ -61,8 +61,12 @@ async function production(out,item,logo){
 async function shipping(out,item){
   // Embed the actual carrier page as a vector form without altering codes.
   const source=await PDFDocument.load(item.pdf);
-  if(source.getPageCount()!==1)throw Error("Несколько страниц");
-  const original=source.getPage(0);
+  const places=item.carrier==="cdek"?item.places:1;
+  if(!places||source.getPageCount()!==places)throw Error("Проверьте количество мест");
+  for(const page of source.getPages())await addLabel(out,page);
+}
+
+async function addLabel(out,original){
   const {x,y,width:w,height:h}=original.getCropBox();
   const angle=(original.getRotation().angle%360+360)%360;
   const rotation=(angle%180===0?w>h:h>w)?90-angle:-angle;

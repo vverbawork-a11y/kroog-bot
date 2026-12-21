@@ -107,8 +107,13 @@ async def setup(request):
     if op not in ("check", "connect", "disconnect"):
         raise web.HTTPBadRequest()
     shop.limit_requests(shop.identity(request)["id"], "cdek-setup", 6)
+    from contextlib import closing
+    import cdek_shipping
     if op == "disconnect":
-        path().unlink(missing_ok=True)
+        with closing(database.get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            cdek_shipping.change_account(db)
+            path().unlink(missing_ok=True)
         return web.json_response({"saved": False})
     previous = path().stat().st_ino if path().is_file() else None
     keys = credentials(data) if op == "connect" else read()
@@ -116,5 +121,8 @@ async def setup(request):
     if previous != (path().stat().st_ino if path().is_file() else None):
         raise web.HTTPConflict(text="Настройки изменились. Откройте раздел СДЭК заново.")
     if op == "connect":
-        save(keys)
+        with closing(database.get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            cdek_shipping.change_account(db, keys)
+            save(keys)
     return web.json_response({"saved": True, "verified": True, "price": price})
