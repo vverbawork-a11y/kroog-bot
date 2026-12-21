@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-21-87">
+<meta name="kroog-release" content="2026-12-21-88">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=87">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=88">
 
 
 <script defer src="/assets/cdek.js?v=78"></script>
-<script defer src="/assets/shop.js?v=87"></script>
+<script defer src="/assets/shop.js?v=88"></script>
 <script async src="/assets/ambient.js?v=77" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -337,6 +337,19 @@ window.kroogTimer=setTimeout(()=>{
 <div class="batch-actions"><button type="button" id="backupCreate">Создать копию</button><button type="button" id="backupRefresh">Обновить</button></div>
 <p class="help" id="backupState" role="status"></p>
 <div id="backupList"></div>
+</details>
+<details id="cdekManager" class="promo-manager" hidden>
+<summary>СДЭК · подключение и расчёт</summary>
+<p class="help">Пробный расчёт для интернет-магазина · Москва → Санкт-Петербург, 1 пластинка, 300 г. Без отправки и оплаты.</p>
+<details id="cdekEditor"><summary>Ввести ключи</summary>
+<p class="help">Оба значения возьмите из раздела «Интеграция» СДЭК. Пароль от личного кабинета здесь не нужен.</p>
+<label class="contact">Идентификатор · Client ID<input id="cdekClientId" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label class="contact">Пароль интеграции · Client Secret<input id="cdekClientSecret" type="password" maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<button type="button" class="action" id="cdekSave">Проверить и сохранить</button>
+</details>
+<p id="cdekState" class="help" role="status"></p>
+<div class="journal-actions"><button type="button" id="cdekCheck" hidden>Проверить подключение</button>
+<button type="button" id="cdekDelete" hidden>Удалить ключи с сервера</button></div>
 </details>
 <details id="ozonManager" class="promo-manager" hidden>
 <summary>Ozon Доставка · расчёт и подключение</summary>

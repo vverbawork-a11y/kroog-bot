@@ -38,7 +38,7 @@ MB = 1024**2
 INTERVAL = 6*3600
 DAY = 86400
 NAME = re.compile(r"(auto|manual)-(\d{10})-([0-9a-f]{12})\.kroog")
-ACCOUNTS = (".kroog-ozon.enc", ".kroog-postal.enc")
+ACCOUNTS = (".kroog-ozon.enc", ".kroog-postal.enc", ".kroog-cdek.enc")
 _busy = False
 _failed = False
 _last_manual = 0
@@ -139,7 +139,8 @@ def unpack(source, folder, secret):
         (folder/"manifest.json").write_bytes(z.read("manifest.json"))
     plain.unlink()
     check_db(folder)
-    for service,context in (("ozon",b"kroog/ozon-delivery/private-app/v1"),("postal",b"kroog/postal/account/v1")):
+    for service,context in (("ozon",b"kroog/ozon-delivery/private-app/v1"),("postal",b"kroog/postal/account/v1"),
+                            ("cdek",b"kroog/cdek/account/v1")):
         path=folder/"data"/(".kroog-"+service+".enc")
         if path.exists():
             vault=Fernet(base64.urlsafe_b64encode(hmac.digest(secret,context,"sha256")))

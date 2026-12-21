@@ -14,6 +14,7 @@ from cryptography.exceptions import InvalidTag
 import database
 import recovery
 import postal_setup
+import cdek_setup
 import shop
 
 
@@ -37,6 +38,7 @@ class Recovery(unittest.TestCase):
         self.assets.mkdir(parents=True)
         (self.assets/"label_a.png").write_bytes(b"test")
         with patch.dict("os.environ",{"KROOG_WEB_SECRET":self.secret.decode()}):
+            cdek_setup.save(dict(client_id="sample",client_secret="sample_secret"))
             postal_setup.save({"offices":["101000"]})
         with closing(database.get_connection()) as db,db:
             db.execute("PRAGMA journal_mode=WAL")
@@ -58,6 +60,7 @@ class Recovery(unittest.TestCase):
             self.assertEqual(db.execute("SELECT stock FROM colors WHERE id=1").fetchone()[0],57)
         self.assertEqual((dest/"data/uploads/123/label_a.png").read_bytes(),b"test")
         self.assertEqual((dest/"data/.kroog-postal.enc").read_bytes(),(self.data/".kroog-postal.enc").read_bytes())
+        self.assertEqual((dest/"data/.kroog-cdek.enc").read_bytes(),cdek_setup.path().read_bytes())
         self.assertFalse((dest/"app/config_local.py").exists())
         self.assertNotIn(b"miniapp/index.html",archive.read_bytes())
         with self.assertRaises(FileExistsError):

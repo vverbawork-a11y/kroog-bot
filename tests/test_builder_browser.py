@@ -87,17 +87,64 @@ window.addEventListener('load',async()=>{
 @unittest.skipUnless(CHROME, "headless Chrome required")
 class BuilderBrowserTest(unittest.TestCase):
     def test_artwork_audio_and_recovery(self):
+        self.run_shop(TEST)
+
+    def test_cdek_settings(self):
+        self.run_shop(r"""
+const originalFetch=window.fetch;
+let stored=false;
+window.fetch=async (url,options)=>{
+  if(url!=="/api/cdek/setup")return originalFetch(url,options);
+  const data=JSON.parse(options.body);
+  if(data.op==="disconnect")stored=false;
+  if(data.op==="connect"){
+    if(data.client_id!=="example"||data.client_secret!=="proof")return new Response("Invalid",{status:409});
+    stored=true;
+  }
+  return Response.json({saved:stored,verified:stored,price:420});
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const wait=ms=>new Promise(r=>setTimeout(r,ms));
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<120;i++){if(fn())return;await wait(60)}throw Error("timeout "+fn)}
+ const result=t=>fetch("/result",{method:"POST",body:t});
+ try{
+   await until(()=>!el("boot")&&el("cdekEditor").open&&!el("cdekSave").disabled);
+   check(el("cdekClientId").getBoundingClientRect().width>0,"form hidden");
+   check(el("cdekManager").scrollWidth<=el("cdekManager").clientWidth+1,"overflow");
+   el("cdekClientId").value="example";
+   el("cdekClientSecret").value="proof";
+   el("cdekSave").click();
+   await until(()=>el("cdekState").textContent.includes("420"));
+   check(!el("cdekClientSecret").value&&!el("cdekClientId").value,"retained input");
+   check(!el("cdekCheck").hidden&&!el("cdekEditor").open,"verify state");
+   el("cdekDelete").click();
+   await until(()=>!stored&&el("cdekEditor").open);
+   el("cdekClientSecret").value="unsaved";
+   el("aboutNav").click();
+   await until(()=>!el("cdekClientSecret").value);
+   result("ok");
+ }catch(e){result(String(e))}
+});
+""", owner=True)
+
+    def run_shop(self, script, owner=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
         start = html.index('<script>window.addEventListener("load",()=>{const s=')
-        html = html[:start] + '<script>' + BOOT + TEST + '</script>' + html[html.index('<link rel="stylesheet" media="print"'):]
+        html = html[:start] + '<script>' + BOOT + script + '</script>' + html[html.index('<link rel="stylesheet" media="print"'):]
+        if owner:
+            html = html.replace("<body ", '<body data-website="true" ')
         assets = {"/": (html.encode(), "text/html"), "/assets/builder.js": (shop.builder_module(), "text/javascript")}
         for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
             mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
             assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)
-        data = {"catalog": dict(admin=False, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
+        data = {"catalog": dict(admin=owner, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
                 stock=10, price=5000)], codes=[], contact="@test", sleeve=1000, label=500, rush=25, email_verified=True),
                 "quote": dict(total=13000, reserve_hours=24)}
+        if owner:
+            data.update(orders={"orders":[],"active":0,"count":0},promos={"promos":[]},inquiries={"inquiries":[]})
         for path, obj in data.items():
             assets["/api/"+path] = (json.dumps(obj).encode(), "application/json")
 
@@ -124,7 +171,7 @@ class BuilderBrowserTest(unittest.TestCase):
             threading.Thread(target=server.serve_forever, daemon=True).start()
             proc = subprocess.Popen([CHROME, '--headless', '--no-first-run', '--disable-background-networking',
                                      '--window-size=390,810', '--user-data-dir='+profile,
-                                     'http://127.0.0.1:'+str(server.server_port)+'/'],
+                                     'http://127.0.0.1:'+str(server.server_port)+'/'+('#cdek' if owner else '')],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
                 try:

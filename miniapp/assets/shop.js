@@ -25,6 +25,7 @@ function syncBuilder(){
 }
 function display(panel) {
   if(panel!=="shop")orderGuide.stop();
+  if(panel!=="inventory")$("cdekManager").open=false;
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
@@ -388,7 +389,8 @@ async function load() {
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
-  $("ozonManager").hidden = !catalog.admin;
+  $("cdekManager").hidden = $("ozonManager").hidden = !catalog.admin;
+  if(!catalog.admin)$("cdekManager").open=false;
   $("printManager").hidden = $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
@@ -2091,6 +2093,13 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
   $("boot").remove();
   window.kroogStarted=true;
   const method=location.hash.match(/^#ozon=([1-9][0-9]{0,18})$/);
+  if(website&&catalog?.admin&&location.hash==="#cdek"){
+    history.replaceState(null,"",location.pathname);
+    $("stockNav").click();
+    $("stockSettings").open=true;
+    $("cdekManager").open=true;
+    $("cdekManager").scrollIntoView();
+  }
   if(website&&catalog?.admin&&method){
     history.replaceState(null,"",location.pathname);
     $("ozMethod").value=method[1];
@@ -2164,6 +2173,41 @@ $("postalForm").addEventListener("input",e=>{
   if(["weight","length","width","height"].includes(e.target.name))$("postalQty").value="";
 });
 
+function clearCdekKeys(){
+  $("cdekClientId").value="";
+  $("cdekClientSecret").value="";
+}
+async function cdekSetup(op){
+  if(!catalog?.admin || $("cdekSave").disabled)return;
+  const note=$("cdekState"),payload={op};
+  const controls=["cdekSave","cdekCheck","cdekDelete","cdekClientId","cdekClientSecret"].map($);
+  if(op==="connect"){
+    payload.client_id=$("cdekClientId").value.trim();
+    payload.client_secret=$("cdekClientSecret").value.trim();
+    if(!payload.client_id||!payload.client_secret){note.textContent="Заполните оба поля.";return;}
+    clearCdekKeys();
+  }
+  if(op==="disconnect"&&!confirm("Удалить сохранённые ключи СДЭК с сервера мастерской?"))return;
+  for(const control of controls)control.disabled=true;
+  note.textContent=op==="status"?"Проверяем настройки…":op==="disconnect"?"Удаляем ключи…":"Проверяем доступ и стоимость доставки…";
+  try{
+    const r=await api("cdek/setup",payload);
+    $("cdekCheck").hidden=$("cdekDelete").hidden=!r.saved;
+    $("cdekEditor").open=!r.saved;
+    clearCdekKeys();
+    note.textContent=r.verified?"СДЭК подключён. Доставка между пунктами от "+money(r.price)+".":
+      r.saved?"Ключи сохранены.":op==="disconnect"?"Ключи удалены.":"";
+  }catch(e){
+    note.textContent=e.message;
+  }finally{for(const control of controls)control.disabled=false;}
+}
+$("cdekManager").ontoggle=()=>{if($("cdekManager").open)cdekSetup("status");else clearCdekKeys();};
+$("cdekEditor").ontoggle=()=>{if(!$("cdekEditor").open)clearCdekKeys();};
+$("cdekSave").onclick=()=>cdekSetup("connect");
+$("cdekCheck").onclick=()=>cdekSetup("check");
+$("cdekDelete").onclick=()=>cdekSetup("disconnect");
+window.addEventListener("pagehide",clearCdekKeys);
+
 function clearOzon(){ $("ozId").value="";$("ozSecret").value=""; }
 async function ozonSetup(op){
   if(!catalog?.admin)return;
@@ -2192,7 +2236,7 @@ async function ozonSetup(op){
   finally{for(const b of controls)b.disabled=false;}
 }
 $("stockSettings").ontoggle=()=>{
-  if(!$("stockSettings").open){$("backupManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
+  if(!$("stockSettings").open){$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
 };
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
 $("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};

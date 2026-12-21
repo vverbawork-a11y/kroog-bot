@@ -30,6 +30,7 @@ import profiles
 import reservations
 import verification
 import cdek
+import cdek_setup
 import ozon_delivery
 import ozon_checkout
 import print_labels
@@ -44,7 +45,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-87"
+RELEASE = "2026-12-21-88"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -397,6 +398,8 @@ async def api_security(request, handler):
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
+                        if request.path == "/api/cdek/setup":
+                            limit = 4096
                         request = request.clone(client_max_size=limit)
                         await request.read()
             response = await handler(request)
@@ -1709,6 +1712,7 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
+    app.router.add_post("/api/cdek/setup",cdek_setup.setup)
     app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
     app.router.add_post("/api/backups",recovery.handle)

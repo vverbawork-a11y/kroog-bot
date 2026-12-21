@@ -21,5 +21,6 @@ __pycache__/
 
 # Runtime releases and application data
 .kroog-autodeploy/
+.kroog-*.enc
 data/
 miniapp/assets/previews/

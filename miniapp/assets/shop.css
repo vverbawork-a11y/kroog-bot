@@ -553,6 +553,10 @@ header nav{width:100%;justify-content:space-between}
 #postalForm label{font-size:15px}
 #postalForm input{display:block;width:100%;margin-top:5px;border:1px solid #4a151340;border-radius:10px;padding:10px;font-size:16px;background:white}
 #postalResult:not(:empty){white-space:pre-line;background:#dad3ff;border-radius:14px;padding:14px;line-height:1.55}
+#cdekEditor .contact{margin:var(--kroog-space-4) 0}
+#cdekEditor input{font-size:16px}
+#cdekEditor .action{margin:0}
+#cdekState:empty{display:none}
 #ozonManager{overflow-wrap:anywhere}
 #ozonManager label{display:block;margin:10px 0}
 #ozonManager input,#postalQty{display:block;margin:6px 0;width:100%;padding:10px;background:white;border:1px solid #4a151340;border-radius:10px;font-size:16px}

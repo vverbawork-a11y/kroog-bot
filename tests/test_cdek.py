@@ -57,3 +57,81 @@ class PickupTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(res["parcel"]["weight"],470)
             res=await (await server.post(route,headers=h,json=data)).json()
             self.assertNotIn("pvz",res["fields"])
+
+    async def test_owner_setup_on_web_and_miniapp(self):
+        import cdek_setup
+        import website
+        from unittest.mock import MagicMock
+        url = "/api/cdek/setup"
+        site,h = await self.open_shop()
+        email = "owner@example.com"
+        await self.verify(site,h,email)
+
+        async def send(op,**data):
+            return await site.post(url,headers=h,json=dict(op=op,**data))
+
+        self.assertEqual((await send("status")).status,404)
+        self.assertEqual((await self.client.post(url,headers=self.headers(43),json={"op":"status"})).status,403)
+        with patch.object(website,"OWNER_EMAIL",email), patch.dict("os.environ",KROOG_WEB_SECRET="x"*64):
+            self.assertEqual((await send("status")).status,404)
+            pair = await self.client.post("/api/pair",headers=self.headers(42),json={})
+            await site.post("/api/pair",headers=h,json=await pair.json())
+            self.assertEqual(await (await send("status")).json(),{"saved":False})
+            self.assertEqual((await send("connect",client_id="x")).status,400)
+            keys = dict(client_id="sample-id",client_secret="sample-pass")
+            post = MagicMock()
+
+            def response(status,data):
+                ctx = MagicMock()
+                reply = ctx.__aenter__.return_value
+                reply.status = status
+                from unittest.mock import AsyncMock
+                reply.json = AsyncMock(return_value=data)
+                return ctx
+
+            auth = response(200,dict(access_token="private-token"))
+            calc = response(200,dict(tariff_codes=[
+                {"delivery_mode":3,"delivery_sum":100},
+                {"delivery_mode":4,"delivery_sum":"415.50"},
+                {"delivery_mode":4,"delivery_sum":510}]))
+            post.side_effect = [auth,calc,auth,calc,response(401,{}),auth,response(200,{"tariff_codes":[]})]
+            with patch("aiohttp.ClientSession.post",post):
+                res = await send("connect",**keys)
+                expected = dict(saved=True,verified=True,price=415.50)
+                self.assertEqual(await res.json(),expected)
+                self.assertIn("no-store",res.headers["Cache-Control"])
+                self.assertEqual(post.call_args_list[0].args[0],cdek.API+"oauth/token")
+                self.assertEqual(post.call_args.args[0],cdek.API+"calculator/tarifflist")
+                self.assertEqual(post.call_args.kwargs["json"],{"type":1,"from_location":{"code":44},
+                    "to_location":{"code":137},"packages":cdek.boxes(1)})
+                self.assertEqual(cdek_setup.read(),keys)
+                encrypted = cdek_setup.path().read_bytes()
+                self.assertNotIn(b"sample-pass",encrypted)
+                self.assertEqual(cdek_setup.path().stat().st_mode & 0o777,0o600)
+                self.assertEqual(await (await self.client.post(url,headers=self.headers(42),json={"op":"check"})).json(),expected)
+                for _ in range(2):
+                    res = await send("connect",client_id="other",client_secret="replacement")
+                    self.assertEqual(res.status,409)
+                    self.assertNotIn("replacement",await res.text())
+                    self.assertEqual(cdek_setup.path().read_bytes(),encrypted)
+                self.assertTrue(all(call.kwargs["allow_redirects"] is False for call in post.call_args_list))
+                self.assertEqual(post.call_count,7)
+                self.assertEqual(await (await send("status")).json(),{"saved":True})
+                self.assertEqual(await (await send("disconnect")).json(),{"saved":False})
+                self.assertFalse(cdek_setup.path().exists())
+
+    async def test_cdek_setup_errors(self):
+        import cdek_setup
+        url = "/api/cdek/setup"
+        headers = self.headers(42)
+        keys = dict(op="connect",client_id="account",client_secret="sample-value")
+        with patch("aiohttp.ClientSession.post",side_effect=TimeoutError), patch.dict("os.environ",KROOG_WEB_SECRET="x"*64):
+            for bad in ["", "a\nb", "x"*513, 404]:
+                res = await self.client.post(url,headers=headers,json={**keys,"client_secret":bad})
+                self.assertEqual(res.status,400)
+            res = await self.client.post(url,headers=headers,json=keys)
+            self.assertEqual(res.status,409)
+            self.assertNotIn("sample-value",await res.text())
+            self.assertFalse(cdek_setup.path().exists())
+            self.assertEqual((await self.client.post(url,headers=headers,json={"op":"check"})).status,409)
+            self.assertEqual((await self.client.post(url,headers=headers,json=keys)).status,429)
