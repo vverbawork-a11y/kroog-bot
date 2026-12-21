@@ -83,7 +83,7 @@ const studioAPI=(()=>{
  }
  function reviewFace(k){
   // Separate views keep the whole label and the sleeve visible.
-  const disc=renderProduct(360,k,0),sleeve=renderProduct(360,k,2);
+  const disc=renderProduct(360,k,0,{transparent:true}),sleeve=renderProduct(360,k,2,{transparent:true});
   disc.paint(0);sleeve.paint(0);
   return [disc.work,sleeve.work]
  }

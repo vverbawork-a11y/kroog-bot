@@ -49,6 +49,7 @@ def contact(data):
 def storefront(secret, origin="https://kroogvinyl.ru"):
     if len(secret) < 32:
         raise ValueError("Use a separate random website key of at least 32 bytes")
+    send_gate = verification.SendGate()
 
     with closing(database.get_connection()) as db, db:
         db.execute("""CREATE TABLE IF NOT EXISTS web_revoked (
@@ -79,6 +80,12 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
             allowed = PUBLIC.get(request.method)
             if not protected and (not allowed or not allowed.fullmatch(request.path)):
                 raise web.HTTPNotFound()
+            if request.path == "/api/email/send":
+                if request.headers.get("Origin") != origin:
+                    raise web.HTTPForbidden()
+                if not send_gate.admit():
+                    return web.Response(status=429, text="Слишком много запросов. Попробуйте чуть позже.",
+                                        headers={"Retry-After": "1", "Cache-Control": "no-store"})
             uid = read_session(request)
             if uid is None and protected:
                 raise web.HTTPNotFound()

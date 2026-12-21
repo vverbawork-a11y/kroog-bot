@@ -46,7 +46,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-90"
+RELEASE = "2026-12-21-91"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -148,6 +148,8 @@ def setup():
         db.execute("""CREATE TABLE IF NOT EXISTS api_limits (
             user_id INTEGER NOT NULL, bucket TEXT NOT NULL, started INTEGER NOT NULL,
             count INTEGER NOT NULL, PRIMARY KEY(user_id,bucket))""")
+        db.execute("CREATE INDEX IF NOT EXISTS api_limits_started ON api_limits(started)")
+        db.execute("CREATE TABLE IF NOT EXISTS web_code_sends(sent_at REAL NOT NULL)")
         numbering.setup(db)
         finance.setup(db)
         robopay.setup(db)
@@ -246,6 +248,7 @@ def sweep_privacy(now=None):
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
+        db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
         db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
         for table in ("web_captcha","web_challenges"):
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
@@ -362,23 +365,30 @@ def admin(request):
 
 
 def limit_requests(user_id, bucket, maximum, seconds=60):
-    # Shared across restarts/workers; identity comes only from verified Telegram data.
+    # Counters are shared across restarts and workers.
     now = int(time.time())
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM api_limits WHERE started < ?", (now - 86400,))
-        row = db.execute("SELECT started,count FROM api_limits WHERE user_id=? AND bucket=?",
-                         (user_id, bucket)).fetchone()
-        if row and now - row["started"] < seconds:
-            if row["count"] >= maximum:
-                raise web.HTTPTooManyRequests(
-                    text="Слишком много запросов. Попробуйте через минуту.",
-                    headers={"Retry-After": str(max(1, seconds - (now - row["started"])))})
-            db.execute("UPDATE api_limits SET count=count+1 WHERE user_id=? AND bucket=?",
-                       (user_id, bucket))
-        else:
-            db.execute("INSERT OR REPLACE INTO api_limits VALUES(?,?,?,1)",
-                       (user_id, bucket, now))
+        return take_limit(db, user_id, bucket, maximum, seconds, now)
+
+
+def take_limit(db, user_id, bucket, maximum, seconds, now):
+    """Count inside the caller's write transaction."""
+    row = db.execute("SELECT started,count FROM api_limits WHERE user_id=? AND bucket=?",
+                     (user_id, bucket)).fetchone()
+    if row and now - row["started"] < seconds:
+        if row["count"] >= maximum:
+            raise web.HTTPTooManyRequests(
+                text="Слишком много запросов. Попробуйте через минуту.",
+                headers={"Retry-After": str(max(1, seconds - (now - row["started"])))})
+        db.execute("UPDATE api_limits SET count=count+1 WHERE user_id=? AND bucket=?",
+                   (user_id, bucket))
+        return row["count"] + 1
+    else:
+        db.execute("INSERT OR REPLACE INTO api_limits VALUES(?,?,?,1)",
+                   (user_id, bucket, now))
+        return 1
 
 
 @web.middleware

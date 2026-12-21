@@ -6,8 +6,8 @@ function rectangleImage(g,item,x,y,w,factor){
  if(!item)return;
  const n=w*factor;g.drawImage(item.thumb,x-n/2,y-n/2,n,n)
 }
-function renderProduct(pixelSize,face=side,mode=kit){
- const work=document.createElement('canvas'),g=work.getContext('2d',{alpha:false});
+function renderProduct(pixelSize,face=side,mode=kit,{transparent=false}={}){
+ const work=document.createElement('canvas'),g=work.getContext('2d',{alpha:transparent});
  work.width=work.height=pixelSize;
  const inside=mode===2,both=mode===1,front=face===0,show=!!mode,plain=!art[1].some(Boolean);
  const direction=front?1:-1;
@@ -23,9 +23,9 @@ function renderProduct(pixelSize,face=side,mode=kit){
   sh.shadowOffsetY=pixelSize*.024;sh.fill();sh.restore();
   sh.globalCompositeOperation='destination-out';sh.beginPath();circlePath(sh,x,y,r+.5);sh.fill()
  }
- const ambient=document.createElement('canvas');
- ambient.width=ambient.height=Math.min(1080,pixelSize);
- const light=ambient.getContext('2d',{alpha:false});
+ const ambient=transparent?null:document.createElement('canvas');
+ if(ambient)ambient.width=ambient.height=Math.min(1080,pixelSize);
+ const light=ambient?.getContext('2d',{alpha:false});
  function paintLight(){
   const image=lightSource();
   const iw=image.videoWidth||image.naturalWidth,ih=image.videoHeight||image.naturalHeight;
@@ -59,12 +59,16 @@ function renderProduct(pixelSize,face=side,mode=kit){
   h.strokeStyle='#27192640';h.lineWidth=w*.004;h.stroke()
  }
  function paint(turn){
-  paintLight();
+  // Checkout floats over the page's moving background. Exports own their backdrop.
+  if(transparent)g.clearRect(0,0,pixelSize,pixelSize);
+  else paintLight();
   g.drawImage(shade,0,0);
   g.save();g.beginPath();circlePath(g,x,y,r);g.clip();
   // Filter the background already in the frame, never a second pattern.
-  if(glass&&!inside){
-   g.save();g.globalCompositeOperation='multiply';
+  if(glass&&!inside&&(!transparent||films.has(idx))){
+   g.save();
+   if(transparent)g.globalAlpha=.78;
+   else g.globalCompositeOperation='multiply';
    g.drawImage(dyeCanvas,x-r,y-r,2*r,2*r);g.restore()
   }
   const turnRad=turn*Math.PI/180;

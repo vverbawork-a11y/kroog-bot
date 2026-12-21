@@ -147,6 +147,102 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("challenge",await r.json())
             self.assertEqual(send.call_count,3)
 
+    async def test_send_admission_is_bounded_before_database(self):
+        import verification
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        with patch.object(verification.SendGate,"admit",return_value=False), \
+             patch("database.get_connection",side_effect=AssertionError("unexpected database access")), \
+             patch("verification.send") as send:
+            r=await server.post("/api/email/send",headers=h,json={"contact":"test@example.ru"})
+            self.assertEqual(r.status,429)
+            self.assertIn("Retry-After",r.headers)
+            send.assert_not_called()
+
+    async def test_distributed_send_challenge_and_budget_survive_restart(self):
+        from unittest.mock import patch
+        from contextlib import closing
+        server,h=await self.open_shop()
+        async def new_session():
+            cookie=(await server.get("/")).cookies[website.COOKIE]
+            return h | {"Cookie":cookie.OutputString(attrs=[])}
+        with patch("verification.send") as send, \
+             patch("verification.client_key",side_effect=iter(range(-50,-100,-1))), \
+             patch("verification.secrets.choice",return_value="5"):
+            for n in range(3):
+                r=await server.post("/api/email/send", headers=await new_session(),
+                                    json={"contact":f"person{n}@example.ru"})
+                self.assertEqual((await r.json()).get("ok"),True)
+            # New address, session and network. A global burst requires a challenge.
+            headers=await new_session()
+            address={"contact":"fourth@example.ru"}
+            r=await server.post("/api/email/send",headers=headers,json=address)
+            self.assertIn("challenge",await r.json())
+            self.assertEqual(send.call_count,3)
+            r=await server.post("/api/email/send",headers=headers,json=address | {"answer":"55555"})
+            self.assertTrue((await r.json())["ok"])
+            self.assertEqual(send.call_count,4)
+            code=send.call_args.args[1]
+            # Preload the global window without issuing more codes.
+            with closing(database.get_connection()) as db,db:
+                db.execute("INSERT INTO web_code_sends SELECT sent_at FROM web_code_sends")
+                db.execute("INSERT INTO web_code_sends SELECT sent_at FROM web_code_sends LIMIT 4")
+            shop.setup()
+            other,other_headers=await self.open_shop()
+            r=await other.post("/api/email/send",headers=other_headers,json={"contact":"next@example.ru"})
+            self.assertEqual(r.status,429)
+            self.assertGreater(int(r.headers["Retry-After"]),0)
+            self.assertEqual(send.call_count,4)
+            r=await server.post("/api/email/check",headers=headers,json=address | {"code":code})
+            self.assertEqual(r.status,200,await r.text())
+
+    async def test_send_window_boundaries_and_last_slot(self):
+        import asyncio, verification
+        from aiohttp import web
+        from contextlib import closing
+        now=200000.25
+        for maximum,seconds in verification.SEND_LIMITS:
+            with closing(database.get_connection()) as db,db:
+                db.execute("DELETE FROM web_code_sends")
+                # Spread events evenly so that shorter windows have room.
+                db.executemany("INSERT INTO web_code_sends VALUES(?)",
+                               [(now-seconds+i*seconds/maximum,) for i in range(maximum)])
+                with self.assertRaises(web.HTTPTooManyRequests):
+                    verification.check_send_budget(db,now-0.01)
+                verification.check_send_budget(db,now)
+                self.assertLessEqual(db.execute("SELECT COUNT(*) FROM web_code_sends").fetchone()[0],maximum)
+        with closing(database.get_connection()) as db,db:
+            db.execute("DELETE FROM web_code_sends")
+            db.executemany("INSERT INTO web_code_sends VALUES(?)",[(now,)]*11)
+        def reserve():
+            with closing(database.get_connection()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    verification.check_send_budget(db,now)
+                except web.HTTPTooManyRequests:
+                    return False
+                db.execute("INSERT INTO web_code_sends VALUES(?)",(now,))
+                return True
+        results=await asyncio.gather(*(asyncio.to_thread(reserve) for _ in range(6)))
+        self.assertEqual(sum(results),1)
+
+    async def test_code_admission_half_second_burst(self):
+        import verification
+        from unittest.mock import patch
+        # A fake clock and the in-memory bucket only. No HTTP, DB or SMTP.
+        from types import SimpleNamespace
+        instant=0.0
+        with patch.object(verification, "time", SimpleNamespace(monotonic=lambda:instant)):
+            gate=verification.SendGate()
+            allowed=0
+            for batch in range(500):
+                instant=batch/1000
+                allowed+=sum(gate.admit() for _ in range(200))
+            self.assertEqual(allowed,13)
+            instant=20.0
+            self.assertEqual(sum(gate.admit() for _ in range(15)),12)
+
+
 class OwnerWebsiteTests(unittest.IsolatedAsyncioTestCase):
     asyncSetUp=BrowserTests.asyncSetUp
     asyncTearDown=BrowserTests.asyncTearDown

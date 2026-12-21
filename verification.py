@@ -15,6 +15,45 @@ from aiohttp import web
 import database
 
 
+class SendGate:
+    """Cheap process-local gate before SQLite. Called on the web event loop."""
+    BURST = 12
+    PER_SECOND = 3
+
+    def __init__(self):
+        self.updated = time.monotonic()
+        self.tokens = float(self.BURST)
+
+    def admit(self):
+        now = time.monotonic()
+        self.tokens = min(self.BURST, self.tokens + (now - self.updated) * self.PER_SECOND)
+        self.updated = now
+        if self.tokens < 1:
+            return False
+        self.tokens -= 1
+        return True
+
+
+# Timestamps only. All website workers use the same persistent rolling windows.
+SEND_LIMITS = ((12, 60), (60, 3600), (300, 86400))
+CAPTCHA_AFTER = 3
+
+
+def check_send_budget(db, now):
+    """Caller holds BEGIN IMMEDIATE until the send reservation is recorded."""
+    db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now - 86400,))
+    recent = [row[0] for row in db.execute(
+        "SELECT sent_at FROM web_code_sends ORDER BY sent_at DESC")]
+    wait = max((recent[count-1] + window - now for count, window in SEND_LIMITS
+                if len(recent) >= count), default=0)
+    if wait > 0:
+        import math
+        raise web.HTTPTooManyRequests(
+            text="Слишком много запросов на коды. Попробуйте позже. Уже полученный код можно ввести.",
+            headers={"Retry-After": str(math.ceil(wait)), "Cache-Control": "no-store"})
+    return len(recent) >= CAPTCHA_AFTER and recent[CAPTCHA_AFTER-1] > now - 60
+
+
 def digest(secret, value):
     return hmac.digest(secret,value.encode(),"sha256").hex()
 
@@ -121,19 +160,22 @@ async def challenge(request, secret, session, ip):
         response.set_cookie("__Host-buyer",body+"."+proof(body),secure=True,httponly=True,
                             samesite="Lax",path="/",max_age=2592000)
         return response
-    shop.limit_requests(ip,"email-ip",24,3600)
+    count = shop.limit_requests(ip,"email-ip",24,3600)
     with closing(database.get_connection()) as db,db:
         db.execute("BEGIN IMMEDIATE")
-        count=db.execute("SELECT count FROM api_limits WHERE user_id=? AND bucket='email-ip'",(ip,)).fetchone()[0]
-        if count>3:
+        timestamp = time.time()
+        now = int(timestamp)
+        busy = check_send_budget(db, timestamp)
+        if busy or count > CAPTCHA_AFTER:
             response=captcha(db,secret,session,data,now)
             if response is not None:
                 return response
-    shop.limit_requests(buyer,"email-send",3,3600)
-    shop.limit_requests(session,"email-minute",1,60)
-    code=f"{secrets.randbelow(1000000):06d}"
-    with closing(database.get_connection()) as db,db:
+        shop.take_limit(db, session, "email-minute", 1, 60, now)
+        shop.take_limit(db, buyer, "email-send", 3, 3600, now)
+        code=f"{secrets.randbelow(1000000):06d}"
         setup(db)
+        # Charge before SMTP, including failures. No network I/O under the lock.
+        db.execute("INSERT INTO web_code_sends(sent_at) VALUES(?)", (timestamp,))
         db.execute("INSERT OR REPLACE INTO web_challenges VALUES(?,?,?,?,0)",(session,key,proof(code),now+600))
     try:
         await asyncio.to_thread(send,email,code)

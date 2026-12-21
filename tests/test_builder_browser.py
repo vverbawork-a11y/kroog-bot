@@ -76,6 +76,13 @@ window.addEventListener('load',async()=>{
   click('#tunes [data-close]');
   el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
   check(el('orderReview').querySelectorAll('canvas').length===4,'four thumbnails');
+  for(const canvas of el('orderReview').querySelectorAll('canvas')){
+   const g=canvas.getContext('2d'),n=canvas.width;
+   for(const [x,y] of [[0,0],[0,n-1],[n-1,0],[n-1,n-1]]){
+    check(g.getImageData(x,y,1,1).data[3]===0,'baked checkout background')
+   }
+   check(g.getImageData(n/2,n/2,1,1).data[3]===255,'missing artwork')
+  }
   check(el('orderReview').textContent.includes('0:10'),'duration');
   check(el('reviewAmount').textContent===el('total').textContent,'total');
   result('ok')
