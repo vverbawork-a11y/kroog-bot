@@ -8,7 +8,7 @@ const base=['#ef91c7','#f9f8f8','#00c8bb','#108694','#68dafa','#9fc6ca','#a0d500
 const order=[4,14,11,31,26,...names.map((_,i)=>i).filter(i=>![4,14,11,31,26].includes(i))];
 for(const stock of embedded?.legacy||[]){
  names[stock.index]=stock.name;order.push(stock.index);
- base[stock.index]=stock.name==='Голубой'?'#65c5ef':'#8c8590'
+ base[stock.index]='#8c8590'
 }
 const textured=new Set([0,4,5,9,11,14,16,18,20,21,23,28,30]);
 const art=[[null,null],[null,null]];

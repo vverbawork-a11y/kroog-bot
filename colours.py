@@ -49,7 +49,6 @@ BY_NAME = {name: {"price": price, "atlas": atlas}
 # Some earlier workshop colours have no match in the supplier ZIP.
 LEGACY = {
     "Фиолетовый дымчатый": {"price": PRICE_COLOR, "atlas": None},
-    "Голубой": {"price": PRICE_COLOR, "atlas": None},
 }
 
 def record(name, is_black=False):

@@ -46,7 +46,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-89"
+RELEASE = "2026-12-21-90"
 
 
 CONSENT_VERSION = "2026-12-12-retention"
@@ -94,7 +94,7 @@ def setup():
             # Import only still-waiting requests that identify a verified channel.
             secret=os.getenv("KROOG_WEB_SECRET","").encode()
             seen=set()
-            for q in db.execute("""SELECT q.* FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+            for q in db.execute("""SELECT q.* FROM shop_inquiries q JOIN catalog_colors c ON q.color_id=c.id
                     WHERE c.stock=0 AND q.deleted_at IS NULL AND q.consent_version IS NOT NULL
                     AND q.created_at>datetime('now','-90 days') ORDER BY q.id DESC""").fetchall():
                 key=(q["user_id"],q["color_id"])
@@ -682,14 +682,14 @@ async def inquiry(request):
         raise web.HTTPBadRequest(text="Откройте форму заново.")
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
+        color = db.execute("SELECT * FROM catalog_colors WHERE id=?", (color_id,)).fetchone()
+        if not color:
+            raise web.HTTPNotFound(text="Такого цвета нет в каталоге.")
         existing = db.execute(
             "SELECT id FROM shop_inquiries WHERE user_id=? AND request_id=?",
             (user["id"], request_id)).fetchone()
         if existing:
             return web.json_response({"id": existing["id"]})
-        color = db.execute("SELECT * FROM colors WHERE id=?", (color_id,)).fetchone()
-        if not color:
-            raise web.HTTPNotFound(text="Такого цвета нет в каталоге.")
         if color["stock"] > 0:
             raise web.HTTPConflict(text="Цвет появился в наличии — можно оформить заказ.")
         if subscribe:
@@ -726,7 +726,8 @@ async def stock(request):
         arriving = False
     with closing(database.get_connection()) as db, db:
         result = db.execute(
-            "UPDATE colors SET stock=?, incoming=? WHERE id=? AND stock=? AND incoming=?",
+            "UPDATE colors SET stock=?, incoming=? WHERE id=? AND stock=? AND incoming=? "
+            "AND id IN (SELECT id FROM catalog_colors)",
             (stock_qty, int(arriving), color_id, old_stock, int(old_arriving))
         )
         if not result.rowcount:
@@ -745,9 +746,11 @@ async def manager_inquiries(request):
     with closing(database.get_connection()) as db:
         rows = db.execute(
             "SELECT q.id,q.contact,q.created_at,q.notified,q.arrival,c.name AS color "
-            "FROM shop_inquiries q JOIN colors c ON c.id=q.color_id "
+            "FROM shop_inquiries q JOIN catalog_colors c ON c.id=q.color_id "
             "WHERE q.deleted_at IS NULL AND (?=0 OR q.id<?) ORDER BY q.id DESC LIMIT 6", (before,before)).fetchall()
-        count = db.execute("SELECT COUNT(*) FROM shop_inquiries WHERE deleted_at IS NULL").fetchone()[0]
+        count = db.execute(
+            "SELECT COUNT(*) FROM shop_inquiries q JOIN catalog_colors c ON c.id=q.color_id "
+            "WHERE q.deleted_at IS NULL").fetchone()[0]
     return web.json_response({"inquiries": [dict(row) for row in rows[:5]],
                               "count": count,
                               "next_before": rows[4]["id"] if len(rows)>5 else None})
@@ -1290,7 +1293,7 @@ async def notify_once(bot):
     with closing(database.get_connection()) as db:
         requests = db.execute(
             "SELECT q.id, q.user_id, q.contact, c.name, c.incoming FROM shop_inquiries q "
-            "JOIN colors c ON c.id=q.color_id "
+            "JOIN catalog_colors c ON c.id=q.color_id "
             "WHERE q.notified=0 AND q.deleted_at IS NULL ORDER BY q.id LIMIT 20").fetchall()
     for inquiry_row in requests:
         try:
@@ -1557,13 +1560,13 @@ async def notify_arrivals(bot):
     """One requested availability notice per verified subscription."""
     now=int(time.time())
     with closing(database.get_connection()) as db:
-        ids=db.execute("""SELECT q.id FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+        ids=db.execute("""SELECT q.id FROM shop_inquiries q JOIN catalog_colors c ON q.color_id=c.id
             WHERE q.arrival=0 AND q.deleted_at IS NULL AND q.retry_at<=? AND c.stock>0
             AND q.created_at>datetime('now','-90 days') ORDER BY q.id LIMIT 10""",(now,)).fetchall()
     for entry in ids:
         with closing(database.get_connection()) as db,db:
             db.execute("BEGIN IMMEDIATE")
-            row=db.execute("""SELECT q.*,c.name FROM shop_inquiries q JOIN colors c ON q.color_id=c.id
+            row=db.execute("""SELECT q.*,c.name FROM shop_inquiries q JOIN catalog_colors c ON q.color_id=c.id
                 WHERE q.id=? AND q.arrival=0 AND q.deleted_at IS NULL AND q.retry_at<=? AND c.stock>0""",
                 (entry["id"],now)).fetchone()
             if not row:

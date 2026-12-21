@@ -43,7 +43,7 @@ def composition(db, data, number):
         if cid in seen:
             raise web.HTTPBadRequest(text="Объедините одинаковые цвета.")
         seen.add(cid)
-        row = db.execute("SELECT * FROM colors WHERE id=?", (cid,)).fetchone()
+        row = db.execute("SELECT * FROM catalog_colors WHERE id=?", (cid,)).fetchone()
         if not row or row["stock"] < qty or row["name"] in {"Русалка","Фиолетовый дымчатый","Лиловый марбл"}:
             raise web.HTTPConflict(text="Остаток изменился. Обновите каталог и проверьте количество.")
         price = colours.record(row["name"],bool(row["is_black"]))["price"]
@@ -68,7 +68,10 @@ def composition(db, data, number):
 def take(db, lines):
     for line in lines:
         n = line["quantity"]
-        if not db.execute("UPDATE colors SET stock=stock-? WHERE id=? AND stock>=?",(n,line["color"],n)).rowcount:
+        if not db.execute(
+            "UPDATE colors SET stock=stock-? WHERE id=? AND stock>=? "
+            "AND id IN (SELECT id FROM catalog_colors)", (n,line["color"],n)
+        ).rowcount:
             raise web.HTTPConflict(text=f'Недостаточно заготовок «{line["name"]}». Оплата не отмечена. Остатки не изменены.')
 
 

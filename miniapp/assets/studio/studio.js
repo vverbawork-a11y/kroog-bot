@@ -410,7 +410,7 @@ async function draftStatus(){
  const auto=autoKey&&await storage('get',null,autoKey);
  $('#automatic').hidden=!auto;
  if(auto)$('#autoDate').textContent='Автосохранение · '+new Date(auto.date).toLocaleString('ru-RU');
- $('#saved').textContent=saved?names[saved.idx]+' · '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
+ $('#saved').textContent=saved?(names[saved.idx]||'Цвет недоступен')+' · '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
  $('#restore').hidden=$('#forget').hidden=!saved;
  $('#save').textContent=saved?'Обновить черновик':'Сохранить черновик'
 }

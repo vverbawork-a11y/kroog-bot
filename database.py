@@ -86,7 +86,7 @@ def init_db() -> None:
             [(name, 0, black, desc, emoji) for name, _, black, desc, emoji in START_COLORS],
         )
     # Additional blanks with photos are available in the manager's inventory.
-    for name in ("Бирюзовый", "Голубой", "Жёлтый", "Зелёный прозрачный"):
+    for name in ("Бирюзовый", "Жёлтый", "Зелёный прозрачный"):
         conn.execute(
             "INSERT INTO colors(name, stock, is_black) SELECT ?, 0, 0 "
             "WHERE NOT EXISTS(SELECT 1 FROM colors WHERE name=?)", (name, name)
@@ -149,6 +149,12 @@ def init_db() -> None:
         conn.execute(
             "INSERT INTO applied_inventory_migrations(name) VALUES(?)", (version,)
         )
+    # Retain legacy IDs for order history and returns. Do not mix their
+    # inventory or subscriptions into either of the supplier's blue variants.
+    conn.execute("""
+        CREATE VIEW IF NOT EXISTS catalog_colors AS
+        SELECT * FROM colors WHERE name <> 'Голубой'
+    """)
     conn.commit()
     conn.close()
 
@@ -156,7 +162,7 @@ def init_db() -> None:
 def get_all_colors() -> list[sqlite3.Row]:
     """Все цвета (включая те, что закончились)."""
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM colors ORDER BY id").fetchall()
+    rows = conn.execute("SELECT * FROM catalog_colors ORDER BY id").fetchall()
     conn.close()
     return rows
 
@@ -164,7 +170,7 @@ def get_all_colors() -> list[sqlite3.Row]:
 def get_available_colors() -> list[sqlite3.Row]:
     """Только цвета, которых есть хотя бы 1 штука."""
     conn = get_connection()
-    rows = conn.execute("SELECT * FROM colors WHERE stock > 0 ORDER BY id").fetchall()
+    rows = conn.execute("SELECT * FROM catalog_colors WHERE stock > 0 ORDER BY id").fetchall()
     conn.close()
     return rows
 
@@ -172,7 +178,7 @@ def get_available_colors() -> list[sqlite3.Row]:
 def get_color(color_id: int) -> sqlite3.Row | None:
     """Один цвет по id."""
     conn = get_connection()
-    row = conn.execute("SELECT * FROM colors WHERE id = ?", (color_id,)).fetchone()
+    row = conn.execute("SELECT * FROM catalog_colors WHERE id = ?", (color_id,)).fetchone()
     conn.close()
     return row
 
@@ -181,7 +187,8 @@ def decrease_stock(color_id: int, quantity: int) -> bool:
     """Уменьшить остаток после оформленного заказа."""
     conn = get_connection()
     changed = conn.execute(
-        "UPDATE colors SET stock = stock - ? WHERE id = ? AND stock >= ?",
+        "UPDATE colors SET stock = stock - ? WHERE id = ? AND stock >= ? "
+        "AND id IN (SELECT id FROM catalog_colors)",
         (quantity, color_id, quantity),
     )
     conn.commit()
@@ -193,7 +200,8 @@ def add_stock(color_id: int, quantity: int) -> None:
     """Пополнить склад (для админ-команды, когда придут заготовки)."""
     conn = get_connection()
     conn.execute(
-        "UPDATE colors SET stock = stock + ? WHERE id = ?",
+        "UPDATE colors SET stock = stock + ? WHERE id = ? "
+        "AND id IN (SELECT id FROM catalog_colors)",
         (quantity, color_id),
     )
     conn.commit()
@@ -204,7 +212,8 @@ def set_stock(color_id: int, quantity: int) -> None:
     """Задать точный остаток (для админ-команды /set)."""
     conn = get_connection()
     conn.execute(
-        "UPDATE colors SET stock = ? WHERE id = ?",
+        "UPDATE colors SET stock = ? WHERE id = ? "
+        "AND id IN (SELECT id FROM catalog_colors)",
         (quantity, color_id),
     )
     conn.commit()

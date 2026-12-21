@@ -341,6 +341,49 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(by_name["Чёрный"]["stock"], 5)
         self.assertEqual(by_name["Оранжевый прозрачный"]["stock"], 0)
 
+    async def test_plain_blue_retired(self):
+        from unittest.mock import AsyncMock
+        # New installs have no placeholder. Simulate an existing store with
+        # a stale selection, a subscription and even a positive legacy stock.
+        request = self.params()
+        with database.get_connection() as db:
+            self.assertIsNone(db.execute("SELECT id FROM colors WHERE name='Голубой'").fetchone())
+            old = db.execute("INSERT INTO colors(name,stock,is_black) VALUES('Голубой',3,0)").lastrowid
+            db.execute("UPDATE colors SET stock=7 WHERE name='Голубой марбл'")
+            db.execute("INSERT INTO shop_inquiries(user_id,color_id,contact,request_id,arrival) "
+                       "VALUES(43,?,?,?,0)", (old, request["contact"], request["request_id"]))
+        database.init_db()
+        database.init_db()
+        shop.setup()
+        self.assertIsNone(database.get_color(old))
+        for rows in (database.get_all_colors(), database.get_available_colors()):
+            self.assertNotIn(old, {row["id"] for row in rows})
+        for uid in (42, 43):
+            result = await self.client.get("/api/catalog", headers=self.headers(uid))
+            colors = (await result.json())["colors"]
+            by_name = {item["name"]: item for item in colors}
+            self.assertNotIn("Голубой", by_name)
+            self.assertEqual(len(colors), 32)
+            marble = by_name["Голубой марбл"]
+            self.assertEqual((marble["stock"], marble["atlas"]), (7, 4))
+            self.assertEqual(by_name["Голубой пастельный"]["atlas"], 5)
+        request["color"] = old
+        for path, code in (("quote", 409), ("orders", 409), ("inquiries", 404)):
+            res = await self.client.post("/api/"+path, json=request, headers=self.headers(43))
+            self.assertEqual(res.status, code, await res.text())
+        res = await self.client.post("/api/stock", json={"color":old, "stock":5, "previous":3},
+                                     headers=self.headers(42))
+        self.assertEqual(res.status, 409)
+        res = await self.client.get("/api/inquiries", headers=self.headers(42))
+        result = await res.json()
+        self.assertEqual((result["inquiries"], result["count"]), ([], 0))
+        bot = AsyncMock()
+        await shop.notify_arrivals(bot)
+        bot.send_message.assert_not_called()
+        res = await self.client.post("/api/quote", json=dict(request, color=marble["id"]),
+                                     headers=self.headers(43))
+        self.assertEqual(res.status, 200, await res.text())
+
     async def test_pink_marble_name_and_legacy_colour_hidden(self):
         response = await self.client.get("/api/catalog", headers=self.headers(42))
         self.assertEqual(response.status, 200)
