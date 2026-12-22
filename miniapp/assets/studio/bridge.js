@@ -5,29 +5,21 @@ const studioAPI=(()=>{
  const fields=[['label_a','label_b'],['sleeve_front','sleeve_back']];
  async function open({files,crops={},atlas,speed,black,manager,savePDF}){
   rpm=speed===45?45:100/3;paper=black?1:0;
+  const printPage=async k=>{
+   if(!art[k].some(Boolean)){alert('Добавьте изображение для печати.');return;}
+   if(art[k].some(v=>v&&ppi(v,k)<200)&&!confirm('Разрешение ниже 200 ppi. Продолжить?'))return;
+   await savePDF(k,()=>printEngine.makePDF(k?0:1,art[k],Number($('#panel').value)));
+  };
   if(manager){
    $('#draft').hidden=true;
    const box=document.createElement('div');box.className='pair proofPrint';
    box.style.marginBottom='12px';
-   const registration=document.createElement('input');
-   registration.type='checkbox';
    fields.forEach((row,k)=>{
     const b=document.createElement('button');
     b.textContent=k?'Конверт · PDF':'Яблоки · PDF';
-    b.onclick=async()=>{
-     if(!art[k].some(Boolean)){alert('Добавьте изображение для печати.');return;}
-     if(art[k].some(v=>v&&ppi(v,k)<200)&&!confirm('Разрешение ниже 200 ppi. Продолжить?'))return;
-     const marks=k===0&&registration.checked;
-     await savePDF(k,()=>printEngine.makePDF(k?0:1,art[k],Number($('#panel').value),marks),marks);
-    };
+    b.onclick=()=>printPage(k);
     if(row.some(f=>files[f]))box.append(b);
    });
-   if(fields[0].some(f=>files[f])){
-    const label=document.createElement('label');
-    label.className='setting';
-    label.append('Уголки Graphtec на полях A4',registration);
-    $('main').insertBefore(label,$('header'));
-   }
    $('main').insertBefore(box,$('header'));
   }
   for(const [k,row] of fields.entries()){
@@ -40,6 +32,7 @@ const studioAPI=(()=>{
   }
   kit=art[1].some(Boolean)?1:0;
   refreshSpeed();choose(Number.isInteger(atlas)&&names[atlas]?atlas:31);
+  if(manager)return printPage;
  }
  async function printFile(s,key,k){
   checkArtwork(s.file,k);

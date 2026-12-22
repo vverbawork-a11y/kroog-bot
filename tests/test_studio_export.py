@@ -16,17 +16,16 @@ const read = file => require('node:fs').readFileSync(file, 'utf8');
 """ + script, text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_label_pdf_registration_is_opt_in(self):
+    def test_label_pdf_always_has_only_four_registration_marks(self):
         self.run_js(r"""
 eval(read("print.js")+";globalThis.printTest=printEngine");
 (async()=>{
-  const pdf=async(reg)=>await (await printTest.makePDF(1,[],0,reg)).text();
-  const clean=await pdf(), marked=await pdf(true);
-  assert.match(clean,/MediaBox \[0 0 595.276 841.89\]/);
-  assert.ok(!clean.includes('2.835 w'));
+  const marked=await (await printTest.makePDF(1,[],0)).text();
+  assert.match(marked,/MediaBox \[0 0 595.276 841.89\]/);
   assert.ok(marked.includes('2.835 w'));
   assert.equal((marked.match(/^S$/gm)||[]).length,4);
-  assert.ok(!clean.includes('139.7818'));
+  assert.ok(marked.includes('139.7818'));
+  assert.ok(!read("bridge.js").includes('registration.checked'));
 })().catch(e=>{console.error(e);process.exitCode=1});
 """)
 

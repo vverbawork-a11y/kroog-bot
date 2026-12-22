@@ -1272,23 +1272,60 @@ $("form").addEventListener("reset",()=>{
   prepared={files:{},black:false};$("orderReview").replaceChildren();builder?.reset();setStep(false);
 });
 $("studioBack").onclick=()=>studioDialog.close();
-// Telegram Web embeds us on another origin. It may block both a file picker
-// and <a download> Blob URLs, even when Chrome advertises those APIs.
-function embeddedDownloads(){
-  return !website&&(window.self!==window.top||["web","weba","webk"].includes(tg?.platform));
-}
-function browserLink(link,key,onOpen){
-  if(!/^[A-Za-z0-9_-]{43}$/.test(key))throw Error("Не удалось подготовить скачивание.");
-  link.removeAttribute("download");
-  link.href=location.origin+"/download#"+key;
-  link.target="_blank";link.rel="noopener noreferrer";
+// Use the SDK loaded after startup, even if the app originally booted from initData alone.
+// A real same-origin attachment remains available if the host ignores the native request.
+function telegramDownload(link,key,name,note){
+  if(!/^[A-Za-z0-9_-]{43}$/.test(key)||!/^KROOG_[a-zA-Z0-9_]+\.[a-z0-9]+$/.test(name))
+    throw Error("Не удалось подготовить файл. Откройте заказ ещё раз.");
+  const url=location.origin+"/download/"+key+"/"+name;
+  link.href=url;link.download=name;link.removeAttribute("target");
+  link.rel="noreferrer";link.textContent="Скачать";
+  let timer,active=true;
+  const show=text=>{if(link.isConnected&&link.href===url)note.textContent=text;};
+  const direct=()=>{
+    active=false;clearTimeout(timer);
+    show("Проверьте загрузки устройства. Файл доступен здесь 5 минут.");
+    // No window.open or synthetic file picker. Leave the download attribute intact.
+  };
   link.onclick=event=>{
-    // Keep a real external link for browsers where the Telegram bridge is unavailable.
     const app=window.Telegram?.WebApp;
-    if(app?.openLink){
-      try{app.openLink(link.href);event.preventDefault();}catch{}
+    const origin="https://web.telegram.org";
+    const response=event=>{
+      if(event.origin!==origin||event.source!==window.parent)return;
+      let value=event.data;
+      try{if(typeof value==="string")value=JSON.parse(value);}catch{return;}
+      if(value?.eventType==="file_download_requested")done(value.eventData?.status==="downloading");
+    };
+    const done=ok=>{
+      if(!active)return;
+      active=false;clearTimeout(timer);
+      window.removeEventListener("message",response);
+      if(!link.isConnected||link.href!==url)return;
+      link.onclick=direct;
+      link.textContent="Скачать напрямую";
+      show(ok===true?"Telegram принял запрос. Проверьте загрузки устройства.":
+           ok===false?"Загрузка в Telegram отменена. Можно скачать напрямую.":
+           "Telegram не ответил. Нажмите «Скачать напрямую».");
+    };
+    if(!active){window.removeEventListener("message",response);direct();return;}
+    const sdk=typeof app?.downloadFile==="function"&&app.isVersionAtLeast?.("8.0")!==false;
+    // Some Web sessions launch from the signed URL before telegram.org's SDK loads.
+    const web=window.parent!==window&&location.ancestorOrigins?.[0]===origin;
+    if(sdk||web){
+      show("Подтвердите скачивание в Telegram.");
+      timer=setTimeout(()=>done(null),7000);
+      try{
+        const params={url,file_name:name};
+        if(sdk)app.downloadFile(params,done);
+        else{
+          window.addEventListener("message",response);
+          window.parent.postMessage(JSON.stringify({eventType:"web_app_request_file_download",eventData:params}),origin);
+        }
+        event.preventDefault();
+        return;
+      }catch{window.removeEventListener("message",response);clearTimeout(timer);}
     }
-    onOpen?.();
+    direct();
   };
 }
 async function preparePDF(blob,kind,token,note){
@@ -1316,7 +1353,7 @@ function hidePDF(){
   pdfURL="";studioFrame.inert=false;
 }
 $("pdfBack").onclick=hidePDF;
-async function savePDF(k,make,registration=false){
+async function savePDF(k,make){
   const token=++pdfEpoch;
   studioFrame.inert=true;
   const note=$("pdfInfo"),link=$("pdfDownload"),share=$("pdfShare");
@@ -1325,9 +1362,9 @@ async function savePDF(k,make,registration=false){
   try{blob=await make();}
   catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";return;}
   if(token!==pdfEpoch)return;
-  const kind=k?"sleeve":registration?"graphtec":"labels";
-  const name=k?"KROOG_SLEEVE_594x650.pdf":registration?"KROOG_LABELS_A4_Graphtec.pdf":"KROOG_LABELS_A4.pdf";
-  const info=(k?"Конверт · 594 × 650 мм":"Яблоки · A4 · "+(registration?"Graphtec":"без меток"))+" · 100%";
+  const kind=k?"sleeve":"graphtec";
+  const name=k?"KROOG_SLEEVE_594x650.pdf":"KROOG_LABELS_A4_Graphtec.pdf";
+  const info=(k?"Конверт · 594 × 650 мм":"Яблоки · A4 · Graphtec")+" · 100%";
   note.textContent=info;
   if(navigator.canShare&&navigator.share){
     try{
@@ -1337,19 +1374,14 @@ async function savePDF(k,make,registration=false){
       }
     }catch{}
   }
-  if(embeddedDownloads()){
+  if(!website){
     const prepare=async()=>{
       link.hidden=true;
       try{
         const key=await preparePDF(blob,kind,token,note);
         if(token!==pdfEpoch)return;
-        note.textContent=info+" · Ссылка на 5 минут";
-        link.textContent="Скачать в браузере ↗";
-        browserLink(link,key,()=>{
-          note.textContent="Проверьте загрузки браузера. Если вкладка не открылась, нажмите ещё раз.";
-          // Leave a regular target=_blank link if the bridge silently ignored the click.
-          link.onclick=null;
-        });
+        note.textContent=info;
+        telegramDownload(link,key,name,note);
       }catch(e){
         if(token!==pdfEpoch)return;
         note.textContent="Не удалось подготовить скачивание. "+e.message;
@@ -1368,7 +1400,7 @@ studioDialog.onclose=()=>{
   hidePDF();
   studioEpoch++;studioFrame.onload=null;studioFrame.src="about:blank";
 };
-async function openStudio(order){
+async function openStudio(order,quickPrint=null){
   hidePDF();
   const epoch=++studioEpoch,manager=Boolean(order),msg=$("studioMsg");
   const live=()=>studioDialog.open&&epoch===studioEpoch;
@@ -1378,6 +1410,7 @@ async function openStudio(order){
     const files={};
     if(manager){
       for(const key of Object.keys(ARTWORK_NAMES)){
+        if(quickPrint!==null&&!key.startsWith(quickPrint?"sleeve_":"label_"))continue;
         const name=order.files?.[key]?.name;
         if(!name||!/[.](png|jpe?g)$/i.test(name))continue;
         const blob=await artBlob(order.id,key);
@@ -1392,14 +1425,15 @@ async function openStudio(order){
       try{
         const app=studioFrame.contentWindow.printStudio;
         const crops=Object.fromEntries(Object.keys(files).map(key=>[key,order.files[key].crop]));
-        await app.open({files,crops,atlas,speed,black,manager,savePDF});
+        const print=await app.open({files,crops,atlas,speed,black,manager,savePDF});
         if(!live())return;
         msg.textContent=order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id);
         studioFrame.style.visibility="visible";
+        if(quickPrint!==null)await print(quickPrint);
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=97";
+    studioFrame.src="/assets/studio/index.html?v=98";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1408,40 +1442,20 @@ $("proof").onclick=async()=>{
   try{await detail(0);}catch(e){$("ordersStatus").textContent=e.message;}
 };
 async function saveOrderFile(id,key,name,feedback){
-  const external=async()=>{
-    feedback.textContent="Готовим скачивание…";
-    const result=await api("order-download",{id,field:key});
-    if(!feedback.isConnected)return;
-    feedback.textContent="";
-    const fallback=part(feedback,"a","Скачать в браузере ↗");
-    browserLink(fallback,result.key,()=>{fallback.onclick=null;});
-    // If the launch is blocked, the second click is a direct user gesture.
-    if(navigator.userActivation?.isActive)fallback.click();
-  };
-  if(embeddedDownloads())return external();
-  const href="/api/orders/"+id+"/artwork/"+key;
   const link=document.createElement("a");
-  link.download=name;
   if(website){
-    // Session-cookie authentication lets the browser stream directly to disk.
-    link.href=href;
-  }else if(window.self===window.top&&window.showSaveFilePicker){
-    let handle;
-    try{handle=await window.showSaveFilePicker({suggestedName:name});}
-    catch(e){
-      if(["SecurityError","NotAllowedError"].includes(e.name))return external();
-      throw e;
-    }
-    const response=await fetch(href,{headers:{"X-Telegram-Init-Data":tg?.initData||""},cache:"no-store"});
-    if(!response.ok)throw Error("Не удалось скачать файл.");
-    await response.body.pipeTo(await handle.createWritable());
+    link.href="/api/orders/"+id+"/artwork/"+key;
+    link.download=name;
+    document.body.append(link);link.click();link.remove();
     return;
-  }else{
-    const blob=await artBlob(id,key);
-    link.href=URL.createObjectURL(blob);
-    setTimeout(()=>URL.revokeObjectURL(link.href),120000);
   }
-  document.body.append(link);link.click();link.remove();
+  feedback.textContent="Готовим скачивание…";
+  const result=await api("order-download",{id,field:key});
+  if(!feedback.isConnected)return;
+  const status=document.createElement("span");
+  feedback.replaceChildren(status,document.createTextNode(" "),link);
+  telegramDownload(link,result.key,result.name,status);
+  link.click();
 }
 function printFiles(o){
   const root=$("receiptFiles");root.replaceChildren();
@@ -1456,6 +1470,13 @@ function printFiles(o){
     part(note,"summary","Пожелания заказчика");
     part(note,"p",o.comment);
     note.open=o.comment.length<=150;
+  }
+  const ready=part(root,"div","");ready.className="order-pdfs";
+  for(const [k,faces] of [["label_a","label_b"],["sleeve_front","sleeve_back"]].entries()){
+    const present=faces.filter(f=>files[f]);
+    if(!present.length||!present.every(f=>/\.(png|jpe?g)$/i.test(files[f].name)))continue;
+    const b=button(k?"Конверт · PDF":"Яблоки · PDF",()=>openStudio(o,k));
+    b.className="studio-button";ready.append(b);
   }
   const grid=part(root,"div","");grid.className="order-downloads";
   grid.setAttribute("aria-label","Скачать материалы заказа");
@@ -1488,9 +1509,8 @@ function printFiles(o){
     grid.append(b);
   }
   if(o.proof){
-    const b=button("Печать яблок и конверта",()=>openStudio(o));
-    b.className="studio-button";root.prepend(b);
-    part(root,"small","Яблоки печатаются без меток. Для автоматической резки включи «Уголки Graphtec» перед скачиванием PDF.");
+    const b=button("Открыть в конструкторе",()=>openStudio(o));
+    b.className="secondary";root.append(b);
     return;
   }
   const more=part(root,"details","");more.className="order-details";
@@ -1951,7 +1971,7 @@ async function detail(id) {
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   if(o.proof){
     $("receiptTitle").textContent="Тестовый заказ · PRINT 01";
-    $("receiptText").textContent="Орбита · 1 экземпляр\nДва яблока на A4 · конверт 594 × 650 мм\nМасштаб 100% · без подгонки\n\nБез оплаты, резерва, нарезки и доставки.";
+    $("receiptText").textContent="Орбита · 1 экземпляр\nДва яблока на A4 с метками Graphtec · конверт 594 × 650 мм\nМасштаб 100% · без подгонки\n\nБез оплаты, резерва, нарезки и доставки.";
     printFiles(o);return;
   }
   $("receipt").dataset.manager="1";

@@ -129,7 +129,7 @@ async function print(k){
  const a=art[k];
  if(a.some(item=>item&&ppi(item,k)<200)&&!confirm('Разрешение ниже 200 ppi. Продолжить печать в PDF?'))return;
  const key=begin();
- try{const b=await printEngine.makePDF(k?0:1,a,Number($('#panel').value));finish(key,b,k?'KROOG_SLEEVE_594x650.pdf':'KROOG_LABELS_A4.pdf')}
+ try{const b=await printEngine.makePDF(k?0:1,a,Number($('#panel').value));finish(key,b,k?'KROOG_SLEEVE_594x650.pdf':'KROOG_LABELS_A4_Graphtec.pdf')}
  catch{fail(key,'Не удалось собрать PDF. Попробуй на компьютере в Chrome.')}
 }
 $('#jacket').onclick=()=>print(1);$('#labels').onclick=()=>print(0);

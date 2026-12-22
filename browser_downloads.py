@@ -1,5 +1,6 @@
-"""One-time handoff from Telegram Web's sandbox to a normal browser tab."""
+"""Short-lived, manager-authorized file downloads for Telegram Mini Apps."""
 import asyncio
+import os
 import secrets
 import tempfile
 from pathlib import Path
@@ -19,7 +20,7 @@ EXPIRED = "Ссылка уже использована или устарела.
 
 
 def install(app, admin, serve_original):
-    # Kept only in this app's process. No permanent files, public paths or order data in URLs.
+    # Only the opaque grant and a generic file name go in the URL, never initData or customer data.
     tickets = {}
 
     def remove(key):
@@ -48,8 +49,18 @@ def install(app, admin, serve_original):
                 raise ValueError
         except (KeyError, ValueError, TypeError):
             raise web.HTTPBadRequest(text="Неизвестный файл заказа.")
-        key = issue({"original": (order, field)})
-        return web.json_response({"key": key})
+        if field in {"audio_a", "audio_b"}:
+            ext = ".zip"
+        else:
+            # Resolve the actual extension from the order, not an arbitrary client-supplied name.
+            response = await serve_original(request, order, field)
+            ext = response.headers["Content-Disposition"].split(".")[-1].strip('"').lower()
+            ext = "." + ext
+            if ext not in artwork.EXTENSIONS | artwork.AUDIO_EXTENSIONS | {".m4a"}:
+                raise web.HTTPBadRequest(text="Неизвестный формат.")
+        name = "KROOG_" + field + ext
+        key = issue({"original": (order, field), "name": name})
+        return web.json_response({"key": key, "name": name})
 
     async def pdf_part(request):
         admin(request)
@@ -82,6 +93,7 @@ def install(app, admin, serve_original):
                     remove(key)
                     raise web.HTTPBadRequest(text="Неполный PDF.")
                 item["ready"] = True
+                item["name"] = PDF_NAMES[kind]
                 # Give the operator five full minutes after the last part.
                 item["timer"].cancel()
                 item["timer"] = asyncio.get_running_loop().call_later(TTL, remove, key)
@@ -123,11 +135,67 @@ def install(app, admin, serve_original):
             await response.write_eof()
             return response
 
+    async def download_headers(request, response):
+        # Applied before the first byte, including for streamed ZIPs.
+        if request.match_info.route.name == "telegram-file":
+            response.headers.update(HEADERS)
+            response.headers["Access-Control-Allow-Origin"] = "https://web.telegram.org"
+            response.headers["Access-Control-Expose-Headers"] = "Content-Disposition, Content-Length, Content-Range"
+            if response.status in {200, 206}:
+                response.headers["Content-Disposition"] = 'attachment; filename="' + request.match_info["name"] + '"'
+
+    async def telegram_file(request):
+        # Telegram validates an HTTPS file URL before opening the download dialog.
+        # Metadata probes must not consume the grant. Allow retries, with a hard expiry.
+        item = tickets.get(request.match_info["key"])
+        if not item or item.get("name") != request.match_info["name"]:
+            raise web.HTTPGone(text=EXPIRED, headers=HEADERS)
+        if request.method == "OPTIONS":
+            return web.Response(status=204, headers={"Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+                                                     "Access-Control-Allow-Headers": "Range"})
+        if request.method == "GET" and "Range" not in request.headers:
+            if item.get("reads", 0) >= 3:
+                raise web.HTTPGone(text=EXPIRED, headers=HEADERS)
+            item["reads"] = item.get("reads", 0) + 1
+        if "original" in item:
+            return await serve_original(request, *item["original"])
+        # Duplicate the anonymous file's descriptor to keep in-flight transfers alive
+        # past expiration. pread gives simultaneous range requests independent offsets.
+        size = item["file"].tell()
+        try:
+            span = request.http_range
+            start, end, _ = span.indices(size)
+            if end <= start:
+                raise ValueError
+        except ValueError:
+            raise web.HTTPRequestRangeNotSatisfiable(headers={"Content-Range": f"bytes */{size}"})
+        partial = "Range" in request.headers
+        response = web.StreamResponse(status=206 if partial else 200, headers={
+            "Content-Type": "application/pdf", "Accept-Ranges": "bytes"})
+        response.content_length = end - start
+        if partial:
+            response.headers["Content-Range"] = f"bytes {start}-{end-1}/{size}"
+        with os.fdopen(os.dup(item["file"].fileno()), "rb") as fp:
+            await response.prepare(request)
+            if request.method != "HEAD":
+                while start < end:
+                    block = await asyncio.to_thread(os.pread, fp.fileno(), min(256 * 1024, end-start), start)
+                    if not block:
+                        raise ConnectionError("Print file ended early")
+                    await response.write(block)
+                    start += len(block)
+            await response.write_eof()
+        return response
+
     async def cleanup(app):
         for key in list(tickets):
             remove(key)
 
     app.on_cleanup.append(cleanup)
+    app.on_response_prepare.append(download_headers)
+    route = r"/download/{key:[a-zA-Z0-9_-]{43}}/{name:[A-Za-z0-9_.]+}"
+    app.router.add_get(route, telegram_file, name="telegram-file")
+    app.router.add_options(route, telegram_file)
     app.router.add_post("/api/order-download", original)
     app.router.add_post("/api/print-export", pdf_part)
     app.router.add_get("/download", landing)

@@ -85,7 +85,7 @@ function jacketMarks(){
  }
  return t
 }
-async function makePDF(mode,items,orientation,registration=false){
+async function makePDF(mode,items,orientation){
  const m=mode,a=items,flip=orientation,w=m?210:594,h=m?297:650,u=72/25.4;
  const objs=['<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',null,null,stream('/N 3 /Alternate /DeviceRGB',icc)];
  let res='',ops='q '+u+' 0 0 -'+u+' 0 '+(m?841.89:1842.5197)+' cm\n';
@@ -101,7 +101,7 @@ async function makePDF(mode,items,orientation,registration=false){
  }
  ops+='/I'+i+' Do Q\n'
  }
- ops+=m?'Q\n'+(registration?marks:''):jacketMarks()+' Q';
+ ops+=m?'Q\n'+marks:jacketMarks()+' Q';
  objs[2]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+(m?'595.276 841.89':'1683.7796 1842.5197')+'] /Resources << /XObject << '+res+'>> >> /Contents 4 0 R >>';
  objs[3]=stream('',bytes(ops));let chunks=[new Blob(['%PDF-1.6\n%âãÏÓ\n'])],len=chunks[0].size,refs='0000000000 65535 f \n';
  objs.forEach((v,i)=>{refs+=String(len).padStart(10,'0')+' 00000 n \n';const item=new Blob([i+1+' 0 obj\n',v,'\nendobj\n']);chunks.push(item);len+=item.size});

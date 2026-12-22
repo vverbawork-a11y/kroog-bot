@@ -316,40 +316,52 @@ window.addEventListener("load",async()=>{
  const el=id=>document.getElementById(id);
  const check=(v,t)=>{if(!v)throw Error(t)};
  const result=t=>fetch("/result",{method:"POST",body:t});
- const before=window.fetch,opened=[],uploads=[];
+ const before=window.fetch,downloads=[],uploads=[];
  const token="x".repeat(43);
+ const until=async fn=>{for(let i=0;i<450;i++){if(fn())return;await new Promise(r=>setTimeout(r,40))}
+   throw Error("timeout "+fn+" "+el("studioMsg").textContent+" "+el("pdfInfo").textContent)};
  try{
+   await until(()=>!el("boot"));
    check(window.top!==window.self,"must be embedded");
    window.showSaveFilePicker=()=>{throw Error("picker called")};
-   window.Telegram.WebApp.openLink=url=>opened.push(url);
+   window.Telegram.WebApp.openLink=()=>{throw Error("new tab attempted")};
+   window.Telegram.WebApp.downloadFile=(params,cb)=>{downloads.push(params);cb(true)};
    window.fetch=async(url,o)=>{
      if(url==="/api/print-export"||url==="/api/order-download"){
        check(o.headers["X-Telegram-Init-Data"]==="test","admin auth");
        if(url==="/api/order-download"){
-         check(JSON.parse(o.body).field==="label_a","field");
-         return Response.json({key:token});
+         const order=JSON.parse(o.body);
+         check(order.field==="label_a"&&order.id===0,"order scope");
+         return Response.json({key:token,name:"KROOG_label_a.jpg"});
        }
-       uploads.push(o.headers["X-Print-Kind"]);
+       uploads.push([o.headers["X-Print-Kind"],o.body]);
        return Response.json({key:token,offset:Number(o.headers["X-Print-Offset"])+o.body.size});
      }
      return before(url,o);
    };
-   const feedback=document.createElement("small");
-   document.body.append(feedback);
-   await saveOrderFile(0,"label_a","a.jpg",feedback);
-   if(!opened.length)feedback.querySelector("a").click();
-   check(opened.length===1,"JPG handoff");
-   el("studioDialog").showModal();
-   for(const k of [0,1]){
-     await savePDF(k,async()=>new Blob(["%PDF-",new Uint8Array(800000),"%%EOF"],{type:"application/pdf"}));
-     const link=el("pdfDownload");
-     check(!link.hidden&&!link.hasAttribute("download")&&link.target==="_blank","browser link");
-     link.click();
-     hidePDF();
-     check(!link.hasAttribute("href")&&!link.onclick,"stale download");
-   }
-   check(uploads.join()==="labels,labels,sleeve,sleeve","send both PDFs in parts");
-   check(opened.length===3&&opened.every(url=>url===location.origin+"/download#"+token),"handoff links");
+   await detail(0);
+   el("receiptFiles").querySelector('[data-file="label_a"]').click();
+   await until(()=>downloads.length===1);
+   check(downloads[0].file_name==="KROOG_label_a.jpg","JPG");
+   const buttons=el("receiptFiles").querySelectorAll(".order-pdfs button");
+   check(buttons.length===2,"two direct PDFs");
+   buttons[0].click();
+   await until(()=>!el("pdfDownload").hidden&&el("pdfDownload").hasAttribute("download"));
+   const link=el("pdfDownload");
+   check(link.download==="KROOG_LABELS_A4_Graphtec.pdf"&&!link.target,"in-app link");
+   const buf=await new Blob(uploads.map(x=>x[1])).slice(0,4096).text();
+   check(buf.startsWith("%PDF")&&buf.includes("139.7818")&&uploads.every(x=>x[0]==="graphtec"),"Graphtec PDF");
+   link.click();
+   check(downloads.length===2&&downloads[1].file_name===link.download,"PDF callback");
+   check(downloads.every(d=>d.url===location.origin+"/download/"+token+"/"+d.file_name),"scoped HTTPS path");
+   hidePDF();
+   check(!link.hasAttribute("href")&&!link.onclick,"stale download");
+   uploads.length=0;
+   await savePDF(1,async()=>new Blob(["%PDF-",new Uint8Array(800000),"%%EOF"],{type:"application/pdf"}));
+   window.Telegram.WebApp.downloadFile=(p,cb)=>cb(false);
+   link.click();
+   check(uploads.length===2&&uploads.every(x=>x[0]==="sleeve"),"sleeve upload");
+   check(link.download==="KROOG_SLEEVE_594x650.pdf"&&link.textContent==="Скачать напрямую","cancel fallback");
    result("ok");
  }catch(e){result(String(e))}
 });
@@ -366,6 +378,14 @@ window.addEventListener("load",async()=>{
         if embedded:
             frame = b'<iframe src="/" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>'
             assets["/embed"] = (frame, "text/html")
+            files = {k: {"name": k+".jpg"} for k in shop.artwork.FIELDS}
+            assets["/api/orders/0"] = (json.dumps(dict(id=0, proof=True, files=files, rpm=33,
+                color="Чёрный")).encode(), "application/json")
+            for k in files:
+                assets["/api/orders/0/artwork/"+k] = ((shop.PROOF_DIR/(k+".jpg")).read_bytes(), "image/jpeg")
+            for name in ("index.html","bridge.js","print.js","export.js","studio.js","preview.js"):
+                mime = "text/html" if name.endswith(".html") else "text/javascript"
+                assets["/assets/studio/"+name] = ((shop.APP/"assets"/"studio"/name).read_bytes(),mime)
         for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
             mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
             assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)

@@ -761,7 +761,10 @@ header .support-open + #profileNav{margin-left:0}
 #receiptFiles .order-downloads button:enabled:active{background:#dad3ff}
 .order-downloads button small{display:block;margin-top:3px;font-size:12px;font-weight:400;opacity:.82}
 .order-downloads button span[aria-hidden]{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:50%;background:#dfd9ff;font-size:18px}
-.download-note:empty{display:none}
+.order-pdfs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}
+.order-pdfs:empty,.download-note:empty{display:none}
+#receiptFiles .order-pdfs button{padding:14px 6px;font-size:15px}
+#receiptFiles .download-note a{display:block;padding:10px 0;font-weight:600}
 #receiptFiles .order-details,#receipt[data-manager] #parcelEditor{font-size:15px;border-bottom:1px solid #4a15132b;margin:0;padding:12px 0;line-height:1.4}
 #receiptFiles .buyer-note{font-size:15px;line-height:1.4;margin:0 0 14px;padding:10px 12px;background:#ffffff6b;border-radius:12px}
 #receiptFiles summary,#receipt[data-manager] #parcelEditor summary{cursor:pointer;font-weight:500}
