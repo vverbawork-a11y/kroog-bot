@@ -26,7 +26,7 @@ function display(panel) {
   delete $("receipt").dataset.manager;
   $("otherActions").open=false;$("otherActions").hidden=true;$("parcelEditor").open=false;
   if(panel!=="shop")orderGuide.stop();
-  if(panel!=="inventory")$("cdekManager").open=false;
+  if(panel!=="inventory"){$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
@@ -562,6 +562,13 @@ async function load() {
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
+  $("fundingManager").hidden=!catalog.admin;
+  if(catalog.admin)refreshFunding();
+  else{
+    fundingEpoch++;fundingChecked=0;fundingBusy=false;
+    $("fundingManager").open=false;$("fundingText").textContent="";
+    fundingNotice("");resetSeller();
+  }
   $("cdekManager").hidden = $("ozonManager").hidden = !catalog.admin;
   if(!catalog.admin)$("cdekManager").open=false;
   $("printManager").hidden = $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
@@ -1358,7 +1365,7 @@ async function saveOrderFile(id,key,name){
 function printFiles(o){
   const root=$("receiptFiles");root.replaceChildren();
   const files=o.files||{},keys=Object.keys(files);
-  const number=orderNumber(o.id),rows=[
+  const number=o.proof?"PRINT01":orderNumber(o.id),rows=[
     ["label_a","Яблоко A"],["label_b","Яблоко B"],
     ["sleeve_front","Конверт A"],["sleeve_back","Конверт B"],
     ["audio_a","Музыка A"],["audio_b","Музыка B"]
@@ -1398,6 +1405,12 @@ function printFiles(o){
     part(label,"small",info);
     if(available)part(b,"span",folder?"↗":"↓").setAttribute("aria-hidden","true");
     grid.append(b);
+  }
+  if(o.proof){
+    const b=button("Печать яблок и конверта",()=>openStudio(o));
+    b.className="studio-button";root.prepend(b);
+    part(root,"small","На яблоке A проверь 20 мм, на обороте конверта — 100 мм. Сначала печать, потом резка по меткам.");
+    return;
   }
   const more=part(root,"details","");more.className="order-details";
   part(more,"summary","Детали заказа и печать");
@@ -1677,6 +1690,76 @@ function productionStats(queue,labels){
     };
   }
 }
+// Delivery costs stay in the owner's panel. No messages or automatic debits.
+let fundingBusy=false, fundingChecked=0, fundingEpoch=0;
+function resetSeller(){
+  $("sellerId").value=$("sellerKey").value="";
+  $("sellerSame").checked=false;
+}
+function fundingNotice(text){
+  $("stockNav").textContent=text?"Склад !":"Склад";
+  $("fundingSummary").textContent=text||"Балансы доставки";
+  $("fundingSummary").style.color=text?"#ac3105":"";
+}
+function sellerStatus(saved){
+  $("sellerState").textContent=saved?"Отчёт подключён.":"Отчёт не подключён.";
+  $("sellerDrop").hidden=!saved;
+}
+async function refreshFunding(force=false){
+  if(!catalog?.admin||fundingBusy||document.hidden||(!force&&Date.now()-fundingChecked<240000))return;
+  const epoch=++fundingEpoch;
+  fundingBusy=true;
+  $("fundingRefresh").disabled=true;
+  $("fundingText").textContent="Проверяем остатки…";
+  try{
+    const r=await api("delivery-balances",{op:"status"});
+    if(epoch!==fundingEpoch||!catalog?.admin)return;
+    fundingChecked=Date.now();
+    fundingNotice(r.notice);sellerStatus(r.saved);
+    $("fundingText").textContent=r.text;
+  }catch(e){
+    if(epoch===fundingEpoch&&catalog?.admin){
+      fundingNotice("Не удалось проверить доставку");
+      $("fundingText").textContent=e.message;
+    }
+  }finally{if(epoch===fundingEpoch){fundingBusy=false;$("fundingRefresh").disabled=false;}}
+}
+async function manageSeller(op){
+  if(!catalog?.admin)return;
+  const data={op};
+  if(op==="disconnect"){
+    if(!confirm("Удалить ключ отчёта? Подключение доставки останется."))return;
+  }else{
+    data.seller_id=$("sellerId").value.trim();
+    data.seller_key=$("sellerKey").value.trim();
+    data.confirmed=$("sellerSame").checked;
+    if(!data.confirmed||!data.seller_id||!data.seller_key){
+      $("sellerResult").textContent="Заполни оба поля и подтверди права ключа.";return;
+    }
+  }
+  resetSeller();
+  $("sellerAdd").disabled=$("sellerDrop").disabled=true;
+  $("sellerResult").textContent="Проверяем…";
+  try{
+    const result=await api("delivery-balances",data);
+    sellerStatus(result.saved);
+    $("sellerResult").textContent=result.saved?"Отчёт подключён.":"Ключ удалён.";
+    fundingEpoch++;fundingBusy=false;fundingChecked=0;refreshFunding(true);
+  }catch(e){$("sellerResult").textContent=e.message;}
+  finally{$("sellerAdd").disabled=$("sellerDrop").disabled=false;}
+}
+$("fundingRefresh").onclick=()=>refreshFunding(true);
+$("sellerAdd").onclick=()=>manageSeller("connect");
+$("sellerDrop").onclick=()=>manageSeller("disconnect");
+$("fundingSettings").ontoggle=()=>{if(!$("fundingSettings").open)resetSeller();};
+$("fundingManager").ontoggle=()=>{
+  if($("fundingManager").open)refreshFunding();
+  else{$("fundingSettings").open=false;resetSeller();}
+};
+window.addEventListener("pagehide",resetSeller);
+document.addEventListener("visibilitychange",()=>refreshFunding());
+setInterval(()=>refreshFunding(),60000);
+
 let productionEpoch=0;
 async function refreshProduction(){
   if(!catalog?.admin||document.hidden||$("inventory").hidden||!$("productionManager").open)return;
@@ -1727,6 +1810,7 @@ function renderProduction(queue,labels=[]){
 let ordersCursor = null, ordersLoading = false;
 async function loadOrders(reset=true) {
   if (!catalog?.admin || ordersLoading) return;
+  if(reset)refreshFunding(true);
   ordersLoading=true;
   $("productionRefresh").disabled=true;
   if(reset)$("productionStatus").textContent="Обновляем очередь…";

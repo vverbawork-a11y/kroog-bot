@@ -179,6 +179,41 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
+    def test_delivery_warning_and_print_proof(self):
+        self.run_shop(r"""
+const beforeFundingFetch=window.fetch;
+let reportNotice="Почта России · пополнить на 4 000 ₽";
+window.fetch=async(url,options)=>{
+  if(url==="/api/delivery-balances")return Response.json({notice:reportNotice,text:"20 зак. на 5 000 ₽",saved:false});
+  if(url==="/api/orders/0")return Response.json({id:0,proof:true,label:true,sleeve:true,files:
+    Object.fromEntries(["label_a","label_b","sleeve_front","sleeve_back"].map(k=>[k,{name:k+".jpg",size:12345}]))});
+  return beforeFundingFetch(url,options);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const result=t=>fetch("/result",{method:"POST",body:t});
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("timeout "+fn)}
+ try{
+   await until(()=>!el("boot")&&!el("inventory").hidden&&el("fundingSummary").textContent===reportNotice);
+   check(!el("fundingManager").hidden&&el("stockNav").textContent.includes("!"),"notice");
+   el("fundingManager").open=true;
+   el("fundingSettings").open=true;
+   el("sellerKey").value="unsaved";
+   reportNotice="";
+   el("fundingRefresh").click();
+   await until(()=>el("fundingSummary").textContent==="Балансы доставки");
+   check(el("stockNav").textContent==="Склад","stale warning");
+   await el("proof").onclick();
+   check(!el("sellerKey").value,"key retained");
+   check(el("receiptText").textContent.includes("Два яблока на A4"),"layout");
+   check(el("receiptFiles").querySelectorAll(".order-downloads button").length===4,"art files");
+   check(el("receiptFiles").querySelector(".studio-button").getBoundingClientRect().width>0,"print access");
+   result("ok");
+ }catch(e){result(String(e))}
+});
+""", owner=True)
+
     def test_cdek_settings(self):
         self.run_shop(r"""
 const originalFetch=window.fetch;

@@ -298,10 +298,12 @@ class OwnerWebsiteTests(unittest.IsolatedAsyncioTestCase):
             return await (await server.get("/api/catalog",headers=h)).json()
         with patch.object(website,"OWNER_EMAIL",email):
             self.assertFalse((await catalog())['admin'])
+            self.assertEqual((await server.post("/api/delivery-balances",headers=h,json={"op":"status"})).status,404)
             code=await (await self.client.post('/api/pair',json={},headers=self.headers(42))).json()
             r=await server.post('/api/pair',json=code,headers=h)
             self.assertEqual(r.status,200)
             self.assertTrue((await catalog())['admin'])
+            self.assertEqual((await server.post("/api/delivery-balances",headers=h,json={"op":"status"})).status,200)
             for path in ('orders','promos','inquiries','privacy/journal','reviews?pending=1'):
                 self.assertEqual((await server.get('/api/'+path,headers=h)).status,200,path)
             self.assertEqual((await server.get('/api/release',headers=h)).status,404)

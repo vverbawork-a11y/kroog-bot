@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-22-94">
+<meta name="kroog-release" content="2026-12-22-95">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -53,7 +53,7 @@ window.kroogTimer=setTimeout(()=>{
 
 
 <script defer src="/assets/cdek.js?v=94"></script>
-<script defer src="/assets/shop.js?v=94"></script>
+<script defer src="/assets/shop.js?v=95"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -265,6 +265,22 @@ window.kroogTimer=setTimeout(()=>{
 <div id="finReport"></div>
 </section>
 <section id="inventory" hidden><h1>Склад</h1>
+<details id="fundingManager" class="promo-manager" hidden>
+<summary><strong id="fundingSummary">Балансы доставки</strong></summary>
+<p id="fundingText" role="status" style="white-space:pre-line">Проверяем остатки…</p>
+<button type="button" id="fundingRefresh">Обновить балансы</button>
+<details id="fundingSettings">
+<summary>Финансовый отчёт Ozon</summary>
+<p class="help" id="sellerState"></p>
+<p class="help">Если для этого кабинета доступен Seller API, создай отдельный ключ только для чтения финансов. Отчёт на сегодня может отличаться от доступной суммы на доставку. Ключ от Ozon Доставки сюда не подходит.</p>
+<label>Client-Id<input id="sellerId" inputmode="numeric" maxlength="22" autocomplete="off"></label>
+<label>API-Key<input id="sellerKey" type="password" maxlength="512" autocomplete="new-password" spellcheck="false"></label>
+<label><input type="checkbox" id="sellerSame"> Это тот же кабинет. Ключ только для чтения.</label>
+<button type="button" id="sellerAdd">Проверить и подключить</button>
+<button type="button" id="sellerDrop" hidden>Отключить отчёт</button>
+<p role="status" id="sellerResult"></p>
+</details>
+</details>
 <details name="warehouse" id="ordersManager" class="promo-manager" hidden>
 <summary>Заказы <small id="ordersCount"></small></summary>
 <p class="help"><span id="orderTotals"></span>Последние 5 заказов. История сохраняется, даже после отмены.</p>

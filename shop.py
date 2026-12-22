@@ -35,6 +35,7 @@ import cdek_shipping
 import ozon_delivery
 import ozon_checkout
 import print_labels
+import delivery_balances
 import recovery
 import postal_setup
 import postal_checkout
@@ -46,7 +47,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-22-94"
+RELEASE = "2026-12-22-95"
 
 
 CONSENT_VERSION = "2026-12-21-contact"
@@ -421,7 +422,7 @@ async def api_security(request, handler):
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
-                        if request.path == "/api/cdek/setup":
+                        if request.path in ("/api/cdek/setup", "/api/delivery-balances"):
                             limit = 4096
                         if request.path == "/api/order-upload":
                             limit = artwork.MAX_CHUNK + 1
@@ -1820,6 +1821,7 @@ def application(bot=None, *, website=None):
         app.cleanup_ctx.append(ozon_checkout.monitor)
     app.router.add_post("/api/ozon/buyer",ozon_checkout.buyer)
     app.router.add_post(r"/api/orders/{id:\d+}/ozon",ozon_checkout.manage)
+    app.router.add_post("/api/delivery-balances", delivery_balances.manage)
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post(r"/api/orders/{id:\d+}/cdek",cdek_shipping.manage)
     app.router.add_post("/api/cdek/setup",cdek_setup.setup)
