@@ -216,8 +216,8 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 :host header{display:flex;justify-content:space-between;gap:4px}
 #howTo{border-radius:24px;padding:0 12px;min-height:44px;background:#ffded1;color:#722906;box-shadow:inset 0 0 0 1px #ff602d44;font-size:14px;font-weight:500;line-height:1.15;transition:transform .15s}
 #howTo:active{transform:scale(.96)}
-@media(prefers-reduced-motion:no-preference){#howTo.invite{animation:invite 1.65s ease-in-out 2}}
-@keyframes invite{50%{background:#ffcfb9;box-shadow:0 0 0 5px #fc3e091a,inset 0 0 0 1px #ff7849}}
+@media(prefers-reduced-motion:no-preference){#howTo{animation:guideGlow 3.2s ease-in-out infinite}}
+@keyframes guideGlow{50%{background-color:#ffc5ad;box-shadow:0 0 0 5px #fc3e0917,inset 0 0 0 1px #ff7849}}
 @media(max-width:390px){#howTo{font-size:13px;padding:0 8px}#rate{padding-inline:6px;min-width:50px}#spin{padding:0 10px}}
 @media(max-width:355px){#howTo{max-width:76px;font-size:12px;padding:2px 6px}}
 :host #lightbox{display:none}
@@ -248,7 +248,7 @@ input[type=checkbox]{accent-color:#281c30;width:19px;height:19px}
 <main>
 <div id="lightbox" aria-hidden="true"><img src="/assets/studio/lines.jpg" alt=""></div>
 <header><img id="brand" src="/assets/kroog-logo.svg" alt="KROOG" width="88" height="32">
-<div id="motor"><button id="spin" aria-pressed="false" aria-label="Запустить вращение на 33⅓ оборота в минуту"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="start" d="M3 1L15 8L3 15Z"/><path class="pause" d="M2 1H6V15H2ZM10 1H14V15H10Z"/></svg></button><button id="rate" aria-label="Скорость вращения">33⅓</button></div><button id="howTo" class="invite" hidden type="button">Как заказать?</button><div class="group" id="sides"><button aria-label="Сторона A">A</button><button aria-label="Сторона B">B</button></div></header>
+<div id="motor"><button id="spin" aria-pressed="false" aria-label="Запустить вращение на 33⅓ оборота в минуту"><svg viewBox="0 0 16 16" aria-hidden="true"><path class="start" d="M3 1L15 8L3 15Z"/><path class="pause" d="M2 1H6V15H2ZM10 1H14V15H10Z"/></svg></button><button id="rate" aria-label="Скорость вращения">33⅓</button></div><button id="howTo" hidden type="button">Как заказать?</button><div class="group" id="sides"><button aria-label="Сторона A">A</button><button aria-label="Сторона B">B</button></div></header>
 <div id="stage" aria-label="Один палец — поворот, два — масштаб" tabindex="0">
 
 <div class="projection" id="filterPlane" aria-hidden="true"><div id="filterScene"><div id="dye"><canvas width="256" height="256"></canvas><canvas class="previous" width="256" height="256"></canvas></div></div></div>

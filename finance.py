@@ -31,6 +31,11 @@ def setup(db):
     snapshot(db)
 
 
+def delivery_fee(details):
+    """Freight already included in the buyer total, in kopecks."""
+    return details.get("cdek_fee") or details.get("oz_fee",0)
+
+
 def cents(value):
     return int((Decimal(str(value))*100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
@@ -137,9 +142,9 @@ def change(db, data, telegram):
         actual = None if data.get("actual") is None else money(data,"actual")
         shipping,freight,fee,refund = [money(data,k) for k in ("shipping","freight","fee","refund")]
         details = json.loads(row["details"])
-        if details.get("oz_fee"):
-            check(shipping==details["oz_fee"])
-        check(refund <= cents(details["total"])-details.get("oz_fee",0)+shipping)
+        if delivery_fee(details):
+            check(shipping==delivery_fee(details))
+        check(refund <= cents(details["total"])-delivery_fee(details)+shipping)
         returned = day(data.get("returned")) if refund else None
         check(not returned or returned>=local(row["paid_at"]))
         db.execute("INSERT OR IGNORE INTO finance_orders(ref) VALUES(?)",(ref,))
@@ -183,7 +188,7 @@ def report(db, period):
         if not (paid.startswith(year) or returned.startswith(year)):
             continue
         d = json.loads(item["details"])
-        sale = cents(d["total"])-d.get("oz_fee",0)
+        sale = cents(d["total"])-delivery_fee(d)
         discount = cents(d.get("discount_rub") or 0)
         rate = item["rate"] or 4
         shipping,freight,fee,refund = [item[k] or 0 for k in ("shipping","freight","fee","refund")]

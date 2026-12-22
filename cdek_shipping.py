@@ -1,4 +1,4 @@
-"""CDEK Internet shop. Goods prepaid, recipient only pays the agreed delivery fee."""
+"""CDEK Internet shop. Prepaid delivery for new orders, preserve previously agreed terms."""
 import asyncio
 import base64
 import hashlib
@@ -201,9 +201,9 @@ def validate_origin(code, boxes):
     return p
 
 
-def check_point(code, boxes):
+def check_point(code, boxes, prepaid=False):
     p = cdek.selected(code, None)
-    if not p.get("cod",True):
+    if not prepaid and not p.get("cod",True):
         raise web.HTTPConflict(text="Пункт не принимает оплату при получении. Выберите другой пункт.")
     if not boxes or any(not cdek.fits(p, box) for box in boxes):
         raise web.HTTPConflict(text="Пункт не подходит по весу. Выберите другой пункт.")
@@ -248,6 +248,22 @@ async def estimate(point, boxes, goods, origin, row=None):
         return None
 
 
+def attach(data, totals, uid):
+    """Bind the server quote to this buyer, point, parcel count, merchandise and contract."""
+    if data.get("carrier","cdek") != "cdek":
+        return
+    # Older, manually agreed requests without a checkout total may exist on offline installations.
+    if not cdek_setup.path().is_file() and not any(k in data for k in ("carrier","cdek_quote","expected_total")):
+        return
+    goods = cents(totals["total"])
+    check = unpack(data.get("cdek_quote"))
+    if (not isinstance(data.get("cdek_point"),str) or not goods or len(check)!=7
+            or check[:-1] != ["checkout",uid,data["cdek_point"],totals["quantity"],goods,account(credentials())]
+            or type(data.get("expected_total")) not in (int,float)):
+        raise web.HTTPConflict(text="Обновите расчёт СДЭК и проверьте итоговую сумму.")
+    totals.update(carrier="cdek", cdek_fee=check[-1], total=(goods+check[-1])/100)
+
+
 def accept(data, fields, row):
     if data.get("rate_token"):
         check = unpack(data["rate_token"])
@@ -270,7 +286,10 @@ def snapshot(db, ref, origin, keys):
         raise web.HTTPConflict(text="Дождитесь подтверждения получателя.")
     fields = json.loads(d["fields"])
     boxes = packs(db, r)
-    delivery = check_point(fields.get("pvz"), boxes)
+    prepaid = order.get("cdek_fee",0)
+    if prepaid and fields.get("pvz") != order.get("cdek_point",{}).get("code"):
+        raise web.HTTPConflict(text="Пункт отличается от оплаченного.")
+    delivery = check_point(fields.get("pvz"), boxes, prepaid=bool(prepaid))
     if (fields["city"], fields["pickup"]) != (delivery["city"], delivery["address"]):
         raise web.HTTPConflict(text="Адрес пункта изменился. Нужно новое подтверждение получателя.")
     sender = validate_origin(origin, boxes)
@@ -282,7 +301,7 @@ def snapshot(db, ref, origin, keys):
     if not 1 <= r["quantity"] <= 500 or not cents(order["total"]):
         raise web.HTTPConflict(text="Проверьте тираж и стоимость заказа.")
     return dict(ref=ref, account=account(keys), boxes=boxes, quantity=r["quantity"],
-                goods=order["total"], items=order.get("items"), agreed=fields.get("fee"),
+                goods=(cents(order["total"])-prepaid)/100, items=order.get("items"), prepaid=prepaid, agreed=fields.get("fee"),
                 revision=d["revision"], recipient=dict(name=fields["name"], phones=[dict(number="+7"+phone[-10:])]),
                 origin=origin, sender=sender["address"], destination=delivery)
 
@@ -323,7 +342,7 @@ def packages(snap):
 def payload(snap, im, tariff, fee):
     return dict(type=1, number=im, tariff_code=tariff, shipment_point=snap["origin"],
                 delivery_point=snap["destination"]["code"], recipient=snap["recipient"],
-                delivery_recipient_cost=dict(value=fee/100, vat_rate=None), packages=packages(snap))
+                delivery_recipient_cost=dict(value=0 if snap.get("prepaid") else fee/100, vat_rate=None), packages=packages(snap))
 
 
 async def preview(ref, origin, keys):
@@ -331,9 +350,9 @@ async def preview(ref, origin, keys):
         snap = snapshot(db, ref, origin, keys)
     packages(snap)
     rate = await calculate(keys, snap["destination"], snap["boxes"], snap["goods"], origin)
-    fee = snap["agreed"] or rate["fee"]
+    fee = 0 if snap["prepaid"] else (snap["agreed"] or rate["fee"])
     return dict(rate=rate, boxes=snap["boxes"], sender=snap["sender"], goods=snap["goods"],
-                destination=snap["destination"]["address"], agreed=bool(snap["agreed"]),
+                destination=snap["destination"]["address"], prepaid=snap["prepaid"], agreed=bool(snap["prepaid"] or snap["agreed"]),
                 commission=commission(fee), fee=fee,
                 token=signed(["create", digest(snap), origin, rate["tariff"], fee]))
 

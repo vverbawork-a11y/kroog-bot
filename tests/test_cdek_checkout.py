@@ -1,5 +1,9 @@
 """CDEK lifecycle with a real test web shop and a stub carrier. No external writes."""
 import base64
+from contextlib import closing
+from urllib.parse import unquote
+import database
+import robopay
 import json
 import time
 import unittest
@@ -93,20 +97,24 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
             await self.verify(client,user,order["contact"])
         rate=await self.post("/api/cdek/buyer",dict(order,op="quote",code="T2"),200,user,client)
         self.assertEqual(rate["rate"]["fee"],25000)
+        rate=rate["rate"]
+        order.update(carrier="cdek",cdek_quote=rate["token"],expected_total=(rate["goods"]+rate["fee"])/100)
         await self.post("/api/orders",order,201,user,client)
+        await self.post("/api/orders/1/pickup",{"pickup":True},409)
         await self.post(self.path,dict(op="preview",origin="T1"),409)
         await self.post("/api/orders/1/paid",{})
         await self.post("/api/orders/1/stage",dict(stage="production"))
-        q=await self.post("/api/delivery/1/cdek",dict(op="quote",code="T2"),200,user,client)
+        await self.post("/api/delivery/1/cdek",dict(op="quote",code="T2"),409,user,client)
         self.fields=dict(name="Тест Получатель",city="Test",pickup="Test 2",phone="8 (999) 000 00 00",
-                         pvz="T2",consent_version=shop.DELIVERY_CONSENT,rate_token=q["rate"]["token"])
+                         pvz="T2",consent_version=shop.DELIVERY_CONSENT)
         await self.post("/api/delivery/1",dict(self.fields,pvz="T1"),409,user,client)
         await self.post("/api/delivery/1",self.fields,200,user,client)
         self.price=280
         self.assertFalse(self.posted)
         self.assertEqual(len((await self.post(self.path,dict(op="origins")))["points"]),1)
         p=await self.post(self.path,dict(op="preview",origin="T1"))
-        self.assertEqual((p["rate"]["fee"],p["fee"],p["commission"]),(28000,25000,1250))
+        self.assertEqual((p["rate"]["fee"],p["fee"],p["commission"]),(28000,0,0))
+        self.assertEqual(p["prepaid"],25000)
         self.assertNotIn("Тест Получатель",json.dumps(p,ensure_ascii=False))
         self.confirm=dict(op="create",token=p["token"])
         self.buyer,self.auth=client,user
@@ -119,7 +127,7 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.posted)
         r=await self.post(self.path,self.confirm)
         self.assertEqual(r["cs"]["track"],self.track)
-        self.assertEqual(self.posted[0]["delivery_recipient_cost"]["value"],250)
+        self.assertEqual(self.posted[0]["delivery_recipient_cost"]["value"],0)
         item=self.posted[0]["packages"][0]["items"][0]
         self.assertEqual(item["payment"]["value"],0)
         self.assertEqual(item["cost"],p["goods"])
@@ -131,9 +139,10 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         await self.post("/api/orders/1/package",cdek.boxes(1)[0],409)
         await self.post("/api/delivery/1",self.fields,409,self.user)
         page=await (await self.client.get("/api/profile",headers=self.user)).json()
-        self.assertEqual(page["orders"][0]["cs"],{"fee":25000,"track":self.track})
+        self.assertEqual(page["orders"][0]["cs"],{"fee":0,"track":self.track})
         self.assertNotIn("delivery_form",page["orders"][0])
-        self.assertEqual(page["orders"][0]["total"],p["goods"])
+        self.assertEqual(page["orders"][0]["total"],p["goods"]+250)
+        self.assertEqual(page["orders"][0]["cdek_fee"],25000)
         rows=(await self.post("/api/labels",{"op":"list"}))["items"]
         self.assertEqual([x["kind"] for x in rows],["work","ship"])
         batch=await self.post("/api/labels",dict(op="pdf",keys=[rows[1]["key"]]))
@@ -147,6 +156,7 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         await profiles.notify(bot)
         bot.send_message.assert_awaited_once()
         self.assertIn(self.track,bot.send_message.call_args.args[1])
+        self.assertIn("Доставка уже оплачена",bot.send_message.call_args.args[1])
         await self.post("/api/orders/1/complete",{},409)
         self.status="DELIVERED"
         await self.post(self.path,dict(op="refresh"))
@@ -181,7 +191,49 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         with patch.object(shipping,"call",return_value=dict(requests=[dict(type="CREATE",state="INVALID")])):
             result=await self.post(self.path,dict(op="create",token=r["token"]))
             self.assertIsNone(result["cs"])
-        await self.post("/api/orders/1/pickup",dict(pickup=True))
+        await self.post("/api/orders/1/pickup",dict(pickup=True),409)
+
+    async def test_invoice_with_delivery_and_quote_binding(self):
+        self.enterContext(patch.dict("os.environ",KROOG_RK_MODE="live",KROOG_RK_SMZ="enabled",
+                                     KROOG_RK_LIVE_1="one",KROOG_RK_LIVE_2="two"))
+        self.price=250.37
+        cdek._points["T2"]["cod"]=False
+        data=self.params()|dict(quantity=1,carrier="cdek",cdek_point="T2")
+        rate=(await self.post("/api/cdek/buyer",dict(data,op="quote",code="T2"),200,self.user))["rate"]
+        total=(rate["goods"]+rate["fee"])/100
+        await self.post("/api/orders",data,409,self.user)
+        data.update(cdek_quote=rate["token"],expected_total=total)
+        for change in (dict(cdek_point="T1"),dict(quantity=2),dict(expected_total=total-1)):
+            await self.post("/api/orders",data|change,409,self.user)
+        await self.post("/api/orders",data,409,self.headers(44))
+        await self.post("/api/orders",data,201,self.user)
+        link=(await self.post("/api/orders/1/invoice",dict(total=total)))["url"]
+        site,_=await self.open_shop()
+        response=await site.post("/robokassa/start",data=link.split("#")[1])
+        self.assertEqual(response.status,200,await response.text())
+        result=await response.json()
+        self.assertEqual(result["shipping"],25037)
+        fields=result["fields"]
+        items=json.loads(unquote(fields["Receipt"]))["items"]
+        self.assertEqual([item["sum"] for item in items],[rate["goods"]/100,self.price])
+        self.assertEqual(items[1]["name"],"Доставка СДЭК")
+        self.assertEqual(fields["OutSum"],f"{total:.2f}")
+        num,amount=fields["InvId"],fields["OutSum"]
+        for _ in range(2):
+            r=await site.post("/robokassa/result",data=dict(InvId=num,OutSum=amount,
+                              SignatureValue=robopay.sign(amount,num,"two")))
+            self.assertEqual(r.status,200,await r.text())
+        with closing(database.get_connection()) as db:
+            self.assertEqual(tuple(db.execute("SELECT shipping,freight FROM finance_orders WHERE ref=1").fetchone()),(25037,25037))
+            self.assertEqual(db.execute("SELECT count(*) FROM shop_delivery").fetchone()[0],1)
+
+    async def test_agreed_pickup_does_not_create_delivery(self):
+        await self.post("/api/orders",self.params()|dict(carrier="pickup"),201,self.user)
+        await self.post("/api/orders/1/paid",{})
+        await self.post("/api/orders/1/pickup",dict(pickup=False),409)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(db.execute("SELECT pickup FROM shop_orders").fetchone()[0],1)
+            self.assertEqual(db.execute("SELECT count(*) FROM shop_delivery").fetchone()[0],0)
 
     def test_multi_place_value(self):
         packages=shipping.packages(dict(quantity=11,goods=45001,boxes=cdek.boxes(11),

@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-21-93">
+<meta name="kroog-release" content="2026-12-22-94">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=93">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=94">
 
 
-<script defer src="/assets/cdek.js?v=89"></script>
-<script defer src="/assets/shop.js?v=93"></script>
+<script defer src="/assets/cdek.js?v=94"></script>
+<script defer src="/assets/shop.js?v=94"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -83,7 +83,7 @@ window.kroogTimer=setTimeout(()=>{
 <div id="studioHost"></div>
 <div class="batch"><div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
 <div id="extraColors"></div>
-<div class="batchLinks"><button type="button" id="addColor" class="text-back">＋ Ещё цвет</button>
+<div class="batchLinks">
 <details class="package-details"><summary>Состав и цены</summary>
 <div id="audioSetup">
 <p>Включены белые яблоки, внешний конверт, внутренний антистатический и прозрачный защитный конверты.</p>
@@ -91,12 +91,13 @@ window.kroogTimer=setTimeout(()=>{
 <p>Цветная печать яблока с вашим дизайном<br><b id="labelPrice"></b><br>Яблоком называют центральную этикетку пластинки.</p>
 <p>Цветная печать конверта с вашим дизайном<br><b id="sleevePrice"></b></p>
 <p>От 10 шт. скидка 5%, от 25 шт. — 10%.</p>
-<p id="rpmTime">Обе скорости доступны в конструкторе.<br>33⅓ RPM · До 16 минут на сторону<br><b>Подходит для <i>альбомов</i></b><br>45 RPM · До 11 минут на сторону<br><b>Подходит для синглов</b></p>
+<p id="rpmTime">Обе скорости доступны в конструкторе.<br>33⅓ RPM · До 16 минут на сторону<br><b>Подходит для <i>альбомов</i></b><br>45 RPM · До 11 минут на сторону<br><b>Подходит для <i>синглов</i></b></p>
 <button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о скоростях</button>
 </div></details></div>
 <input type="checkbox" id="sleeve" hidden><input type="checkbox" id="label" hidden>
 </div>
 <p id="buildStatus" class="help" role="status"></p>
+<button type="button" class="action" id="addColor">Продолжить покупки</button>
 <button type="button" class="action" id="toDelivery" disabled>К доставке</button>
 <p id="priceBasis" aria-live="polite"></p>
 <button type="button" class="text-back" id="changeColor">← В каталог</button>
@@ -121,9 +122,10 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <div id="shippingChoice" hidden>
 <h2>Получение заказа</h2>
-<div id="buyerMap"></div><p id="buyerAddress" role="status"></p><p id="cdekEstimate" class="checkout-note" role="status"></p><button id="clearPoint" type="button" class="text-back" hidden>Выбрать пункт позже · СДЭК</button>
+<div id="buyerMap"></div><p id="buyerAddress" role="status"></p><p id="cdekEstimate" class="checkout-note" role="status"></p><button id="clearPoint" type="button" class="text-back" aria-pressed="false">Самовывоз по договорённости</button>
 <label hidden>Получение заказа<select id="shippingMode">
-<option value="cdek">СДЭК · оплата при получении</option>
+<option value="cdek">СДЭК · оплата вместе с заказом</option>
+<option value="pickup">Самовывоз по договорённости</option>
 <option id="postalChoice" value="postal" disabled hidden>Почта России · оплата вместе с заказом</option>
 <option id="ozChoice" value="ozon">Ozon · оплата вместе с заказом</option></select></label>
 <div id="buyerOzon" hidden>
@@ -135,17 +137,16 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" class="action" id="buyerCalc">Рассчитать доставку</button>
 <p id="buyerRate" role="status"></p></div></div>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
-<p class="production-time-note">Изготовление от 3 рабочих дней, в зависимости от загрузки.</p>
+<p class="production-time-note">Изготовление от 3 рабочих дней.</p>
 <label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
-<textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentHelp commentCount"></textarea>
-<small id="commentHelp">По желанию. Не указывайте данные карт и чужие контакты.</small></label>
+<textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentCount"></textarea></label>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-21-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
 <p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p>
 <p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p><button class="action" id="submit">Оформить заказ</button>
 <button type="button" class="support-open">Связаться с менеджером</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
-<p id="shippingNote" class="checkout-note">После согласования — полная предоплата. Доставку СДЭК вы оплачиваете отдельно при получении. Самовывоз по договорённости.</p>
+<p id="shippingNote" class="checkout-note">Изготовление и доставка оплачиваются вместе после согласования заказа.</p>
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
 </fieldset>
 </form>
@@ -230,7 +231,7 @@ window.kroogTimer=setTimeout(()=>{
 </article>
 <article class="faq-item" id="faqProduction">
 <h2>6. Сколько времени занимает изготовление пластинки?</h2>
-<p>Срок изготовления — от 3 рабочих дней, в зависимости от загруженности производства. Точную дату мы уточним при подтверждении заказа.</p>
+<p>Срок изготовления — от 3 рабочих дней. Точную дату мы уточним при подтверждении заказа.</p>
 <p>Вы также можете выбрать опцию «Заказ вне очереди» (+25%). В этом случае сроки изготовления согласовываются индивидуально.</p>
 </article>
 <article class="faq-item" id="faqSpeed">
@@ -256,7 +257,7 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 </section>
 <section id="about" hidden>
-<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p class="about-intro"><b><img class="inline-logo" src="/assets/kroog-logo.svg" alt="Круг" width="62"> — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней (в зависимости от загруженности производства). Точную дату уточним при подтверждении заказа.</p><h2>Макеты для дизайнеров</h2><p>Для заказа достаточно загрузить фото в конструктор. Эти PDF пригодятся, если вы готовите макет самостоятельно.</p><div class="links"><a href="/templates/envelope/Макет_конверт.pdf" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p><a href="/offer">Публичная оферта · Доставка и возврат</a></p><p>Верба Владимир Максимович<br>ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
+<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p class="about-intro"><b><img class="inline-logo" src="/assets/kroog-logo.svg" alt="Круг" width="62"> — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней. Точную дату уточним при подтверждении заказа.</p><h2>Макеты для дизайнеров</h2><p>Для заказа достаточно загрузить фото в конструктор. Эти PDF пригодятся, если вы готовите макет самостоятельно.</p><div class="links"><a href="/templates/envelope/Макет_конверт.pdf" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p><a href="/offer">Публичная оферта · Доставка и возврат</a></p><p>Верба Владимир Максимович<br>ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
 <section id="finance" hidden>
 <h1>Финансы</h1>
 <div id="finControls"></div>
@@ -415,7 +416,7 @@ window.kroogTimer=setTimeout(()=>{
 </fieldset>
 <button class="action" type="submit">Рассчитать</button>
 <output role="status" id="postalResult"></output>
-<p class="help">Без объявленной ценности и дополнительных услуг. Получатель может оплатить пересылку по ссылке до отправки.</p>
+<p class="help">Без объявленной ценности и дополнительных услуг. Для заказов через сайт и приложение доставка включается в общий счёт.</p>
 </form>
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>

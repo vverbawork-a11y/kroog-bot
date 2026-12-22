@@ -246,8 +246,12 @@ async def buyer(request):
                 if template:
                     packs=[json.loads(template[0])]
             origin=shipping.office(db)
-        point=shipping.check_point(data.get("code"),packs)
-        rate=await shipping.estimate(point,packs,totals["total"],origin)
+        point=shipping.check_point(data.get("code"),packs,prepaid=True)
+        keys=shipping.credentials()
+        rate=await shipping.calculate(keys,point,packs,totals["total"],origin)
+        goods=shipping.cents(totals["total"])
+        rate.update(goods=goods,token=shipping.signed([
+            "checkout",uid,point["code"],totals["quantity"],goods,shipping.account(keys),rate["fee"]]))
         return web.json_response({"rate":rate})
     if data.get("op")!="points":
         raise web.HTTPBadRequest()
@@ -285,6 +289,8 @@ async def lookup(request):
         import cdek_setup
         if not available():
             await refresh()
+        if json.loads(row["details"]).get("cdek_fee"):
+            raise web.HTTPConflict(text="Доставка СДЭК уже оплачена.")
         packs=[pack] if pack else boxes(row["quantity"])
         point=shipping.check_point(data.get("code"),packs)
         if cdek_setup.path().is_file():

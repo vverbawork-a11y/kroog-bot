@@ -108,7 +108,7 @@ def params(inv, shipping=0, carrier=None):
     title="Тестовый платёж" if test else "Изготовление виниловых пластинок по индивидуальному заказу"
     items=[{"name":title,"quantity":1,"sum":(inv["amount"]-shipping)/100,"tax":"none"}]
     if shipping:
-        items.append({"name":"Доставка Почтой России" if carrier=="postal" else "Доставка Ozon с учётом страхования","quantity":1,"sum":shipping/100,"tax":"none"})
+        items.append({"name":"Доставка СДЭК" if carrier=="cdek" else "Доставка Почтой России" if carrier=="postal" else "Доставка Ozon с учётом страхования","quantity":1,"sum":shipping/100,"tax":"none"})
     receipt=quote(json.dumps({"items":items},ensure_ascii=False,separators=(",",":")),safe="")
     num=str(inv["id"])
     pw=credentials("test" if test else "live")[0]
@@ -136,7 +136,10 @@ async def start(request):
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
             if not current(o,inv):
                 raise web.HTTPGone(text="Заказ уже закрыт.")
-        return web.json_response(dict(fields=params(inv,json.loads(o["details"]).get("oz_fee",0) if o else 0,json.loads(o["details"]).get("carrier") if o else None),number=o["display_no"] if o else None),headers=HEADERS)
+        details=json.loads(o["details"]) if o else {}
+        shipping=finance.delivery_fee(details)
+        return web.json_response(dict(fields=params(inv,shipping,details.get("carrier")),
+                                      shipping=shipping,number=o["display_no"] if o else None),headers=HEADERS)
 
 
 async def result(request):

@@ -83,6 +83,15 @@ window.addEventListener('load',async()=>{
   check(el('qty').value==='2'&&sel('#rate').textContent==='45','quantity and speed');
   click('#musicA');check(order()==='2.wav,1.wav,3.wav','restored '+order());
   click('#tunes [data-close]');
+  const more=el('addColor'),delivery=el('toDelivery');
+  const single=more.hidden;
+  more.hidden=false;
+  check(more.offsetWidth===delivery.offsetWidth&&more.offsetHeight===delivery.offsetHeight,'button size');
+  check(more.getBoundingClientRect().bottom<delivery.getBoundingClientRect().top,'button order');
+  check(getComputedStyle(more).backgroundColor!==getComputedStyle(delivery).backgroundColor,'button colors');
+  more.hidden=single;
+  const original=window.fetch;
+  window.fetch=(url,opts)=>url==='/api/quote'?Promise.resolve(Response.json({total:13000,reserve_hours:24,reserved:true})):original(url,opts);
   el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
   check(el('orderReview').querySelectorAll('canvas').length===4,'four thumbnails');
   for(const canvas of el('orderReview').querySelectorAll('canvas')){
@@ -95,6 +104,17 @@ window.addEventListener('load',async()=>{
   }
   check(el('orderReview').textContent.includes('0:10'),'duration');
   check(el('reviewAmount').textContent===el('total').textContent,'total');
+  await until(()=>lastQuote);
+  catalog.cdek_available=true;
+  window.fetch=(url,opts)=>url==='/api/cdek/buyer'?Promise.resolve(Response.json({
+    rate:{goods:1300000,fee:25037,cost:250.37,token:'confirmed'}
+  })):original(url,opts);
+  shippingChoice({service:'cdek',code:'T2',city:'Москва',address:'Пункт'});
+  await until(()=>buyerRate?.token==='confirmed');
+  check(el('total').textContent===money(13250.37),'CDEK not added');
+  el('clearPoint').click();
+  check(usingPickup()&&!buyerRate&&el('total').textContent===money(13000),'stale shipping');
+  window.fetch=original;
   const raw=new Uint8Array(1024*1024+15);
   raw[raw.length-1]=37;
   const previous=window.fetch,parts=[];

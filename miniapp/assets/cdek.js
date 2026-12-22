@@ -34,7 +34,8 @@ function setupPickup(id,d){
     abort.abort();clearTimeout(postTimer);clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
   }};
   root.replaceChildren();
-  if(d.readonly)return state;
+  if(!oz)$("deliveryRate").textContent=d.prepaid?"Доставка СДЭК оплачена · "+money(d.prepaid/100):"";
+  if(d.readonly||d.prepaid)return state;
   function btn(parent,text,action){
     const b=part(parent,"button",text);b.type="button";b.onclick=action;return b;
   }
@@ -95,7 +96,7 @@ function setupPickup(id,d){
   // Combine two nationwide directories with the postal lookup for this area.
   const pools={}, hints={}, tabs={}, names={cdek:"СДЭК",ozon:"Ozon",postal:"Почта России"};
   let active="all",lastArea="",areaEpoch=0,searchCenter=false;
-  const enabled=k=>k==="cdek"||!!oz?.services?.[k];
+  const enabled=k=>!!oz?.services?.[k];
   if(combined){
     const choices=part(panel,"div","");choices.className="serviceTabs";panel.insertBefore(choices,search);
     for(const k of ["all","cdek","ozon","postal"]){
@@ -116,7 +117,7 @@ function setupPickup(id,d){
     hints[k]=text;loading.textContent=Object.values(hints).filter(Boolean).join(" · ");
   }
   function fill(k,rows){
-    pools[k]=rows.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon)&&(k!=="cdek"||p.cod!==false));
+    pools[k]=rows.filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon));
     for(const p of pools[k]){
       p.service=k;
       p.key=norm([p.city,p.region,p.address,p.code,p.metro].join(" "));
@@ -307,11 +308,11 @@ function setupPickup(id,d){
     card.replaceChildren();card.hidden=false;
     part(card,"strong",title(p));
     part(card,"small",[p.code,p.metro,p.hours].filter(Boolean).join(" · "));
-    if(combined)part(card,"small",p.service==="cdek"?"Оплата при получении. Данные получателя подтвердите после оплаты заказа.":p.service==="postal"?"До востребования · оплата вместе с заказом":"Оплата вместе с заказом · нужен аккаунт Ozon");
+    if(combined)part(card,"small",p.service==="cdek"?"Оплата вместе с заказом. Имя и телефон укажете после оплаты.":p.service==="postal"?"До востребования · оплата вместе с заказом":"Оплата вместе с заказом · нужен аккаунт Ozon");
     if((!oz&&d.rates)||(combined&&p.service==="cdek"&&catalog.cdek_available)){
       const rate=part(card,"p","Рассчитываем доставку…");
       const quote=combined?cdekQuote(p.code):api(path,{op:"quote",code:p.code}).then(x=>x.rate);
-      quote.catch(()=>null).then(r=>{rate.textContent=r?"Около "+cdekText(r):"Стоимость согласуем до отправки.";});
+      quote.catch(()=>null).then(r=>{rate.textContent=r?cdekText(r):"Не удалось рассчитать доставку. Выберите другой пункт или повторите попытку.";});
     }
     btn(card,"Выбрать этот пункт",()=>{
       state.code=p.code;city.value=p.city;address.value=p.address;

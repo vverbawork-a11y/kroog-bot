@@ -46,7 +46,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-21-93"
+RELEASE = "2026-12-22-94"
 
 
 CONSENT_VERSION = "2026-12-21-contact"
@@ -175,7 +175,7 @@ DAY = 86400
 FINANCIAL_FIELDS = {
     "color", "sleeve", "label", "rush", "rpm", "unit_price", "per_piece",
     "quantity", "urgent", "subtotal", "percent", "discount_rub", "total",
-    "carrier", "oz_fee", "oz_days", "oz_insurance",
+    "carrier", "cdek_fee", "oz_fee", "oz_days", "oz_insurance",
     "volume_percent", "promo_code", "promo_percent", "promo_applied", "discount_source",
     "consent_version", "offer_at_request", "items", "reserved", "reserve_hours"
 }
@@ -681,7 +681,11 @@ async def place(request):
                     db.rollback()
                     return web.json_response(reservations.receipt(old))
                 color, totals, promo = order_totals(db, data, user["id"],request.get("limit_owner"))
-                oz_token = ozon_checkout.attach(data,totals,user["id"])
+                pickup = data.get("carrier") == "pickup"
+                if pickup and any(data.get(k) for k in ("oz_quote","cdek_point","cdek_quote")):
+                    raise web.HTTPBadRequest(text="Выберите один способ получения.")
+                oz_token = None if pickup else ozon_checkout.attach(data,totals,user["id"])
+                cdek_shipping.attach(data, totals, user["id"])
                 qty, color_id = totals["quantity"], color["id"]
                 if "expected_total" in data and data["expected_total"] != totals["total"]:
                     raise web.HTTPConflict(text="Цена изменилась. Проверьте новую сумму.")
@@ -689,7 +693,7 @@ async def place(request):
                     raise web.HTTPConflict(text="Условия резерва изменились. Проверьте их и повторите оформление.")
                 deadline = int(time.time()) + (totals["reserve_hours"] or 24)*3600
                 details = dict(
-                    offer_at_request="2026-12-18-v4", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
+                    offer_at_request="2026-12-22-v5", consent_version=CONSENT_VERSION, color=color["name"], contact=contact.strip(), user_id=user["id"],
                     sleeve=data["sleeve"], label=data["label"], rush=data["rush"],
                     window_sleeve=None if data["sleeve"] else data.get("window_sleeve","white"),
                     files=files, rpm=rpm, durations=durations, tracklist_a=tracklists["a"],
@@ -698,16 +702,18 @@ async def place(request):
                 if data.get("cdek_point"):
                     if oz_token or data.get("carrier","cdek")!="cdek":
                         raise web.HTTPBadRequest(text="Выберите одну службу доставки.")
-                    point=cdek_shipping.check_point(data["cdek_point"],cdek.boxes(qty))
+                    point=cdek_shipping.check_point(data["cdek_point"],cdek.boxes(qty),prepaid=bool(details.get("cdek_fee")))
                     details["cdek_point"]={k:point[k] for k in ("code","address","city")}
+                if pickup:
+                    details["carrier"]="pickup"
                 if "limit_owner" in request:
                     details["reserve_owner"] = request["limit_owner"]
                 if totals["reserved"]:
                     reservations.take(db,totals["items"])
                 order = db.execute(
-                    "INSERT INTO shop_orders(user_id,request_id,color_id,quantity,details,expires_at) VALUES(?,?,?,?,?,?)",
+                    "INSERT INTO shop_orders(user_id,request_id,color_id,quantity,details,expires_at,pickup) VALUES(?,?,?,?,?,?,?)",
                     (user["id"], request_id, color_id, qty, json.dumps(details, ensure_ascii=False),
-                     deadline)
+                     deadline,int(pickup))
                 )
                 if promo and totals.get("promo_applied"):
                     db.execute("INSERT INTO promotion_uses(promo_id,order_id,user_id) VALUES(?,?,?)",
@@ -995,10 +1001,11 @@ def apply_payment(db,row):
             reservations.take(db,details["items"])
         db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
         finance.snapshot(db,row["id"])
-        if details.get("oz_fee"):
+        shipping = finance.delivery_fee(details)
+        if shipping:
             db.execute("INSERT OR IGNORE INTO finance_orders(ref) VALUES(?)",(row["id"],))
             db.execute("UPDATE finance_orders SET shipping=?,freight=? WHERE ref=?",
-                       (details["oz_fee"],details["oz_fee"],row["id"]))
+                       (shipping,shipping,row["id"]))
         if row["pickup"] or details.get("oz_fee"):
             profiles.record(db,row,"paid")
     # Atomic with payment confirmation: retries must not enqueue duplicate requests.
@@ -1198,10 +1205,15 @@ async def customer_delivery(request):
                 fields[key] = value.strip()
             if not re.fullmatch(r"[+0-9 ()-]+",fields["phone"]) or not 10 <= len(re.sub(r"\D","",fields["phone"])) <= 15:
                 raise web.HTTPBadRequest(text="Проверьте номер телефона.")
+            detail=json.loads(row["details"])
+            prepaid=bool(detail.get("cdek_fee"))
+            if prepaid and (not data.get("pvz") or data["pvz"]!=detail["cdek_point"]["code"]):
+                raise web.HTTPConflict(text="Доставка оплачена до выбранного при заказе пункта.")
             if data.get("pvz"):
-                point=cdek_shipping.check_point(data["pvz"],cdek_shipping.packs(db,row))
+                point=cdek_shipping.check_point(data["pvz"],cdek_shipping.packs(db,row),prepaid=prepaid)
                 fields.update(city=point["city"],pickup=point["address"],pvz=point["code"])
-                cdek_shipping.accept(data,fields,row)
+                if not prepaid:
+                    cdek_shipping.accept(data,fields,row)
                 previous=json.loads(d["fields"] or "{}")
                 if not fields.get("fee") and previous.get("fee") and previous.get("pvz")==fields["pvz"]:
                     fields["fee"]=previous["fee"]
@@ -1210,7 +1222,7 @@ async def customer_delivery(request):
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=locked or bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
+        return web.json_response(dict(delivery_state(d),prepaid=json.loads(row["details"]).get("cdek_fee"),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=locked or bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):
@@ -1288,6 +1300,8 @@ async def notify_once(bot):
                        f"Итого {o.get('total', '—')} ₽")
             if o.get("oz_fee"):
                 message += f"\nВключена доставка {'Почтой России' if o.get('carrier')=='postal' else 'Ozon'} · {o['oz_fee']/100:.2f} ₽"
+            if o.get("cdek_fee"):
+                message += f"\nВключена доставка СДЭК · {o['cdek_fee']/100:.2f} ₽"
             if not o.get("reserved",True):
                 message += "\nБез резерва · списание при подтверждении оплаты"
             elif order["expires_at"]:
@@ -1349,7 +1363,9 @@ async def notify_once(bot):
                 await asyncio.to_thread(verification.mail_message,json.loads(d["details"])["contact"],
                     f"Круг · Доставка заказа №{number}",
                     f"Заказ №{number} оплачен. Откройте https://kroogvinyl.ru/?profile=orders и войдите по этой почте. "
-                    "В профиле нажмите «Указать доставку» и выберите пункт СДЭК. Доставка оплачивается при получении.")
+                    "В профиле нажмите «Указать доставку» и заполните данные получателя. " +
+                    ("Доставка СДЭК оплачена." if json.loads(d["details"]).get("cdek_fee")
+                     else "Доставка оплачивается при получении."))
             else:
                 await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
                     reply_markup=InlineKeyboardMarkup(inline_keyboard=[[InlineKeyboardButton(text=title,web_app=link)]]))
@@ -1440,8 +1456,9 @@ async def set_pickup(request):
         row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
         if not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPConflict(text="Заказ закрыт.")
-        if json.loads(row["details"]).get("oz_fee"):
-            raise web.HTTPConflict(text="В заказ уже включена доставка.")
+        details=json.loads(row["details"])
+        if finance.delivery_fee(details) or details.get("carrier")=="pickup":
+            raise web.HTTPConflict(text="Для изменения способа получения пересоздайте заказ с новым расчётом.")
         if bool(row["pickup"]) != pickup:
             cdek_shipping.guard(db,row)
             if profiles.stage(db,row) in ("sent","ready"):

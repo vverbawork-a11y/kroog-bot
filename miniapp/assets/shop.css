@@ -436,7 +436,7 @@ header nav{width:100%;justify-content:space-between}
 .edition p{margin:6px 0 0}
 .mixRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 0;border-top:1px solid #4a151333}
 .mixRow strong{width:100%}
-#addColor,#returnMix{margin:12px 0;min-height:38px}
+#returnMix{margin:12px 0;min-height:38px}
 #verification,#checkCode{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 #verification input,#pairCode{max-width:100%;width:12em}
 #firstColor:not(.single) label{width:100%;font-weight:500}
@@ -446,7 +446,7 @@ header nav{width:100%;justify-content:space-between}
 #form .mixRow{padding:7px 0;gap:6px}
 #form .mixRow input{width:50px;padding:7px 3px;font-size:16px}
 #form .mixRow button{padding:5px 10px;min-height:40px}
-#form #addColor,#form #orderLogin{margin:2px 0 10px;min-height:36px}
+#form #orderLogin{margin:2px 0 10px;min-height:36px}
 .volumeNote{font-size:14px;line-height:1.35;margin:3px 0}
 .volumeNote p{margin:0;font:inherit}
 #profile .profileIntro,#mailDialog[open],#mailDialog #verification,#mailDialog #checkCode,#mailDialog #captchaBox{
@@ -680,18 +680,22 @@ body[data-building]>header{z-index:2}
 #builderStep .package-details{padding:0;margin:0;max-width:100%;font-size:15px}
 #builderStep .package-details[open]{width:100%}
 #builderStep .package-details summary{cursor:pointer}
-#builderStep #addColor{font-size:15px;margin:0}
+#builderStep #addColor{background:rgba(255,255,255,.54);color:var(--kroog-burgundy);box-shadow:inset 0 0 0 1px #4a151358}
+#rpmTime i{font-style:italic}
 #priceBasis{font-size:14px;line-height:1.35;color:#584f61;margin:8px auto 0;text-align:center;text-wrap:balance;max-width:38ch}
 #priceBasis:empty{display:none}
 #builderStep #changeColor{display:block;margin:10px auto}
 #buildStatus:empty{display:none}
 #buildStatus{margin:14px 0;text-align:center}
 #orderRecap{line-height:1.55;white-space:pre-line}
-#builderStep #toDelivery{margin:4px 0;min-height:50px}
+#builderStep #addColor,#builderStep #toDelivery{display:block;width:100%;margin:4px 0;min-height:50px}
+#builderStep #addColor:not([hidden]) + #toDelivery{margin-top:10px}
 
 /* The highlight is transparent to taps. The tip is the only interactive overlay. */
 #checkoutNav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 #checkoutNav #toBuilder{margin:0}
+@media(prefers-reduced-motion:no-preference){#checkoutGuide{animation:guideGlow 3.2s ease-in-out infinite}}
+@keyframes guideGlow{50%{background-color:#ffc5ad;box-shadow:0 0 0 5px #fc3e0917,inset 0 0 0 1px #ff7849}}
 #checkoutGuide{border:0;border-radius:24px;padding:0 12px;min-height:44px;background:#ffded1;color:#722906;box-shadow:inset 0 0 0 1px #ff602d44;font-size:14px;font-weight:500;line-height:1.15}
 #resumeBuild:not([hidden]){display:block;width:100%;margin:12px auto 16px}
 #orderReview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 8px;text-align:center}
