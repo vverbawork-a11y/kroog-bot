@@ -21,6 +21,7 @@ from urllib.parse import parse_qsl, quote, urlsplit
 from aiohttp import web
 
 import artwork
+import browser_downloads
 import calculator as prices
 import colours
 import config
@@ -47,7 +48,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-22-95"
+RELEASE = "2026-12-22-96"
 
 
 CONSENT_VERSION = "2026-12-21-contact"
@@ -402,7 +403,12 @@ async def api_security(request, handler):
             if request.path != "/api/release":
                 user = identity(request)
                 if request.method == "POST":
-                    if request.path == "/api/order-upload":
+                    if request.path == "/api/print-export":
+                        admin(request)
+                        if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
+                            raise web.HTTPUnsupportedMediaType()
+                        limit_requests(user["id"], "print-export", 600)
+                    elif request.path == "/api/order-upload":
                         if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                             raise web.HTTPUnsupportedMediaType()
                         if request.headers.get("X-Upload-Start") == "1":
@@ -424,7 +430,7 @@ async def api_security(request, handler):
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
                         if request.path in ("/api/cdek/setup", "/api/delivery-balances"):
                             limit = 4096
-                        if request.path == "/api/order-upload":
+                        if request.path in ("/api/order-upload", "/api/print-export"):
                             limit = artwork.MAX_CHUNK + 1
                         if request.path == "/api/orders" and request.content_type == "application/json":
                             limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST + artwork.NOTE_BYTES
@@ -1256,8 +1262,10 @@ async def privacy_journal(request):
 
 async def download_artwork(request):
     admin(request)
-    order_id = int(request.match_info["id"])
-    field = request.match_info["field"]
+    return await serve_order_file(request, int(request.match_info["id"]), request.match_info["field"])
+
+
+async def serve_order_file(request, order_id, field):
     if order_id == 0:
         if field not in artwork.FIELDS:
             raise web.HTTPNotFound()
@@ -1717,6 +1725,7 @@ export function deleteDraft(key){return draftOperation(key,true)}
 def application(bot=None, *, website=None):
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[website, api_security] if website else [api_security])
     if not website:
+        browser_downloads.install(app, admin, serve_order_file)
         app.cleanup_ctx.append(reservation_worker)
         app.cleanup_ctx.append(privacy_worker)
         if bot is not None and os.getenv("KROOG_WEB_SECRET"):

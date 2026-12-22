@@ -310,7 +310,52 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
-    def run_shop(self, script, owner=False):
+    def test_embedded_print_and_original_download_in_chrome(self):
+        self.run_shop(r"""
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ const result=t=>fetch("/result",{method:"POST",body:t});
+ const before=window.fetch,opened=[],uploads=[];
+ const token="x".repeat(43);
+ try{
+   check(window.top!==window.self,"must be embedded");
+   window.showSaveFilePicker=()=>{throw Error("picker called")};
+   window.Telegram.WebApp.openLink=url=>opened.push(url);
+   window.fetch=async(url,o)=>{
+     if(url==="/api/print-export"||url==="/api/order-download"){
+       check(o.headers["X-Telegram-Init-Data"]==="test","admin auth");
+       if(url==="/api/order-download"){
+         check(JSON.parse(o.body).field==="label_a","field");
+         return Response.json({key:token});
+       }
+       uploads.push(o.headers["X-Print-Kind"]);
+       return Response.json({key:token,offset:Number(o.headers["X-Print-Offset"])+o.body.size});
+     }
+     return before(url,o);
+   };
+   const feedback=document.createElement("small");
+   document.body.append(feedback);
+   await saveOrderFile(0,"label_a","a.jpg",feedback);
+   if(!opened.length)feedback.querySelector("a").click();
+   check(opened.length===1,"JPG handoff");
+   el("studioDialog").showModal();
+   for(const k of [0,1]){
+     await savePDF(k,async()=>new Blob(["%PDF-",new Uint8Array(800000),"%%EOF"],{type:"application/pdf"}));
+     const link=el("pdfDownload");
+     check(!link.hidden&&!link.hasAttribute("download")&&link.target==="_blank","browser link");
+     link.click();
+     hidePDF();
+     check(!link.hasAttribute("href")&&!link.onclick,"stale download");
+   }
+   check(uploads.join()==="labels,labels,sleeve,sleeve","send both PDFs in parts");
+   check(opened.length===3&&opened.every(url=>url===location.origin+"/download#"+token),"handoff links");
+   result("ok");
+ }catch(e){result(String(e))}
+});
+""", embedded=True)
+
+    def run_shop(self, script, owner=False, embedded=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
         start = html.index('<script>window.addEventListener("load",()=>{const s=')
@@ -318,6 +363,9 @@ window.addEventListener("load",async()=>{
         if owner:
             html = html.replace("<body ", '<body data-website="true" ')
         assets = {"/": (html.encode(), "text/html"), "/assets/builder.js": (shop.builder_module(), "text/javascript")}
+        if embedded:
+            frame = b'<iframe src="/" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>'
+            assets["/embed"] = (frame, "text/html")
         for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
             mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
             assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)
@@ -355,7 +403,7 @@ window.addEventListener("load",async()=>{
             threading.Thread(target=server.serve_forever, daemon=True).start()
             proc = subprocess.Popen([CHROME, '--headless', '--no-first-run', '--disable-background-networking',
                                      '--window-size=390,810', '--user-data-dir='+profile,
-                                     'http://127.0.0.1:'+str(server.server_port)+'/'+('#cdek' if owner else '')],
+                                     'http://127.0.0.1:'+str(server.server_port)+'/'+('embed' if embedded else '#cdek' if owner else '')],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
                 try:

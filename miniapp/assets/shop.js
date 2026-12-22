@@ -1272,11 +1272,46 @@ $("form").addEventListener("reset",()=>{
   prepared={files:{},black:false};$("orderReview").replaceChildren();builder?.reset();setStep(false);
 });
 $("studioBack").onclick=()=>studioDialog.close();
+// Telegram Web embeds us on another origin. It may block both a file picker
+// and <a download> Blob URLs, even when Chrome advertises those APIs.
+function embeddedDownloads(){
+  return !website&&(window.self!==window.top||["web","weba","webk"].includes(tg?.platform));
+}
+function browserLink(link,key,onOpen){
+  if(!/^[A-Za-z0-9_-]{43}$/.test(key))throw Error("Не удалось подготовить скачивание.");
+  link.removeAttribute("download");
+  link.href=location.origin+"/download#"+key;
+  link.target="_blank";link.rel="noopener noreferrer";
+  link.onclick=event=>{
+    // Keep a real external link for browsers where the Telegram bridge is unavailable.
+    const app=window.Telegram?.WebApp;
+    if(app?.openLink){
+      try{app.openLink(link.href);event.preventDefault();}catch{}
+    }
+    onOpen?.();
+  };
+}
+async function preparePDF(blob,k,token,note){
+  const size=768*1024;
+  let key="";
+  for(let offset=0;offset<blob.size;offset+=size){
+    if(token!==pdfEpoch)return;
+    note.textContent="Готовим скачивание · "+Math.floor(offset*100/blob.size)+"%";
+    const part=blob.slice(offset,offset+size);
+    const result=await api("print-export",part,{
+      "X-Print-Kind":k?"sleeve":"labels","X-Print-Key":key,
+      "X-Print-Offset":String(offset),"X-Print-Final":offset+part.size===blob.size?"1":"0"});
+    if(result.offset!==offset+part.size)throw Error("Повторите подготовку файла.");
+    key=result.key;
+  }
+  return key;
+}
 let pdfEpoch=0,pdfURL="";
 function hidePDF(){
   pdfEpoch++;
   $("studioResult").hidden=true;$("pdfShare").onclick=null;
-  $("pdfDownload").removeAttribute("href");
+  const link=$("pdfDownload");
+  link.onclick=null;link.removeAttribute("href");link.removeAttribute("target");link.removeAttribute("download");
   if(pdfURL)URL.revokeObjectURL(pdfURL);
   pdfURL="";studioFrame.inert=false;
 }
@@ -1286,17 +1321,46 @@ async function savePDF(k,make){
   studioFrame.inert=true;
   const note=$("pdfInfo"),link=$("pdfDownload"),share=$("pdfShare");
   link.hidden=share.hidden=true;note.textContent="Собираем PDF…";$("studioResult").hidden=false;
-  try{
-    const blob=await make();
-    if(token!==pdfEpoch)return;
-    const name=k?"KROOG_SLEEVE_594x650.pdf":"KROOG_LABELS_A4.pdf";
-    note.textContent=(k?"Конверт · 594 × 650 мм":"Яблоки · A4")+" · 100%";
-    link.download=name;link.href=pdfURL=URL.createObjectURL(blob);link.hidden=false;link.focus();
-    const file=new File([blob],name,{type:"application/pdf"});
-    if(navigator.canShare?.({files:[file]})){
-      share.hidden=false;share.onclick=()=>navigator.share({files:[file]}).catch(()=>{});
-    }
-  }catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";}
+  let blob;
+  try{blob=await make();}
+  catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";return;}
+  if(token!==pdfEpoch)return;
+  const name=k?"KROOG_SLEEVE_594x650.pdf":"KROOG_LABELS_A4.pdf";
+  const info=(k?"Конверт · 594 × 650 мм":"Яблоки · A4")+" · 100%";
+  note.textContent=info;
+  if(navigator.canShare&&navigator.share){
+    try{
+      const file=new File([blob],name,{type:"application/pdf"});
+      if(navigator.canShare({files:[file]})){
+        share.hidden=false;share.onclick=()=>navigator.share({files:[file]}).catch(()=>{});
+      }
+    }catch{}
+  }
+  if(embeddedDownloads()){
+    const prepare=async()=>{
+      link.hidden=true;
+      try{
+        const key=await preparePDF(blob,k,token,note);
+        if(token!==pdfEpoch)return;
+        note.textContent=info+" · Ссылка на 5 минут";
+        link.textContent="Скачать в браузере ↗";
+        browserLink(link,key,()=>{
+          note.textContent="Проверьте загрузки браузера. Если вкладка не открылась, нажмите ещё раз.";
+          // Leave a regular target=_blank link if the bridge silently ignored the click.
+          link.onclick=null;
+        });
+      }catch(e){
+        if(token!==pdfEpoch)return;
+        note.textContent="Не удалось подготовить скачивание. "+e.message;
+        link.textContent="Повторить";link.href="#";
+        link.onclick=event=>{event.preventDefault();prepare();};
+      }
+      link.hidden=false;link.focus();
+    };
+    return prepare();
+  }
+  link.textContent="Скачать";
+  link.download=name;link.href=pdfURL=URL.createObjectURL(blob);link.hidden=false;link.focus();
 }
 studioDialog.onclose=()=>{
   if(studioDialog.open)return;
@@ -1342,15 +1406,31 @@ $("proof").onclick=async()=>{
   if(!catalog?.admin)return;
   try{await detail(0);}catch(e){$("ordersStatus").textContent=e.message;}
 };
-async function saveOrderFile(id,key,name){
+async function saveOrderFile(id,key,name,feedback){
+  const external=async()=>{
+    feedback.textContent="Готовим скачивание…";
+    const result=await api("order-download",{id,field:key});
+    if(!feedback.isConnected)return;
+    feedback.textContent="";
+    const fallback=part(feedback,"a","Скачать в браузере ↗");
+    browserLink(fallback,result.key,()=>{fallback.onclick=null;});
+    // If the launch is blocked, the second click is a direct user gesture.
+    if(navigator.userActivation?.isActive)fallback.click();
+  };
+  if(embeddedDownloads())return external();
   const href="/api/orders/"+id+"/artwork/"+key;
   const link=document.createElement("a");
   link.download=name;
   if(website){
     // Session-cookie authentication lets the browser stream directly to disk.
     link.href=href;
-  }else if(window.showSaveFilePicker){
-    const handle=await window.showSaveFilePicker({suggestedName:name});
+  }else if(window.self===window.top&&window.showSaveFilePicker){
+    let handle;
+    try{handle=await window.showSaveFilePicker({suggestedName:name});}
+    catch(e){
+      if(["SecurityError","NotAllowedError"].includes(e.name))return external();
+      throw e;
+    }
     const response=await fetch(href,{headers:{"X-Telegram-Init-Data":tg?.initData||""},cache:"no-store"});
     if(!response.ok)throw Error("Не удалось скачать файл.");
     await response.body.pipeTo(await handle.createWritable());
@@ -1392,7 +1472,7 @@ function printFiles(o){
       try{
         const name=zip?"KROOG_"+number+"_"+title.slice(-1)+".zip":
           music?file.name:"KROOG_"+number+"_"+field+"."+file.name.split(".").pop();
-        await saveOrderFile(o.id,key,name);
+        await saveOrderFile(o.id,key,name,feedback);
       }catch(e){if(e.name!=="AbortError")feedback.textContent=e.message;}
       finally{b.disabled=false;b.removeAttribute("aria-busy");}
     });
