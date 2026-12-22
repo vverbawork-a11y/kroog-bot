@@ -334,6 +334,8 @@ window.addEventListener("load",async()=>{
          check(order.field==="label_a"&&order.id===0,"order scope");
          return Response.json({key:token,name:"KROOG_label_a.jpg"});
        }
+       check(o.headers["Content-Type"]==="application/octet-stream"&&o.body.size>0&&
+             typeof o.body.arrayBuffer==="function","expected binary PDF chunk");
        uploads.push([o.headers["X-Print-Kind"],o.body]);
        return Response.json({key:token,offset:Number(o.headers["X-Print-Offset"])+o.body.size});
      }
@@ -346,8 +348,9 @@ window.addEventListener("load",async()=>{
    const buttons=el("receiptFiles").querySelectorAll(".order-pdfs button");
    check(buttons.length===2,"two direct PDFs");
    buttons[0].click();
-   await until(()=>!el("pdfDownload").hidden&&el("pdfDownload").hasAttribute("download"));
+   await until(()=>!el("studioResult").hidden&&!el("pdfDownload").hidden);
    const link=el("pdfDownload");
+   check(link.hasAttribute("download"),el("pdfInfo").textContent);
    check(link.download==="KROOG_LABELS_A4_Graphtec.pdf"&&!link.target,"in-app link");
    const buf=await new Blob(uploads.map(x=>x[1])).slice(0,4096).text();
    check(buf.startsWith("%PDF")&&buf.includes("139.7818")&&uploads.every(x=>x[0]==="graphtec"),"Graphtec PDF");

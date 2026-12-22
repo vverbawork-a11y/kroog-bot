@@ -1359,7 +1359,9 @@ async function savePDF(k,make){
   const note=$("pdfInfo"),link=$("pdfDownload"),share=$("pdfShare");
   link.hidden=share.hidden=true;note.textContent="Собираем PDF…";$("studioResult").hidden=false;
   let blob;
-  try{blob=await make();}
+  // The studio creates its Blob in an iframe. Give it this window's prototype
+  // so api() recognizes every slice as binary instead of serializing it as {}.
+  try{blob=new Blob([await make()],{type:"application/pdf"});}
   catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";return;}
   if(token!==pdfEpoch)return;
   const kind=k?"sleeve":"graphtec";

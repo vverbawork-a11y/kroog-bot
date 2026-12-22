@@ -6,6 +6,8 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
+from aiohttp import web
+
 import browser_downloads
 import test_miniapp
 
@@ -13,7 +15,27 @@ CHROME = shutil.which("google-chrome")
 
 
 class BrowserDownloads(unittest.IsolatedAsyncioTestCase):
-    asyncSetUp = test_miniapp.MiniAppOrderTests.asyncSetUp
+    async def asyncSetUp(self):
+        create = test_miniapp.shop.application
+
+        def with_fixture():
+            app = create()
+
+            async def start(request):
+                return web.Response(text="""<!doctype html>
+                    <a id="save" download="KROOG_LABELS_A4_Graphtec.pdf">Скачать</a>
+                    <script>
+                    const link=document.getElementById("save");
+                    link.href="/download/"+location.hash.slice(1)+"/"+link.download;
+                    link.click();
+                    </script>""", content_type="text/html")
+
+            app.router.add_get("/test-click", start)
+            return app
+
+        with patch.object(test_miniapp.shop, "application", with_fixture):
+            await test_miniapp.MiniAppOrderTests.asyncSetUp(self)
+
     asyncTearDown = test_miniapp.MiniAppOrderTests.asyncTearDown
     headers = test_miniapp.MiniAppOrderTests.headers
     params = test_miniapp.MiniAppOrderTests.params
@@ -127,24 +149,25 @@ class BrowserDownloads(unittest.IsolatedAsyncioTestCase):
     @unittest.skipUnless(CHROME, "headless Chrome required")
     async def test_attachment_saves_pdf_to_disk(self):
         pdf = b"%PDF-1.6\n" + b"A"*5000 + b"\n%%EOF\n"
-        key = (await (await self.export(pdf, final=True)).json())["key"]
+        key = (await (await self.export(pdf, final=True, kind="graphtec")).json())["key"]
         root = Path(self.tmp.name)
         profile = root / "chrome"
         (profile / "Default").mkdir(parents=True)
         (profile / "Default" / "Preferences").write_text(json.dumps({
             "download": {"default_directory": str(root), "prompt_for_download": False}}))
-        url = str(self.client.make_url(f"/download/{key}/KROOG_LABELS_A4.pdf"))
+        url = str(self.client.make_url("/test-click")) + "#" + key
         proc = await asyncio.create_subprocess_exec(
-            CHROME, "--headless", "--no-first-run", "--disable-background-networking",
+            CHROME, "--headless", "--no-first-run", "--no-default-browser-check",
+            "--disable-dev-shm-usage", "--disable-background-networking",
             "--user-data-dir=" + str(profile), url, stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL)
         try:
-            dst = root / "KROOG_LABELS_A4.pdf"
-            for _ in range(150):
+            dst = root / "KROOG_LABELS_A4_Graphtec.pdf"
+            for _ in range(300):
                 if dst.exists() or proc.returncode is not None:
                     break
                 await asyncio.sleep(.1)
-            self.assertTrue(dst.exists(), "No file downloaded in browser tab")
+            self.assertTrue(dst.exists(), f"No file downloaded in browser tab, exit {proc.returncode}, {list(root.iterdir())}")
             self.assertEqual(dst.read_bytes(), pdf)
         finally:
             if proc.returncode is None:
