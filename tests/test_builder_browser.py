@@ -195,7 +195,7 @@ window.addEventListener("load",async()=>{
  const check=(v,t)=>{if(!v)throw Error(t)};
  async function until(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("timeout "+fn)}
  try{
-   await until(()=>!el("boot")&&!el("inventory").hidden&&el("fundingSummary").textContent===reportNotice);
+   await until(()=>!el("boot")&&!el("inventory").hidden&&el("fundingSummary").textContent.replace(/\u00a0/g," ")===reportNotice);
    check(!el("fundingManager").hidden&&el("stockNav").textContent.includes("!"),"notice");
    el("fundingManager").open=true;
    el("fundingSettings").open=true;
@@ -206,7 +206,7 @@ window.addEventListener("load",async()=>{
    check(el("stockNav").textContent==="Склад","stale warning");
    await el("proof").onclick();
    check(!el("sellerKey").value,"key retained");
-   check(el("receiptText").textContent.includes("Два яблока на A4"),"layout");
+   check(el("receiptText").textContent.replace(/\u00a0/g," ").includes("Два яблока на A4"),"layout");
    check(el("receiptFiles").querySelectorAll(".order-downloads button").length===4,"art files");
    check(el("receiptFiles").querySelector(".studio-button").getBoundingClientRect().width>0,"print access");
    result("ok");
