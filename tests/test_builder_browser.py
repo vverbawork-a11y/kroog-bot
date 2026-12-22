@@ -360,6 +360,14 @@ window.addEventListener("load",async()=>{
    hidePDF();
    check(!link.hasAttribute("href")&&!link.onclick,"stale download");
    uploads.length=0;
+   check(el("receiptTitle").textContent.includes("PRINT 02"),"wrong proof");
+   buttons[1].click();
+   await until(()=>!el("studioResult").hidden&&!el("pdfDownload").hidden);
+   const sleeve=await new Blob(uploads.map(x=>x[1])).slice(0,12288).text();
+   check(sleeve.includes("1683.7796 1842.5197")&&sleeve.includes("141.4758 338 m")&&
+         sleeve.includes("314.8949 m")&&sleeve.includes("/Key Do")&&
+         uploads.every(x=>x[0]==="sleeve"),"sleeve key, pointers and crease backup");
+   hidePDF();uploads.length=0;
    await savePDF(1,async()=>new Blob(["%PDF-",new Uint8Array(800000),"%%EOF"],{type:"application/pdf"}));
    window.Telegram.WebApp.downloadFile=(p,cb)=>cb(false);
    link.click();

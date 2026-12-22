@@ -1427,7 +1427,7 @@ async function openStudio(order,quickPrint=null){
       try{
         const app=studioFrame.contentWindow.printStudio;
         const crops=Object.fromEntries(Object.keys(files).map(key=>[key,order.files[key].crop]));
-        const print=await app.open({files,crops,atlas,speed,black,manager,savePDF});
+        const print=await app.open({files,crops,atlas,speed,black,manager,savePDF,proof:!!order.proof});
         if(!live())return;
         msg.textContent=order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id);
         studioFrame.style.visibility="visible";
@@ -1435,7 +1435,7 @@ async function openStudio(order,quickPrint=null){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=98";
+    studioFrame.src="/assets/studio/index.html?v=99";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1462,7 +1462,7 @@ async function saveOrderFile(id,key,name,feedback){
 function printFiles(o){
   const root=$("receiptFiles");root.replaceChildren();
   const files=o.files||{},keys=Object.keys(files);
-  const number=o.proof?"PRINT01":orderNumber(o.id),rows=[
+  const number=o.proof?"PRINT02":orderNumber(o.id),rows=[
     ["label_a","Яблоко A"],["label_b","Яблоко B"],
     ["sleeve_front","Конверт A"],["sleeve_back","Конверт B"],
     ["audio_a","Музыка A"],["audio_b","Музыка B"]
@@ -1479,6 +1479,13 @@ function printFiles(o){
     if(!present.length||!present.every(f=>/\.(png|jpe?g)$/i.test(files[f].name)))continue;
     const b=button(k?"Конверт · PDF":"Яблоки · PDF",()=>openStudio(o,k));
     b.className="studio-button";ready.append(b);
+  }
+  if(files.sleeve_front||files.sleeve_back){
+    const guide=part(root,"details","");guide.className="order-details";
+    part(guide,"summary","Как вырезать и согнуть конверт");
+    part(guide,"p","Печатай в масштабе 100% без подгонки. Измерь обе шкалы по 100 мм. Совмести линейку с вершинами чёрных треугольников. Прямые края можно резать в любом порядке.");
+    part(guide,"p","На стороне без клапанов остановись у ступеньки. Клапаны вырежи по сплошной линии. Приложи к упорам доски сторону без клапанов.");
+    part(guide,"p","Без доски перенеси центральный сгиб по пунктиру до резки. После обрезки он проходит в 10 мм от линии между крестиками в сторону панели без клапанов. Для каждого клапана совмести вершины двух пустых ромбов со стороны обложки.");
   }
   const grid=part(root,"div","");grid.className="order-downloads";
   grid.setAttribute("aria-label","Скачать материалы заказа");
@@ -1972,8 +1979,8 @@ async function detail(id) {
   display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   if(o.proof){
-    $("receiptTitle").textContent="Тестовый заказ · PRINT 01";
-    $("receiptText").textContent="Орбита · 1 экземпляр\nДва яблока на A4 с метками Graphtec · конверт 594 × 650 мм\nМасштаб 100% · без подгонки\n\nБез оплаты, резерва, нарезки и доставки.";
+    $("receiptTitle").textContent="Тестовый заказ · PRINT 02";
+    $("receiptText").textContent="Полюс / Орбита · 1 экземпляр\nДва яблока на A4 с метками Graphtec · конверт 594 × 650 мм\nМасштаб 100% · без подгонки. Вылет конверта 6 мм. Обе шкалы должны быть по 100 мм.\n\nБез оплаты, резерва, нарезки и доставки.";
     printFiles(o);return;
   }
   $("receipt").dataset.manager="1";

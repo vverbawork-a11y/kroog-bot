@@ -3,12 +3,12 @@
 const studioAPI=(()=>{
  const rendered=new WeakMap();
  const fields=[['label_a','label_b'],['sleeve_front','sleeve_back']];
- async function open({files,crops={},atlas,speed,black,manager,savePDF}){
+ async function open({files,crops={},atlas,speed,black,manager,savePDF,proof=false}){
   rpm=speed===45?45:100/3;paper=black?1:0;
   const printPage=async k=>{
    if(!art[k].some(Boolean)){alert('Добавьте изображение для печати.');return;}
    if(art[k].some(v=>v&&ppi(v,k)<200)&&!confirm('Разрешение ниже 200 ppi. Продолжить?'))return;
-   await savePDF(k,()=>printEngine.makePDF(k?0:1,art[k],Number($('#panel').value)));
+   await savePDF(k,()=>printEngine.makePDF(k?0:1,art[k],Number($('#panel').value),proof));
   };
   if(manager){
    $('#draft').hidden=true;

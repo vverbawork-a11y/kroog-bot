@@ -29,6 +29,42 @@ eval(read("print.js")+";globalThis.printTest=printEngine");
 })().catch(e=>{console.error(e);process.exitCode=1});
 """)
 
+    def test_sleeve_guides_survive_cross_cuts_and_keep_creaser_axes(self):
+        self.run_js(r"""
+eval(read("print.js").replace("return {bounds,makePDF,size}", "return {jacketMarks,jacketArt}")+";globalThis.geometry=printEngine");
+const marks=geometry.jacketMarks();
+// Read the same point sets which are sent to the PDF plotter.
+const paths=Array.from(marks.matchAll(/0 g ((?:[-.\d]+ [-.\d]+ [ml] )+)h f/g),
+  m=>Array.from(m[1].matchAll(/([-.\d]+) ([-.\d]+) [ml]/g),p=>[+p[1],+p[2]]));
+const triangles=paths.filter(p=>p.length===3),folds=paths.filter(p=>p.length===4);
+assert.equal(triangles.length,14);
+for(const [axis,edge,lo,hi,count] of [
+  [0,141.4758,323.3235,637.4199,3],[0,452.5242,323.3235,637.4199,3],
+  [1,12.1481,140.0978,453.9022,4],[1,637.4199,141.4758,452.5242,4]]){
+  const keep=triangles.filter(t=>t[0][axis]===edge);
+  assert.equal(keep.length,count);
+  for(const t of keep){
+    assert.ok(t.every(p=>p[1-axis]>lo&&p[1-axis]<hi));
+    assert.ok(t.slice(1).every(p=>(p[axis]-edge)*(edge<297?-1:1)>3.9));
+  }
+}
+assert.deepEqual(folds.map(t=>t[0][0]),[140.1041,140.1041,453.8959,453.8959]);
+assert.ok(marks.includes("121 314.8949 m 129 314.8949 l"));
+assert.ok(marks.includes("473 314.8949 m 465 314.8949 l"));
+assert.ok(marks.includes("118 324.8949 m"));
+assert.ok(marks.includes("476 324.8949 m"));
+for(const flip of [0,1]){
+ const front=geometry.jacketArt(flip,flip,false);
+ const back=geometry.jacketArt(1-flip,flip,false);
+ assert.ok(front.startsWith('135.4758 324.8949 323.0484 318.525 re W n'));
+ assert.ok(back.startsWith('134.1041 6.1481 325.7918 318.7468 re W n'));
+ for(const txt of [front,back]){
+   assert.equal((txt.match(/ Do Q/g)||[]).length,5);
+   assert.ok(txt.includes(flip?'0 -320.1417 -320.1417 0':'0 320.1417 320.1417 0'));
+ }
+}
+""")
+
     def test_side_buttons_target_the_named_queue(self):
         self.run_js(r"""
 const src=read('studio.js'),queues=[[],[]],buttons=[0,1].map(k=>({dataset:{musicSide:String(k)}}));

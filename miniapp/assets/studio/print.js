@@ -1,5 +1,5 @@
 const printEngine=(()=>{
-const bleed=3.175, side=320.1417, size=m=>m?104:side;
+const bleed=6, side=320.1417, size=m=>m?104:side;
 const marks=`0 0 0 1 K
 2.835 w
 
@@ -70,22 +70,110 @@ function circle(x,y,r){
  let k=r*.55228474983;
  return [x+r,y,'m',x+r,y+k,x+k,y+r,x,y+r,'c',x-k,y+r,x-r,y+k,x-r,y,'c',x-r,y-k,x-k,y-r,x,y-r,'c',x+k,y-r,x+r,y-k,x+r,y,'c h W n'].join(' ')
 }
-function jacketMarks(){
- let t='0 G 0.13 w ';
- const line=(x,y,X,Y)=>{t+=[x,y,'m',X,Y,'l S '].join(' ')};
- for(const sign of [-1,1]){
- const X=x=>297+sign*(297-x);
- const L=(x,y,u,v)=>line(X(x),y,X(u),v);
- L(140.0978,12.4529,114.755,18.9807);L(114.755,18.9807,114.755,318.3959);L(114.755,318.3959,139.6406,323.3235);
- L(139.6406,323.3235,141.4758,323.3235);
- for(const y of [12.1481,637.4199])L(128,y,135,y);
- L(141.4758,641.3,141.4758,646);L(141.4758,323.32,141.4758,323.8);
- t+='[1 0.75] 0 d ';L(140.1041,5,140.1041,8.7);L(140.1041,325,140.1041,330);
- L(125,324.8949,136,324.8949);t+='[] 0 d ';
+// Millimetres from the upper left of the portrait sheet. The cutting die and
+// creaser are fixed. The selector only swaps/rotates the two artwork faces.
+const jacket={
+ top:12.1481, hinge:324.8949, bottom:637.4199,
+ wing:114.755, fold:140.1041, front:141.4758, step:323.3235
+};
+const mm=n=>Math.round(n*1e5)/1e5;
+function jacketArt(i,flip,paired){
+ const {top,hinge,bottom,fold,front}=jacket;
+ const flaps=flip?i===0:i===1,cy=flaps?(top+hinge)/2:(hinge+bottom)/2;
+ // Paint the first picture 0.1 mm under the second one so the join
+ // stays opaque when PDF readers antialias adjoining clip boundaries.
+ const lap=paired&&i===0 ? .1 : 0;
+ const x=(flaps?fold:front)-bleed,y=flaps?top-bleed:hinge-lap,end=flaps?hinge+lap:bottom+bleed;
+ const d=flip?-side:side;
+ let t=[mm(x),mm(y),mm(594-2*x),mm(end-y),'re W n',0,d,d,0,mm(297-d/2),mm(cy-d/2),'cm '].join(' ');
+ // Extend only the missing outer strips. Keep the original 320.1417 mm
+ // crop matrix, centre and pixel density, including for existing orders.
+ // Reuse the embedded image. Underlap the centre by ~0.03 mm for RIP rounding.
+ const outer=flaps!==Boolean(flip) ? .0001 : 1.9999;
+ for(const a of [outer,null])for(const b of [.0001,1.9999,null]){
+  if(a===null&&b===null)continue;
+  t+=['q',a===null?1:-1,0,0,b===null?1:-1,a??0,b??0,'cm /I'+i+' Do Q\n'].join(' ');
  }
  return t
 }
-async function makePDF(mode,items,orientation){
+function jacketMarks(){
+ const {top,hinge,bottom,wing,fold,front,step}=jacket;
+ let t='0 G 0 g 0 J 1 j ';
+ function path(points,op){
+  t+=points.map(([x,y],i)=>mm(x)+' '+mm(y)+(i?' l ':' m ')).join('')+op+' ';
+ }
+ function stroke(points,width=.16,dash=''){
+  t+='1 G '+(width+.42)+' w ';path(points,'S');
+  t+='0 G '+width+' w '+dash;path(points,'S');t+='[] 0 d ';
+ }
+ // The apex alone touches the trim. The white surround also tapers to
+ // zero there. All other ink is in the offcut or on a concealed glue tab.
+ function pointer(x,y,dx,dy,open=false){
+  for(const [color,len,r] of [[1,4.6,2.25],[0,4,1.48],[1,3,.86]]){
+   if(len===3&&!open)break;
+   const point=(a,b)=>[x+dx*a-dy*b,y+dy*a+dx*b];
+   const tip=len===3?.97:0;
+   const pts=[point(tip,0),point(len, r)];
+   if(open)pts.push(point(len*1.63,0));
+   pts.push(point(len,-r));
+   t+=color+' g ';path(pts,'h f');
+  }
+ }
+ for(const sign of [-1,1]){
+  const X=x=>297+sign*(297-x);
+  // Both ends of a cut remain on the sheet even after a full trim
+  // at right angles. Never prolong the face cuts through the flaps.
+  for(const x of [155,235]){
+   pointer(X(x),top,0,-1);pointer(X(x),bottom,0,1);
+  }
+  for(const y of [338,481,624])pointer(X(front),y,sign,0);
+  stroke([[140.0978,top],[140.0978,12.4529],[wing,18.9807],[wing,318.3959],
+          [139.6406,step],[front,step]].map(([x,y])=>[X(x),y]));
+  // Paired hollow diamonds on the flaps, plus an independent reference
+  // 10 mm back from the central score that survives the entire trim.
+  for(const y of [30,299])pointer(X(fold),y,sign,0,true);
+  stroke([[X(118),hinge],[X(front-.28),hinge]],.23,'[1.65 1.1] 0 d ');
+  const ref=hinge-10;
+  const cross=[[[X(121),ref],[X(129),ref]],[[X(125),ref-1.85],[X(125),ref+1.85]]];
+  for(const style of ['1 G 0.62 w ','0 G 0.2 w ']){
+   t+=style;for(const arm of cross)path(arm,'S');
+  }
+ }
+ // Orthogonal 100 mm gauges in the waste. Measure from centre to centre.
+ for(const vertical of [false,true]){
+  const pt=(a,b)=>vertical?[8+a,546+b]:[42+b,382+a];
+  stroke([pt(0,0),pt(100,0)]);
+  for(let i=0;i<=100;i+=10){
+   const h=i%50?1:2.6;
+   stroke([pt(i,-h),pt(i,h)]);
+  }
+ }
+ return t
+}
+// A compact workshop key in the top waste strip, readable with the two
+// covers upright. Geometry and both rulers remain vector PDF paths.
+async function jacketKey(proof){
+ const c=document.createElement('canvas'),scale=9;
+ c.width=420*scale;c.height=60*scale;
+ const g=c.getContext('2d',{alpha:false});
+ g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.scale(scale,scale);
+ const txt=(s,x,y,em,bold=false,max=255)=>{
+  g.fillStyle='#161616';g.font=(bold?'bold ':'')+em+'px Onest, Arial, sans-serif';
+  g.fillText(s,x,y,max);
+ };
+ txt('KROOG    /    '+(proof?'PRINT 02':'12"')+'     •     594 × 650 мм     /     100 %',0,8,6,true);
+ txt('Сверь обе шкалы по 100 мм. Вылет 6 мм. Соедини вершины чёрных треугольников.',0,20,4.65);
+ txt('На стороне без клапанов доведи рез только до ступеньки. Клапаны режь по сплошной.',0,28,4.65);
+ txt('Биговка клапанов проходит через обращённые к обложке вершины пустых ромбов.',0,39,4.65);
+ txt('Центральный сгиб отмечен пунктиром. После резки соедини центры двух крестиков',0,47,4.65);
+ txt('и отступи 10 мм к стороне без клапанов. Проверь сгиб до склейки.',0,55,4.65);
+ if(proof)txt('Orbit',265,48,53,false,147);
+ const rgba=g.getImageData(0,0,c.width,c.height).data,gray=new Uint8Array(c.width*c.height);
+ for(let i=0;i<gray.length;i++)gray[i]=rgba[4*i];
+ const data=new Blob([gray]).stream().pipeThrough(new CompressionStream('deflate'));
+ return stream('/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width '+c.width+' /Height '+c.height+' /BitsPerComponent 8 /Filter /FlateDecode',await new Response(data).blob());
+}
+async function makePDF(mode,items,orientation,proof=false){
  const m=mode,a=items,flip=orientation,w=m?210:594,h=m?297:650,u=72/25.4;
  const objs=['<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None >> >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>',null,null,stream('/N 3 /Alternate /DeviceRGB',icc)];
  let res='',ops='q '+u+' 0 0 -'+u+' 0 '+(m?841.89:1842.5197)+' cm\n';
@@ -94,12 +182,12 @@ async function makePDF(mode,items,orientation){
  objs.push(await raster(a[i]));res+='/I'+i+' '+objs.length+' 0 R ';
  ops+='q ';
  if(m){let y=i?211.1622:107.0259;ops+=circle(105,y,52)+' 104 0 0 -104 53 '+(y+52)+' cm '}
- else{
- const top=flip?i===0:i===1,cy=top?(12.1481+324.8949)/2:(324.8949+637.4199)/2;
- const l=(top?140.1041:141.4758)-bleed,b=top?12.1481-bleed:324.8949,e=top?324.8949:637.4199+bleed;
- ops+=[l,b,594-2*l,e-b,'re W n',0,flip?-side:side,flip?-side:side,0,297+(flip?1:-1)*side/2,cy+(flip?1:-1)*side/2,'cm '].join(' ')
- }
+ else ops+=jacketArt(i,flip,!!a[1-i]?.im);
  ops+='/I'+i+' Do Q\n'
+ }
+ if(!m&&typeof document!=='undefined'){
+  objs.push(await jacketKey(proof));res+='/Key '+objs.length+' 0 R ';
+  ops+='q 0 420 60 0 506 36 cm /Key Do Q\n';
  }
  ops+=m?'Q\n'+marks:jacketMarks()+' Q';
  objs[2]='<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+(m?'595.276 841.89':'1683.7796 1842.5197')+'] /Resources << /XObject << '+res+'>> >> /Contents 4 0 R >>';
