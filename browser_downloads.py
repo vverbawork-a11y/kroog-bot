@@ -11,7 +11,8 @@ import artwork
 
 TTL = 300
 MAX_PDF = 256 * 1024 * 1024
-PDF_NAMES = {"labels": "KROOG_LABELS_A4.pdf", "sleeve": "KROOG_SLEEVE_594x650.pdf"}
+PDF_NAMES = {"labels": "KROOG_LABELS_A4.pdf", "graphtec": "KROOG_LABELS_A4_Graphtec.pdf",
+             "sleeve": "KROOG_SLEEVE_594x650.pdf"}
 HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
            "Referrer-Policy": "no-referrer", "X-Robots-Tag": "noindex, nofollow"}
 EXPIRED = "Ссылка уже использована или устарела. Вернитесь в заказ и скачайте файл ещё раз."

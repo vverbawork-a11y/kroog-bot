@@ -16,6 +16,20 @@ const read = file => require('node:fs').readFileSync(file, 'utf8');
 """ + script, text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_label_pdf_registration_is_opt_in(self):
+        self.run_js(r"""
+eval(read("print.js")+";globalThis.printTest=printEngine");
+(async()=>{
+  const pdf=async(reg)=>await (await printTest.makePDF(1,[],0,reg)).text();
+  const clean=await pdf(), marked=await pdf(true);
+  assert.match(clean,/MediaBox \[0 0 595.276 841.89\]/);
+  assert.ok(!clean.includes('2.835 w'));
+  assert.ok(marked.includes('2.835 w'));
+  assert.equal((marked.match(/^S$/gm)||[]).length,4);
+  assert.ok(!clean.includes('139.7818'));
+})().catch(e=>{console.error(e);process.exitCode=1});
+""")
+
     def test_side_buttons_target_the_named_queue(self):
         self.run_js(r"""
 const src=read('studio.js'),queues=[[],[]],buttons=[0,1].map(k=>({dataset:{musicSide:String(k)}}));

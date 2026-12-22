@@ -55,7 +55,8 @@ class BrowserDownloads(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await self.redeem(key)).status, 410)
 
     async def test_pdf_in_parts_immutable_once_complete(self):
-        for kind, name in [("labels", "LABELS_A4"), ("sleeve", "SLEEVE_594x650")]:
+        for kind, name in [("labels", "LABELS_A4"), ("graphtec", "LABELS_A4_Graphtec"),
+                           ("sleeve", "SLEEVE_594x650")]:
             first = b"%PDF-1.6\n" + b"A" * 390000
             last = b"XYZ\n%%EOF\n"
             key = (await (await self.export(first, kind=kind)).json())["key"]

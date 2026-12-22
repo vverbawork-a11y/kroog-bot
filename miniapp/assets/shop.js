@@ -1291,7 +1291,7 @@ function browserLink(link,key,onOpen){
     onOpen?.();
   };
 }
-async function preparePDF(blob,k,token,note){
+async function preparePDF(blob,kind,token,note){
   const size=768*1024;
   let key="";
   for(let offset=0;offset<blob.size;offset+=size){
@@ -1299,7 +1299,7 @@ async function preparePDF(blob,k,token,note){
     note.textContent="Готовим скачивание · "+Math.floor(offset*100/blob.size)+"%";
     const part=blob.slice(offset,offset+size);
     const result=await api("print-export",part,{
-      "X-Print-Kind":k?"sleeve":"labels","X-Print-Key":key,
+      "X-Print-Kind":kind,"X-Print-Key":key,
       "X-Print-Offset":String(offset),"X-Print-Final":offset+part.size===blob.size?"1":"0"});
     if(result.offset!==offset+part.size)throw Error("Повторите подготовку файла.");
     key=result.key;
@@ -1316,7 +1316,7 @@ function hidePDF(){
   pdfURL="";studioFrame.inert=false;
 }
 $("pdfBack").onclick=hidePDF;
-async function savePDF(k,make){
+async function savePDF(k,make,registration=false){
   const token=++pdfEpoch;
   studioFrame.inert=true;
   const note=$("pdfInfo"),link=$("pdfDownload"),share=$("pdfShare");
@@ -1325,8 +1325,9 @@ async function savePDF(k,make){
   try{blob=await make();}
   catch{if(token===pdfEpoch)note.textContent="Не удалось собрать PDF. Попробуйте на компьютере.";return;}
   if(token!==pdfEpoch)return;
-  const name=k?"KROOG_SLEEVE_594x650.pdf":"KROOG_LABELS_A4.pdf";
-  const info=(k?"Конверт · 594 × 650 мм":"Яблоки · A4")+" · 100%";
+  const kind=k?"sleeve":registration?"graphtec":"labels";
+  const name=k?"KROOG_SLEEVE_594x650.pdf":registration?"KROOG_LABELS_A4_Graphtec.pdf":"KROOG_LABELS_A4.pdf";
+  const info=(k?"Конверт · 594 × 650 мм":"Яблоки · A4 · "+(registration?"Graphtec":"без меток"))+" · 100%";
   note.textContent=info;
   if(navigator.canShare&&navigator.share){
     try{
@@ -1340,7 +1341,7 @@ async function savePDF(k,make){
     const prepare=async()=>{
       link.hidden=true;
       try{
-        const key=await preparePDF(blob,k,token,note);
+        const key=await preparePDF(blob,kind,token,note);
         if(token!==pdfEpoch)return;
         note.textContent=info+" · Ссылка на 5 минут";
         link.textContent="Скачать в браузере ↗";
@@ -1398,7 +1399,7 @@ async function openStudio(order){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=93";
+    studioFrame.src="/assets/studio/index.html?v=97";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1489,7 +1490,7 @@ function printFiles(o){
   if(o.proof){
     const b=button("Печать яблок и конверта",()=>openStudio(o));
     b.className="studio-button";root.prepend(b);
-    part(root,"small","На яблоке A проверь 20 мм, на обороте конверта — 100 мм. Сначала печать, потом резка по меткам.");
+    part(root,"small","Яблоки печатаются без меток. Для автоматической резки включи «Уголки Graphtec» перед скачиванием PDF.");
     return;
   }
   const more=part(root,"details","");more.className="order-details";
