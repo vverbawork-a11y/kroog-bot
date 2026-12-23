@@ -54,6 +54,25 @@ class CloudTest(unittest.IsolatedAsyncioTestCase):
             offsite.check_bucket(self.s3, self.config["bucket"])
         self.s3.upload_file.assert_not_called()
 
+    def test_exact_expiry_scope(self):
+        base = {"Status": "Enabled", "Expiration": {"Days": 7}}
+        prefix = {"Prefix": "kroog/"}
+        for scope in (prefix, {"Filter": prefix}, {"Filter": {"And": prefix}},
+                      {"Filter": {"And": dict(prefix, Tags=[])}}):
+            with self.subTest(scope=scope):
+                offsite.check_expiry([base | scope, {"Status": "Disabled"}])
+        for scope in ({}, {"Prefix": ""}, {"Filter": {}}, {"Filter": {"Prefix": "kroog"}},
+                      {"Filter": {"And": {}}}, {"Filter": {"And": {"Prefix": "other/"}}},
+                      {"Filter": {"And": dict(prefix, Tags=[{"Key": "test", "Value": "1"}])}},
+                      {"Filter": {"And": dict(prefix, ObjectSizeGreaterThan=0)}},
+                      {"Filter": dict(prefix, ObjectSizeLessThan=1024)},
+                      {"Filter": dict(prefix, And=prefix)}, {"Filter": prefix, "Prefix": "other/"},
+                      dict(prefix, Transitions=[{"Days": 1}]), dict(prefix, Expiration={"Date": "test"})):
+            with self.subTest(scope=scope), self.assertRaises(offsite.SetupError):
+                offsite.check_expiry([base | scope])
+        with self.assertRaises(offsite.SetupError):
+            offsite.check_expiry([self.rule, self.rule])
+
     def test_bad_credentials(self):
         self.assertEqual(offsite.credentials(self.config), self.config)
         for bucket in ["a/b","https://example.com","a.b", "../db", ""]:

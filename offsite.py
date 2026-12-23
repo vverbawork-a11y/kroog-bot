@@ -97,6 +97,36 @@ def client(config):
                             aws_secret_access_key=config["secret"], config=options)
 
 
+def check_expiry(rules):
+    """Require exactly one active seven-day rule scoped to all of kroog/."""
+    active = [r for r in rules if r.get("Status") == "Enabled"]
+    if len(active) != 1:
+        raise SetupError("Для kroog/ нужно одно активное правило удаления через 7 дней. "
+                         f"Активных правил в бакете — {len(active)}.")
+    rule = active[0]
+    expiry = rule.get("Expiration", {})
+    if expiry.get("Days") != 7 or "Date" in expiry or expiry.get("ExpiredObjectDeleteMarker"):
+        raise SetupError("Выберите удаление текущих объектов через 7 дней с момента загрузки.")
+    if rule.get("Transitions"):
+        raise SetupError("Уберите смену класса хранения из правила для kroog/.")
+
+    # S3 supports legacy Prefix, Filter.Prefix and Filter.And.Prefix.
+    # Never treat an empty scope or a tag/size restriction as equivalent.
+    if "Filter" in rule and "Prefix" in rule:
+        raise SetupError("Задайте префикс kroog/ только в одном фильтре.")
+    scope = rule.get("Filter", {"Prefix": rule.get("Prefix")})
+    if set(scope) == {"And"}:
+        scope = scope["And"]
+        if scope.get("Tags") == []:
+            scope = {k: v for k, v in scope.items() if k != "Tags"}
+    if set(scope) - {"Prefix"}:
+        raise SetupError("Оставьте только префикс kroog/ без фильтров по размеру и меткам.")
+    if not scope.get("Prefix"):
+        raise SetupError("В правиле нет префикса. Ограничьте удаление папкой kroog/.")
+    if scope["Prefix"] != PREFIX:
+        raise SetupError("Проверьте префикс правила. Нужен ровно kroog/ со слешем на конце.")
+
+
 def check_bucket(s3, bucket):
     acl = s3.get_bucket_acl(Bucket=bucket)
     if any(g["Grantee"].get("Type") == "Group" or g["Grantee"].get("URI")
@@ -104,16 +134,7 @@ def check_bucket(s3, bucket):
         raise SetupError("Уберите групповой доступ к бакету. Нужен отдельный закрытый бакет.")
     if s3.get_bucket_versioning(Bucket=bucket).get("Status"):
         raise SetupError("Выберите отдельный бакет без версионирования.")
-    rules = s3.get_bucket_lifecycle_configuration(Bucket=bucket)["Rules"]
-    active = [r for r in rules if r["Status"] == "Enabled"]
-    # A single dedicated expiry rule avoids hidden filters and shorter overlapping rules.
-    if len(active) == 1:
-        rule = active[0]
-        scope = rule.get("Filter", {"Prefix":rule.get("Prefix","")})
-        if (set(scope) <= {"Prefix"} and scope.get("Prefix","") in ("", PREFIX)
-                and rule.get("Expiration", {}).get("Days") == 7 and not rule.get("Transitions")):
-            return
-    raise SetupError("Задайте одно активное правило удаления через 7 дней для префикса kroog/.")
+    check_expiry(s3.get_bucket_lifecycle_configuration(Bucket=bucket).get("Rules", []))
 
 
 def preflight(config):
