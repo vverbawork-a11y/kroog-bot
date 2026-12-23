@@ -1,5 +1,6 @@
 """Test signed issuance and short-lived, file-scoped Telegram downloads."""
 import asyncio
+import errno
 import json
 import shutil
 from pathlib import Path
@@ -173,3 +174,16 @@ class BrowserDownloads(unittest.IsolatedAsyncioTestCase):
             if proc.returncode is None:
                 proc.terminate()
             await asyncio.wait_for(proc.wait(), 10)
+            # Chromium helper processes may finish writing profile files after
+            # the parent exits. Drain this profile before the fixture removes root.
+            for attempt in range(10):
+                try:
+                    shutil.rmtree(profile)
+                    break
+                except FileNotFoundError:
+                    if not profile.exists():
+                        break
+                except OSError as error:
+                    if error.errno != errno.ENOTEMPTY or attempt == 9:
+                        raise
+                await asyncio.sleep(.1)

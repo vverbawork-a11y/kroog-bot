@@ -269,7 +269,7 @@ window.addEventListener("load",async()=>{
  try{
    await until(()=>!el("boot")&&!el("inventory").hidden);
    el("stockSettings").open=true;el("backupManager").open=true;
-   await until(()=>el("cloudState").textContent.includes("пока не подключена"));
+   await until(()=>el("cloudState").textContent.replace(/\s+/g," ").includes("пока не подключена"));
    el("cloudEditor").open=true;
    el("cloudBucket").value="test-vault";el("cloudAccess").value="test-access-id";el("cloudSecret").value="test-value-not-real";
    el("cloudConnect").click();
