@@ -48,7 +48,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-22-99"
+RELEASE = "2026-12-23-100"
 
 
 CONSENT_VERSION = "2026-12-21-contact"
@@ -485,10 +485,7 @@ async def catalog(request):
             row, photo=photo(name) if meta["atlas"] is None else None,
             atlas=meta["atlas"], price=meta["price"]
         ))
-    products.sort(key=lambda row: (
-        0 if row["stock"] > 0 else 1 if row["incoming"] else 2,
-        row["id"]
-    ))
+    colours.display_order(products)
     with closing(database.get_connection()) as db:
         codes = profiles.active_codes(db, user["id"])
         finance_access = finance.permitted(request,db)
@@ -789,27 +786,36 @@ async def inquiry(request):
 
 
 async def stock(request):
-    """Manager can set physical stock and toggle in-transit separately."""
+    """Commit only edited colours, with optimistic checks for the whole batch."""
     admin(request)
-    sweep_expired_orders()
     data = await payload(request)
-    color_id = number(data, "color", 1)
-    stock_qty = number(data, "stock", 0)
-    old_stock = number(data, "previous", 0)
-    arriving = data.get("incoming", False)
-    old_arriving = data.get("previous_incoming", False)
-    if type(arriving) is not bool or type(old_arriving) is not bool:
-        raise web.HTTPBadRequest(text="Неверный статус поставки.")
-    if stock_qty > 0:
-        arriving = False
+    # Retain single-row requests from earlier WebViews.
+    batch = data.get("changes", [data])
+    if not isinstance(batch, list) or not 1 <= len(batch) <= 128:
+        raise web.HTTPBadRequest(text="Проверьте список цветов.")
+    changes = {}
+    for edit in batch:
+        if not isinstance(edit, dict):
+            raise web.HTTPBadRequest(text="Проверьте список цветов.")
+        color_id = number(edit, "color", 1)
+        if color_id in changes:
+            raise web.HTTPBadRequest(text="Цвет повторяется в списке.")
+        qty = number(edit, "stock", 0)
+        previous = number(edit, "previous", 0)
+        incoming = edit.get("incoming", False)
+        before = edit.get("previous_incoming", False)
+        if type(incoming) is not bool or type(before) is not bool:
+            raise web.HTTPBadRequest(text="Неверный статус поставки.")
+        changes[color_id] = (qty, int(incoming and qty == 0), color_id, previous, int(before))
+    sweep_expired_orders()
     with closing(database.get_connection()) as db, db:
-        result = db.execute(
-            "UPDATE colors SET stock=?, incoming=? WHERE id=? AND stock=? AND incoming=? "
-            "AND id IN (SELECT id FROM catalog_colors)",
-            (stock_qty, int(arriving), color_id, old_stock, int(old_arriving))
-        )
-        if not result.rowcount:
-            raise web.HTTPConflict(text="Остаток или статус уже изменился. Обновите страницу.")
+        db.execute("BEGIN IMMEDIATE")
+        for values in changes.values():
+            result = db.execute(
+                "UPDATE colors SET stock=?, incoming=? WHERE id=? AND stock=? AND incoming=? "
+                "AND id IN (SELECT id FROM catalog_colors)", values)
+            if result.rowcount != 1:
+                raise web.HTTPConflict(text="Остаток или статус уже изменился. Изменения не сохранены.")
     return web.json_response({"ok": True})
 
 

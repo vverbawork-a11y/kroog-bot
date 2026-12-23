@@ -214,6 +214,44 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
+    def test_inventory_saves_all_filtered_edits_once(self):
+        self.run_shop(r"""
+const originalFetch=window.fetch;
+let saved=[];
+const colors=[{id:1, name:"Чёрный",atlas:31,stock:10,price:5000},
+              {id:2, name:"Белый",atlas:1,stock:0,price:5700}];
+window.fetch=async(url,options)=>{
+  if(url==="/api/catalog"){
+    const catalog=await (await originalFetch(url,options)).json();
+    return Response.json({...catalog,colors});
+  }
+  if(url==="/api/stock"){
+    const {changes}=JSON.parse(options.body);saved.push(changes);
+    for(const c of changes)Object.assign(colors[c.color-1],{stock:c.stock,incoming:c.incoming});
+    return Response.json({ok:true});
+  }
+  return originalFetch(url,options);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const report=t=>fetch("/result",{method:"POST",body:t});
+ const input=(id,v)=>{el(id).value=v;el(id).dispatchEvent(new Event("input"))};
+ async function until(fn){for(let i=0;i<180;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error("timeout "+fn)}
+ try{
+   await until(()=>!el("boot")&&el("stock-2")&&!el("inventory").hidden);
+   el("colorManager").open=true;
+   if(el("stocks").querySelector("button")||!el("stockSave").disabled)throw Error("per-row save");
+   input("stock-1","6");input("stockSearch","белый");
+   if(!el("stock-1").parentElement.hidden)throw Error("filter");
+   el("stock-2").parentElement.querySelector("input[type=checkbox]").click();
+   el("stockSave").click();
+   await until(()=>el("stockFeedback").textContent.includes("сохранены")&&el("stockSave").disabled);
+   if(saved.length!==1||saved[0].length!==2||saved[0][0].stock!==6||!saved[0][1].incoming)throw Error("wrong batch");
+   report("ok");
+ }catch(e){report(String(e))}
+});
+""",owner=True)
+
     def test_cdek_settings(self):
         self.run_shop(r"""
 const originalFetch=window.fetch;

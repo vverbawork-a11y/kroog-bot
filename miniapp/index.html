@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-22-99">
+<meta name="kroog-release" content="2026-12-23-100">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=98">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=100">
 
 
 <script defer src="/assets/cdek.js?v=94"></script>
-<script defer src="/assets/shop.js?v=99"></script>
+<script defer src="/assets/shop.js?v=100"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -327,9 +327,12 @@ window.kroogTimer=setTimeout(()=>{
 <summary>Цвета и остатки</summary>
 <input type="search" id="stockSearch" placeholder="Найти цвет" aria-label="Найти цвет" autocomplete="off">
 <p class="help">Укажите остаток в штуках. При нуле цвет останется в каталоге с пометкой «Под заказ». Для ожидаемой поставки отметьте «В пути».</p>
-<p id="stockFeedback" class="help" role="status"></p>
 <div id="stocks"></div>
 <p id="stockEmpty" class="help" hidden>Такого цвета нет. Попробуйте другое название.</p>
+<div id="stockActions">
+<p id="stockFeedback" class="help" role="status"></p>
+<button type="button" id="stockSave" class="action" disabled>Сохранить</button>
+</div>
 </details>
 <details name="warehouse" id="inquiriesManager" class="promo-manager" hidden>
 <summary>Запросы цветов <small id="inquiriesCount"></small></summary>

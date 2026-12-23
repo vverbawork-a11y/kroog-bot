@@ -664,6 +664,7 @@ async function load() {
 
   }
   if (catalog.admin) renderStock();
+  else {stockEdits.clear();$("stocks").replaceChildren();stockButton();}
 }
 function showInquiry(c) {
   interestColor=c;
@@ -713,41 +714,95 @@ function filterStocks(){
   }
   $("stockEmpty").hidden=matches>0;
 }
-$("stockSearch").oninput=()=>{filterStocks();$("stockFeedback").textContent="";};
-function renderStock() {
+$("stockSearch").oninput=filterStocks;
+const stockEdits=new Map();
+let savingStock=false;
+function stockButton(){
+  const count=stockEdits.size;
+  $("stockSave").disabled=savingStock||!count;
+  $("stockSave").textContent=savingStock?"Сохраняем…":count?"Сохранить · "+count:"Сохранить";
+}
+function renderStock(){
   $("stocks").replaceChildren();
-  for (const c of catalog.colors) {
-    const row=document.createElement("div");
-    const label=document.createElement("label");
-    const input=document.createElement("input");
+  for(const c of catalog.colors){
+    const row=document.createElement("div"),label=document.createElement("label");
+    const input=document.createElement("input"),checkbox=document.createElement("input");
+    const arrival=document.createElement("label"),warning=document.createElement("small");
+    const draft=stockEdits.get(c.id);
     row.className="stockrow";label.textContent=c.name;
-    input.type="number";input.min=0;input.max=1000000;
-    input.value=c.stock;input.id="stock-"+c.id;label.htmlFor=input.id;
-    const arrival=document.createElement("label");
+    input.type="number";input.min=0;input.max=1000000;input.required=true;
+    input.value=draft?.value??c.stock;input.id="stock-"+c.id;label.htmlFor=input.id;
+    input.disabled=savingStock;
     arrival.className="arrival-toggle";
-    const checkbox=document.createElement("input");
-    checkbox.type="checkbox";checkbox.checked=Boolean(c.incoming);
-    checkbox.disabled=Number(c.stock)>0;
+    checkbox.type="checkbox";checkbox.checked=draft?.incoming??Boolean(c.incoming);
+    checkbox.disabled=savingStock||Number(input.value)>0;
+    checkbox.setAttribute("aria-label",c.name+" в пути");
     const arrivalText=document.createElement("span");
     arrivalText.textContent="В пути";
     arrival.append(checkbox,arrivalText);
-    input.addEventListener("input",()=>{
-      checkbox.disabled=Number(input.value)>0;
-      if (checkbox.disabled)checkbox.checked=false;
-    });
-    const save=button("Сохранить",async()=>{
-      save.disabled=true;
-      try {
-        await api("stock",{color:c.id,stock:input.valueAsNumber,previous:c.stock,
+    warning.hidden=true;
+    if(draft){
+      row.dataset.edited="1";
+      if(draft.previous!==c.stock||draft.previous_incoming!==Boolean(c.incoming)){
+        warning.hidden=false;
+        warning.textContent="Остаток изменился. Сейчас "+c.stock+" шт."+(c.incoming?" в пути":"")+". Укажите количество заново.";
+      }
+    }
+    function edit(){
+      checkbox.disabled=savingStock||Number(input.value)>0;
+      if(checkbox.disabled)checkbox.checked=false;
+      warning.hidden=true;
+      $("stockFeedback").textContent="";
+      if(input.valueAsNumber===c.stock&&checkbox.checked===Boolean(c.incoming)){
+        stockEdits.delete(c.id);delete row.dataset.edited;
+      }else{
+        row.dataset.edited="1";
+        stockEdits.set(c.id,{color:c.id,value:input.value,previous:c.stock,
           incoming:checkbox.checked,previous_incoming:Boolean(c.incoming)});
-        await load();$("stockFeedback").textContent=c.name+" · сохранено";
-      } catch(e) {await load().catch(()=>{});$("stockFeedback").textContent=e.message;}
-      finally {save.disabled=false;}
-    });
-    row.append(label,input,arrival,save);$("stocks").append(row);
+      }
+      stockButton();
+    }
+    input.oninput=checkbox.onchange=edit;
+    row.append(label,input,arrival,warning);$("stocks").append(row);
   }
-  filterStocks();
+  filterStocks();stockButton();
 }
+$("stockSave").onclick=async()=>{
+  if(savingStock||!stockEdits.size)return;
+  const feedback=$("stockFeedback"),changes=[];
+  for(const {value,...edit} of stockEdits.values()){
+    const input=$("stock-"+edit.color);
+    if(!input||!input.checkValidity()||!input.parentElement.querySelector("small").hidden){
+      $("stockSearch").value="";filterStocks();
+      feedback.textContent="Проверьте выделенный остаток. Изменения не сохранены.";
+      input?.focus();input?.reportValidity();
+      return;
+    }
+    changes.push({...edit,stock:input.valueAsNumber});
+  }
+  savingStock=true;stockButton();
+  for(const el of $("stocks").querySelectorAll("input"))el.disabled=true;
+  feedback.textContent="";
+  try{
+    await api("stock",{changes});
+    stockEdits.clear();
+    for(const edit of changes){
+      const item=catalog.colors.find(c=>c.id===edit.color);
+      if(item)Object.assign(item,{stock:edit.stock,incoming:edit.incoming});
+    }
+    feedback.textContent="Изменения сохранены.";
+    try{await load();}catch{feedback.textContent="Сохранено. Обновите страницу для сверки остатков.";}
+  }catch(e){
+    feedback.textContent=e.message;
+    if(e.status===409){
+      $("stockSearch").value="";
+      try{await load();}catch{feedback.textContent+=" Обновите страницу.";}
+    }
+  }finally{
+    savingStock=false;renderStock();
+    $("stocks").querySelector("small:not([hidden])")?.scrollIntoView({block:"center"});
+  }
+};
 function orderPayload() {
   const items=lines();
   return {color:color.id,items,quantity:items.reduce((n,x)=>n+x.quantity,0),
@@ -2635,6 +2690,14 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
   $("boot").remove();
   window.kroogStarted=true;
   const method=location.hash.match(/^#ozon=([1-9][0-9]{0,18})$/);
+  if(website&&catalog?.admin&&["#stock","#backups"].includes(location.hash)){
+    const backups=location.hash==="#backups";
+    history.replaceState(null,"",location.pathname);
+    $("stockNav").click();
+    if(backups)$("stockSettings").open=true;
+    const panel=$(backups?"backupManager":"colorManager");
+    panel.open=true;panel.scrollIntoView();
+  }
   if(website&&catalog?.admin&&location.hash==="#cdek"){
     history.replaceState(null,"",location.pathname);
     $("stockNav").click();

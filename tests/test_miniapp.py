@@ -701,6 +701,35 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
         response=await self.submit(dict(self.params(),color=upcoming[0]["id"]),files=False)
         self.assertEqual(response.status,409)
 
+    async def test_clear_colours_separated_across_grids(self):
+        for qty, arriving in ((0, 1), (10, 0), (0, 0)):
+            with database.get_connection() as db, db:
+                db.execute("UPDATE colors SET stock=?,incoming=? WHERE name IN (?,?)",
+                           (qty, arriving, "Синий прозрачный", "Жёлтый прозрачный"))
+            rows = (await (await self.client.get("/api/catalog",headers=self.headers(43))).json())["colors"]
+            groups = [0 if c["stock"] else 1 if c["incoming"] else 2 for c in rows]
+            self.assertEqual(groups, sorted(groups))
+            blue, yellow = [i for i, c in enumerate(rows) if c["atlas"] in (10, 29)]
+            self.assertGreater(yellow-blue, 4)
+            for width in (2,3,4):
+                self.assertNotEqual(blue % width, yellow % width)
+
+    async def test_stock_batch_is_atomic_and_manager_only(self):
+        first = dict(color=1,previous=5,stock=0,incoming=True)
+        second = dict(color=2,previous=0,stock=7)
+        async def update(changes, uid=42):
+            return (await self.client.post("/api/stock",json={"changes":changes},headers=self.headers(uid))).status
+        self.assertEqual(await update([first,second],43),403)
+        for edits in ([],[first,first],[first,dict(second,stock=-1)],[first,None]):
+            self.assertEqual(await update(edits),400)
+        database.set_stock(2,3)
+        self.assertEqual(await update([first,second]),409)
+        self.assertEqual(database.get_color(1)["stock"],5)
+        self.assertEqual(database.get_color(2)["stock"],3)
+        self.assertEqual(await update([first,dict(second,previous=3)]),200)
+        self.assertEqual(database.get_color(1)["incoming"],1)
+        self.assertEqual(database.get_color(2)["stock"],7)
+
     async def test_admin_can_mark_incoming_and_receive_stock(self):
         with database.get_connection() as db:
             row=db.execute("SELECT id,stock,incoming FROM colors WHERE name=?", ("Жёлтый",)).fetchone()

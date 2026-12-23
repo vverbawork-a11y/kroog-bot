@@ -639,15 +639,18 @@ header nav{width:100%;justify-content:space-between}
 #stockSettings #shopVersion{display:block;margin-top:16px}
 #stockSearch{width:100%;margin-top:4px}
 #stocks .stockrow:last-child{border-bottom:0}
-#stocks .stockrow{display:grid;grid-template-columns: minmax(0,1fr) 74px auto auto;gap:10px}
+#stocks .stockrow{display:grid;grid-template-columns:minmax(0,1fr) 76px auto;gap:10px}
 #stocks .stockrow input[type=number]{width:100%;padding-inline:3px}
-#stocks .stockrow button{min-height:42px}
-@media(max-width:560px){
-  #stocks .stockrow{grid-template-columns:72px minmax(0,1fr) auto;gap:8px}
+#stocks .stockrow[data-edited] input[type=number]{border-color:var(--kroog-orange)}
+#stocks .stockrow small{grid-column:1/-1}
+@media(max-width:380px){
+  #stocks .stockrow{grid-template-columns:76px minmax(0,1fr);gap:8px}
   #stocks .stockrow>label:first-child{grid-column:1/-1}
-  #stocks .stockrow button{padding-inline:8px}
 }
 #stockSearch+.help{margin:12px 0}
+#stockActions{position:sticky;bottom:0;z-index:2;background:var(--kroog-cream);padding:10px 0 calc(10px + env(safe-area-inset-bottom));border-top:1px solid #4a15132b}
+#stockActions .action{margin:0;width:100%}
+#stockFeedback{margin:0 0 8px}
 #stockFeedback:empty{display:none}
 #stocks .arrival-toggle input{appearance:auto;flex:none;margin:0}
 #stocks .arrival-toggle{gap:6px}

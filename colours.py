@@ -56,3 +56,29 @@ def record(name, is_black=False):
         "price": PRICE_BLACK if is_black else PRICE_COLOR,
         "atlas": None,
     }
+
+
+def display_order(products):
+    """Keep availability groups intact and separate two swatches across 2/3/4 columns."""
+    def group(item):
+        return 0 if item["stock"] else 1 if item["incoming"] else 2
+
+    products.sort(key=lambda item: (group(item), item["id"]))
+    pair = [item for item in products if item["name"] in ("Синий прозрачный", "Жёлтый прозрачный")]
+    if len(pair) != 2:
+        return
+    # Only move the two swatches, preserving the order of the rest. Prefer
+    # different columns even after the catalogue wraps on a narrower screen.
+    first, last = pair
+    starts = [i for i, item in enumerate(products) if group(item) == group(first)]
+    ends = [i for i, item in enumerate(products) if group(item) == group(last)]
+    distances = range(max(1, ends[0] - starts[-1]), ends[-1] - starts[0] + 1)
+
+    def score(distance):
+        return (distance > 4, sum(distance % n != 0 for n in (2, 3, 4)), distance)
+    gap = max(distances, key=score)
+    left = max(starts[0], ends[0] - gap)
+    products.remove(first)
+    products.remove(last)
+    products.insert(left, first)
+    products.insert(left + gap, last)
