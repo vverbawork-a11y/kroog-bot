@@ -77,7 +77,7 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('id="deliveryReceipt"', HTML)
         self.assertIn('typography.js', HTML)
         self.assertIn('MutationObserver', (ASSETS / 'typography.js').read_text(encoding='utf-8'))
-        self.assertIn('Поставьте галочку, чтобы продолжить.', HTML)
+        self.assertIn('Подтвердите согласие, чтобы продолжить.', HTML)
         self.assertIn('consent-pulse', CSS)
         self.assertNotIn('#receipt #ordersBack{margin-top:', CSS)
         self.assertNotIn('#requestDelivery{margin-top:', CSS)
@@ -96,6 +96,17 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('window.scrollTo(0,shopScroll[view])', JS)
         self.assertEqual(HTML.count('class="orderDock"'), 2)
         self.assertIn('position:sticky;bottom:0', CSS)
+
+    def test_quiet_checkout_controls(self):
+        for key in ("orderSteps", "changeColor", "editKit", "editSpeed", "editOptions"):
+            self.assertNotIn(key, HTML + CSS + JS)
+        for asset in (HTML, CSS, JS, (ASSETS/"studio/index.html").read_text(), (ASSETS/"studio/studio.js").read_text()):
+            self.assertNotIn("✓", asset)
+        self.assertIn("← К конструктору", HTML)
+        checkout = HTML.split('id="checkoutStep"', 1)[1].split("</fieldset>", 1)[0]
+        self.assertIn("Связаться с менеджером", checkout.rsplit("<button", 1)[1])
+        self.assertIn("#form .counter input::-webkit-inner-spin-button", CSS)
+        self.assertIn("appearance:textfield", CSS)
 
     def test_generated_previews_are_uniform_and_source_images_untouched(self):
         from tempfile import TemporaryDirectory

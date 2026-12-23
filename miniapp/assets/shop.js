@@ -19,7 +19,7 @@ function studioModule(){
 // Scroll positions are scoped to this open order, never persisted with personal data.
 const shopScroll={catalog:0,builder:0,checkout:0,extra:0};
 function shopView(){
-  return picking==="add"?"extra":choosing||picking?"catalog":$("checkoutStep").hidden?"builder":"checkout";
+  return picking?"extra":choosing?"catalog":$("checkoutStep").hidden?"builder":"checkout";
 }
 function rememberView(){
   if(document.body.dataset.panel==="shop")shopScroll[shopView()]=window.scrollY;
@@ -28,11 +28,6 @@ function restoreView(view=shopView()){
   if(document.body.dataset.panel==="shop"&&view===shopView())window.scrollTo(0,shopScroll[view]);
 }
 function syncBuilder(){
-  const current=choosing||picking?0:$("checkoutStep").hidden?1:2;
-  [...$("orderSteps").children].forEach((node,i)=>{
-    if(i===current)node.setAttribute("aria-current","step");else node.removeAttribute("aria-current");
-    node.classList.toggle("done",i<current);
-  });
   const show=document.body.dataset.panel==="shop"&&!$("form").hidden&&!$("builderStep").hidden;
   if(show===!!document.body.dataset.building)return;
   if(show)document.body.dataset.building="1";
@@ -114,7 +109,7 @@ function button(text,action) {
   b.type = "button"; b.textContent = text; b.onclick = action;
   return b;
 }
-let extras=[], picking="", policyTimer, policyEpoch=0, lastQuote=null;
+let extras=[], picking=false, policyTimer, policyEpoch=0, lastQuote=null;
 function lines(){
   return [{color:color.id,quantity:$("qty").valueAsNumber},...extras.map(x=>({...x}))];
 }
@@ -123,7 +118,6 @@ function drawExtras(){
   builder?.availability();
   $("firstLabel").textContent=extras.length?colourLabel(color):"Тираж · до "+color.stock+" шт.";
 
-  $("changeColor").hidden=extras.length>0;
   $("firstColor").classList.toggle("single",!extras.length);
   $("extraColors").replaceChildren();
   for(const line of extras){
@@ -132,7 +126,7 @@ function drawExtras(){
     const name=document.createElement("strong");name.textContent=colourLabel(c);
     const counter=document.createElement("div");counter.className="counter";
     const input=document.createElement("input");
-    Object.assign(input,{type:"number",min:1,max:c.stock,step:1,required:true,value:line.quantity});
+    Object.assign(input,{type:"number",inputMode:"numeric",min:1,max:c.stock,step:1,required:true,value:line.quantity});
     input.setAttribute("aria-label","Количество · "+c.name);
     input.oninput=()=>{line.quantity=input.valueAsNumber;};
     const step=delta=>{delta>0?input.stepUp():input.stepDown();input.dispatchEvent(new Event("input",{bubbles:true}));};
@@ -143,22 +137,22 @@ function drawExtras(){
   $("addColor").hidden=!catalog.colors.some(c=>c.stock>0&&c.id!==color.id&&!extras.some(x=>x.color===c.id));
   $("removeFirst").hidden=!extras.length;
 }
-function pick(mode){
+function pickExtraColor(){
   rememberView();
-  picking=mode;$("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
+  picking=true;$("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
   syncBuilder();
   for(const b of $("colors").children){
     const id=Number(b.dataset.id);
-    b.hidden=mode==="add"&&(id===color.id||extras.some(x=>x.color===id)||!catalog.colors.some(x=>x.id===id&&x.stock>0));
+    b.hidden=id===color.id||extras.some(x=>x.color===id)||!catalog.colors.some(x=>x.id===id&&x.stock>0);
   }
-  if(mode==="add")shopScroll.extra=0;
+  shopScroll.extra=0;
   restoreView();
 }
 function stopPick(){
-  picking="";$("returnMix").hidden=true;
+  picking=false;$("returnMix").hidden=true;
   for(const b of $("colors").children)b.hidden=false;
 }
-$("addColor").onclick=()=>pick("add");
+$("addColor").onclick=pickExtraColor;
 $("returnMix").onclick=()=>{stopPick();$("colors").hidden=true;$("form").hidden=false;syncBuilder();prices();restoreView();};
 const removeFirst=button("Убрать",()=>{
   const next=extras.shift();$("qty").value=next.quantity;
@@ -336,7 +330,7 @@ function acknowledge(node){
 function checkoutProblem(){
   if(website&&!catalog?.email_verified)return ["Войдите по почте","orderLogin"];
   if(!$("contact").validity.valid)return [website?"Проверьте адрес почты":"Укажите Telegram в формате @username","contact"];
-  if(!$("extraContact").validity.valid)return ["Проверьте телефон или Telegram","extraContact"];
+  if(!$("extraContact").validity.valid)return [website?"Проверьте Telegram или телефон":"Проверьте почту или телефон","extraContact"];
   if(!usingPickup()){
     if(!ozSelection)return ["Выберите пункт выдачи или самовывоз","buyerMap"];
     if(needsRecipient()){
@@ -389,9 +383,7 @@ function shippingChoice(point=null){
   $("clearPoint").setAttribute("aria-pressed",String(usingPickup()));
   $("clearPoint").textContent=usingPickup()?"Отменить самовывоз":"Самовывоз по договорённости";
   $("buyerAddress").textContent=point?[(needsRecipient()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):usingPickup()?"Самовывоз · бесплатно":"";
-  if(point||usingPickup()){
-    $("buyerAddress").prepend("✓ ");acknowledge($("buyerAddress"));
-  }
+  if(point||usingPickup())acknowledge($("buyerAddress"));
   $("buyerPermit").checked=false;
   $("buyerName").value=$("buyerPhone").value="";
   $("buyerOzon").hidden=!needsRecipient();
@@ -592,20 +584,20 @@ function prices() {
   $("priceBasis").textContent=priceBasis(qty,$("label").checked,$("sleeve").checked);
   $("discount").textContent = pct ? (promoWins ? "Промокод "+activePromo.code : "Скидка за тираж")+" "+pct+"% · −"+money(discount):"";
   if (activePromo) $("promoMessage").textContent = promoWins
-    ? "✓ Промокод применён. Скидка "+activePromo.percent+"%."
+    ? "Промокод применён. Скидка "+activePromo.percent+"%."
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
   if(preparing&&fromClick)return;
   const entering=fromClick && choosing;
-  const tile=fromClick&&(entering||picking==="change")&&!resuming?$("colors").querySelector('[data-id="'+c.id+'"] .tile-media'):null;
+  const tile=entering&&!resuming?$("colors").querySelector('[data-id="'+c.id+'"] .tile-media'):null;
   const from=tile?.getBoundingClientRect();
   if(entering||picking)rememberView();
   if(entering){
     shopScroll.builder=shopScroll.checkout=0;
   }
   if(entering)setStep(false);
-  if(fromClick && picking==="add"){extras.push({color:c.id,quantity:1});c=color;}
+  if(fromClick && picking){extras.push({color:c.id,quantity:1});c=color;}
 
   if (fromClick) {stopPick();choosing=false;requestId=null;}
 
@@ -1006,8 +998,8 @@ const orderGuide=(()=>{
       [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Если есть код, введи его и нажми «Применить». Иначе иди дальше."],
       [guest?$("orderLogin"):$("buyerMap").querySelector(".openMap"),"Получение заказа",guest?"Подтверди почту, чтобы открыть карту.":"Выбери пункт на карте или найди его по адресу. Стоимость доставки войдёт в итог заказа."],
       ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
-      [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К пластинке»."],
-      [$("orderConsent").parentElement,"Условия заказа","Прочти условия под галочкой. Если согласен, отметь это поле."],
+      [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К конструктору»."],
+      [$("orderConsent").parentElement,"Условия заказа","Прочти условия и подтверди согласие, если всё подходит."],
       [$("submit"),"Отправка заказа","Если всё верно, нажми «Оформить заказ». После этого мы свяжемся с тобой."]
     ].filter(([el])=>el&&el.getClientRects().length);
   }
@@ -1385,15 +1377,13 @@ function returnToStudio(k,kind){
   rememberView();
   setStep(false);prices();restoreView();
   if(!kind)return;
-  const target=kind==="kit"?$("firstColor"):$("studioHost").shadowRoot.querySelector(
-    kind==="music"?"#music"+(k?"B":"A"):kind==="speed"?"#rate":"#"+kind);
+  const target=$("studioHost").shadowRoot.querySelector(
+    kind==="music"?"#music"+(k?"B":"A"):"#"+kind);
   target.scrollIntoView({block:"center",behavior:"instant"});
   target.focus({preventScroll:true});
-  if(kind!=="kit")builder.editSide(k,kind);
+  builder.editSide(k,kind);
 }
 $("toBuilder").onclick=()=>returnToStudio();
-$("editKit").onclick=()=>returnToStudio(0,"kit");
-$("editSpeed").onclick=()=>returnToStudio(0,"speed");
 async function submitOrder(payload){
   const data={...payload,...prepared.info,window_sleeve:prepared.black?"black":"white"};
   const files=Object.entries({...prepared.files,...prepared.tracks});
@@ -1622,7 +1612,7 @@ async function openStudio(order,quickPrint=null){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=102";
+    studioFrame.src="/assets/studio/index.html?v=103";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1744,11 +1734,18 @@ $("orderComment").oninput=()=>{
   if(chars.length>5000)input.value=chars.slice(0,5000).join("");
   $("commentCount").textContent=Math.min(chars.length,5000)+" / 5000";
 };
+if(website){
+  $("extraContact").maxLength=64;
+  $("extraContact").placeholder="@username или +7…";
+  $("extraHelp").textContent="Оставьте свой Telegram или телефон, если так удобнее обсудить заказ.";
+}
 $("extraContact").oninput=()=>{
   const input=$("extraContact"),value=input.value.trim();
-  const telegram=/^(?:@|(?:https:\/\/)?t\.me\/)?[A-Za-z][A-Za-z0-9_]{4,31}\/?$/.test(value);
-  const phone=/^\+?[0-9]{7,15}$/.test(value.replace(/[ ()-]/g,""));
-  input.setCustomValidity(!value||telegram||phone?"":"Укажите @username в Telegram или телефон с кодом страны.");
+  const phone=value.length<=64&&/^\+?[0-9]{7,15}$/.test(value.replace(/[ ()-]/g,""));
+  const alternative=website
+    ? /^(?:@|(?:https:\/\/)?t\.me\/)?[A-Za-z][A-Za-z0-9_]{4,31}\/?$/.test(value)
+    : value.split("@")[0].length<=64&&/^[a-zA-Z0-9_+%-]+(?:\.[a-zA-Z0-9_+%-]+)*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/.test(value);
+  input.setCustomValidity(!value||phone||alternative?"":website?"Укажите @username в Telegram или телефон с кодом страны.":"Укажите почту или телефон с кодом страны.");
 };
 $("form").addEventListener("reset",()=>{
   $("commentCount").textContent="0 / 5000";
@@ -1817,7 +1814,7 @@ $("form").onsubmit=async e=>{
     extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
     $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
-    if(payload.cdek_point)$("receiptText").textContent+="\n"+$("buyerAddress").textContent.replace(/^✓ /,"");
+    if(payload.cdek_point)$("receiptText").textContent+="\n"+$("buyerAddress").textContent;
     if(usingPickup())$("receiptText").textContent+="\nСамовывоз · "+money(payload.expected_total);
     else $("receiptText").textContent+="\n"+carrierName(payload)+" · "+money(payload.expected_total)+" с доставкой.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
@@ -2309,7 +2306,6 @@ async function openShop(){
   setStep(false);display("shop");
   try{await load();if(choosing&&!picking)restoreView("catalog");}catch(e){$("status").textContent=e.message;}
 }
-$("changeColor").onclick=()=>pick("change");
 $("shopNav").onclick=()=>{
   if(catalog&&(picking||!$("form").hidden||choosing)){
     if(document.body.dataset.panel!=="shop")display("shop");

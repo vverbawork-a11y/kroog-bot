@@ -69,8 +69,10 @@ window.addEventListener('load',async()=>{
    el('plus').click();click('#rate');click('[data-speed="45"]');
    check(sel('#tools').hidden,'secondary actions');
    click('#moreTools');check(!sel('#tools').hidden,'more tools');click('#moreTools');
-   el('changeColor').click();
-   check(!el('colors').hidden,'back to catalog');
+   check(!el('changeColor')&&!el('orderSteps'),'duplicate navigation');
+   check(!el('addColor').hidden,'missing extra color');
+   el('addColor').click();
+   check(!el('colors').hidden&&document.querySelector('.tile[data-id="1"]').hidden,'extra colors only');
    el('returnMix').click();check(el('qty').value==='2','lost quantity');
    sel('#tracks').click=()=>{};click('#musicA');send(sel('#tracks'),[1,2,3].map(wav));
    await until(()=>!sel('#add').disabled);
@@ -125,7 +127,16 @@ window.addEventListener('load',async()=>{
   check(el('orderReview').textContent.includes('0:10'),'duration');
   check(el('orderReview').querySelectorAll('li').length===3,'review track list');
   check(el('orderReview').querySelector('li').textContent.startsWith('2.wav'),'review track order');
-  check(el('orderSteps').lastElementChild.getAttribute('aria-current')==='step','wrong step');
+  check(!el('editKit')&&!el('editSpeed'),'keep settings in the builder');
+  check(el('checkoutStep').lastElementChild.matches('.support-open'),'support should be last');
+  check(getComputedStyle(el('reviewTotal')).borderTopWidth==='0px'&&
+    getComputedStyle(el('rush').parentElement).borderTopWidth==='0px','extra separators');
+  const extra=el('extraContact');
+  check(!el('extraHelp').textContent.includes('Telegram')&&extra.placeholder.includes('Почта'),'duplicate Telegram');
+  for(const [value,ok] of [['@tester',false],['buyer+label@example.org',true],['+7 (999) 123-45-67',true],['',true]]){
+   extra.value=value;extra.dispatchEvent(new Event('input',{bubbles:true}));
+   check(extra.validity.valid===ok,'wrong Telegram extra contact validation')
+  }
   check(el('submit').getBoundingClientRect().bottom<=innerHeight+1,'checkout action outside viewport');
   const first=el('orderReview').querySelector('details');first.open=true;
   first.querySelector('button').click();
@@ -178,7 +189,7 @@ window.addEventListener('load',async()=>{
 @unittest.skipUnless(CHROME, "headless Chrome required")
 class BuilderBrowserTest(unittest.TestCase):
     def test_artwork_audio_and_recovery(self):
-        self.run_shop(TEST)
+        self.run_shop(TEST, second_color=True)
 
     def test_desktop_checkout_navigation(self):
         self.run_shop(r"""
@@ -195,6 +206,12 @@ window.addEventListener('load',async()=>{
   window.scrollTo(0,160);
   const before=scrollY;
   el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
+  const extra=el('extraContact');
+  if(!el('extraHelp').textContent.includes('Telegram')||extra.placeholder.includes('Почта'))throw Error('duplicate email');
+  for(const [value,ok] of [['buyer@example.org',false],['@tester',true],['+7 (999) 123-45-67',true],['',true]]){
+   extra.value=value;extra.dispatchEvent(new Event('input',{bubbles:true}));
+   if(extra.validity.valid!==ok)throw Error('wrong web extra contact validation')
+  }
   el('clearPoint').click();
   await until(()=>!el('checkoutFix').hidden&&el('checkoutFix').textContent.includes('согласие'));
   el('checkoutFix').click();
@@ -504,7 +521,7 @@ window.addEventListener("load",async()=>{
 });
 """, embedded=True)
 
-    def run_shop(self, script, owner=False, embedded=False, width=390, website=False):
+    def run_shop(self, script, owner=False, embedded=False, width=390, website=False, second_color=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
         start = html.index('<script>window.addEventListener("load",()=>{const s=')
@@ -534,6 +551,8 @@ window.addEventListener("load",async()=>{
         data = {"catalog": dict(admin=owner, cdek_available=owner, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
                 stock=10, price=5000)], codes=[], contact="buyer@example.org" if website else "@tester", sleeve=1000, label=500, rush=25, email_verified=True),
                 "quote": dict(total=13000, reserve_hours=24)}
+        if second_color:
+            data["catalog"]["colors"].append(dict(id=2, atlas=1, name="Белый", stock=5, price=5500))
         if owner:
             data.update(orders={"orders":[],"active":0,"count":0},promos={"promos":[]},inquiries={"inquiries":[]})
         for path, obj in data.items():

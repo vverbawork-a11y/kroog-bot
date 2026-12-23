@@ -113,7 +113,6 @@ const studioAPI=(()=>{
  }
  function editSide(k,kind){
   if(kind==='music')return openMusic(k);
-  if(kind==='speed')return $('#rate').click();
   const artKind=kind==='label'?0:1;
   $('#'+kind).click();
   const tile=all('.facePick')[k];

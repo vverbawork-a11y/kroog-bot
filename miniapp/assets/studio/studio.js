@@ -185,7 +185,7 @@ $('#apply').onclick=async()=>{
   const pic=await previewArt(edit);
   if(crop.open&&request===artRequest){
    crop.close();setArtwork(k,pic);
-   $('#photoNote').textContent='✓ '+artNames[editing][k]+' · изображение добавлено';
+   $('#photoNote').textContent=artNames[editing][k]+' · изображение добавлено';
    markSuccess(all('.facePick i')[k])
   }
  }catch{if(crop.open&&request===artRequest)alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
@@ -352,7 +352,7 @@ function showIssues(){
      if(reading||side!==k||!items.includes(issue)||trackProblem(dest,issue.track))return showIssues();
      queues[dest].push(issue.track);drop();askLink=false;saveSoon();
      if(dest===side)cue();
-     draw();showMusic();message('✓ '+issue.name+' · добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
+     draw();showMusic();message(issue.name+' · добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
     }).disabled=reading
    }
   }
@@ -375,7 +375,7 @@ function removeTrack(k,track){
   q.splice(before<0?Math.min(j,q.length):before,0,track);
   positions[k]=Math.max(0,q.indexOf(playing));
   if(side===k)cue();
-  draw();showMusic();saveSoon();message('✓ Трек возвращён на '+faceName(k))
+  draw();showMusic();saveSoon();message('Трек возвращён на '+faceName(k))
  })
 }
 function showMusic(){
@@ -498,7 +498,7 @@ $('#tracks').onchange=async e=>{
   draw();if(count)saveSoon();
   if(side!==k){message('');return}
   const rejected=issues.length-first;
-  message((count?'✓ Добавлено на '+faceName(k)+' · '+count+'. ':'')+
+  message((count?'Добавлено на '+faceName(k)+' · '+count+'. ':'')+
    (rejected?'Не добавлено · '+rejected+'. ':'')+warnings.join(' '),!!rejected);
   if(count)markSuccess(info)
  }finally{
@@ -565,7 +565,7 @@ function flushAuto(){
  const data=project();
  const writing=autoChain=autoChain.then(()=>storage('put',data,autoKey)).then(()=>{
   if(!autoTimer&&autoChain===writing){
-   $('#saveFeedback').textContent='✓ Сохранено на этом устройстве';
+   $('#saveFeedback').textContent='Сохранено на этом устройстве';
    markSuccess($('#saveFeedback'))
   }
   $('#autosaveNote').textContent='';embedded.resume(true)

@@ -48,10 +48,10 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-23-102"
+RELEASE = "2026-12-23-103"
 
 
-CONSENT_VERSION = "2026-12-21-contact"
+CONSENT_VERSION = "2026-12-23-contact"
 
 
 def require_consent(data):
@@ -597,26 +597,29 @@ async def upload_part(request):
     return web.json_response({"offset": offset})
 
 
-def order_notes(data):
+def order_notes(data, *, is_web):
     comment, contact = data.get("comment", ""), data.get("extra_contact", "")
     if (not isinstance(comment, str) or len(comment) > 5000 or
             re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff]", comment)):
         raise web.HTTPBadRequest(text="Комментарий к заказу должен содержать не более 5000 символов.")
-    if not isinstance(contact, str) or len(contact) > 64:
+    if not isinstance(contact, str) or len(contact) > (64 if is_web else 254):
         raise web.HTTPBadRequest(text="Проверьте дополнительный контакт.")
     result = {}
     if comment.strip():
         result["comment"] = comment.strip()
     contact = contact.strip()
     if contact:
-        username = re.fullmatch(r"(?:@|(?:https://)?t\.me/)?([A-Za-z][A-Za-z0-9_]{4,31})/?", contact)
         phone = re.sub(r"[ ()-]", "", contact)
-        if username:
-            result["extra_contact"] = "@" + username[1]
-        elif re.fullmatch(r"\+?[0-9]{7,15}", phone):
+        if len(contact) <= 64 and re.fullmatch(r"\+?[0-9]{7,15}", phone):
             result["extra_contact"] = "+7" + phone[1:] if phone.startswith("8") and len(phone)==11 else phone
+        elif is_web:
+            username = re.fullmatch(r"(?:@|(?:https://)?t\.me/)?([A-Za-z][A-Za-z0-9_]{4,31})/?", contact)
+            if not username:
+                raise web.HTTPBadRequest(text="Укажите @username в Telegram или телефон с кодом страны.")
+            result["extra_contact"] = "@" + username[1]
         else:
-            raise web.HTTPBadRequest(text="Укажите @username в Telegram или телефон с кодом страны.")
+            from website import contact as email_contact
+            result["extra_contact"] = email_contact({"contact": contact})
     return result
 
 
@@ -629,7 +632,7 @@ async def place(request):
     committed = False
     try:
         require_consent(data)
-        notes = order_notes(data)
+        notes = order_notes(data, is_web="web_guest" in request)
         artwork.apply_crops(data, files)
         if any(type(data.get(k)) is not bool for k in ("sleeve", "label", "rush")):
             raise web.HTTPBadRequest(text="Проверьте параметры заказа.")

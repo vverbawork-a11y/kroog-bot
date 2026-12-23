@@ -364,13 +364,33 @@ class MiniAppOrderTests(unittest.IsolatedAsyncioTestCase):
             for i, name in enumerate(archive.namelist(), start=1):
                 self.assertEqual(archive.read(name), self.recording(i))
 
+    async def test_extra_contact_follows_order_channel(self):
+        from aiohttp import web
+        email = "buyer+record@example.org"
+        for is_web in (True, False):
+            self.assertEqual(shop.order_notes({"comment":"  ", "extra_contact":" "}, is_web=is_web), {})
+            self.assertEqual(shop.order_notes({"extra_contact":"8 (999) 123-45-67"}, is_web=is_web),
+                             {"extra_contact":"+79991234567"})
+            with self.assertRaises(web.HTTPBadRequest):
+                shop.order_notes({"extra_contact":email if is_web else "@example"}, is_web=is_web)
+        self.assertEqual(shop.order_notes({"extra_contact":"https://t.me/example"}, is_web=True),
+                         {"extra_contact":"@example"})
+        for invalid in ("wrong@", "onlyname", "a@b", "a@example.org\nb@b.ru", "a"*65+"@test.org"):
+            with self.assertRaises(web.HTTPBadRequest):
+                shop.order_notes({"extra_contact":invalid}, is_web=False)
+        r = await self.client.post("/api/orders", json=self.params() | {"extra_contact":email},
+                                   headers=self.headers(43))
+        self.assertEqual(r.status, 201, await r.text())
+        oid = (await r.json())["id"]
+        details = await (await self.client.get(f"/api/orders/{oid}", headers=self.headers(42))).json()
+        self.assertEqual(details["contact"], "@client")
+        self.assertEqual(details["extra_contact"], email)
+
     async def test_order_notes_and_retention(self):
         from aiohttp import web
-        for bad in [{"comment":"я"*5001}, {"extra_contact":"mail@example.org"}, {"comment":3}, {"comment":"\x00"}]:
+        for bad in [{"comment":"я"*5001}, {"extra_contact":3}, {"comment":3}, {"comment":"\x00"}]:
             with self.assertRaises(web.HTTPBadRequest):
-                shop.order_notes(bad)
-        self.assertEqual(shop.order_notes({"comment":"  "}), {})
-        self.assertEqual(shop.order_notes({"extra_contact":"https://t.me/example"})["extra_contact"], "@example")
+                shop.order_notes(bad, is_web=False)
         data = self.params() | {"comment":"🎵"*5000,"extra_contact":"8 (999) 123-45-67"}
         r = await self.client.post("/api/orders", json=data, headers=self.headers(43))
         self.assertEqual(r.status, 201, await r.text())

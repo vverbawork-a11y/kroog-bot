@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-23-102">
+<meta name="kroog-release" content="2026-12-23-103">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=102">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=103">
 
 
-<script defer src="/assets/cdek.js?v=102"></script>
-<script defer src="/assets/shop.js?v=102"></script>
+<script defer src="/assets/cdek.js?v=103"></script>
+<script defer src="/assets/shop.js?v=103"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -64,9 +64,6 @@ window.kroogTimer=setTimeout(()=>{
 <main>
 <button type="button" class="action" id="refreshShop" hidden>Доступна новая версия · Обновить</button>
 <section id="shop">
-<ol id="orderSteps" aria-label="Этапы заказа">
-<li aria-current="step">Цвет</li><li>Конструктор</li><li>Оформление</li>
-</ol>
 <h1 class="rule" id="colorHeading"><span>Заказ</span><span>12″</span></h1><button id="resumeBuild" class="action" type="button" hidden>Продолжить черновик</button><div id="stockHint" class="stock-intro"><p class="help">Цена указана за пластинку с базовой комплектацией.</p>
 <details class="package-details">
 <summary>Базовая комплектация</summary>
@@ -84,7 +81,7 @@ window.kroogTimer=setTimeout(()=>{
 <form id="form" hidden>
 <div id="builderStep">
 <div id="studioHost"></div>
-<div class="batch"><div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
+<div class="batch"><div class="mixRow" id="firstColor"><label for="qty" id="firstLabel">Количество</label><div class="counter"><button type="button" id="minus" aria-label="Меньше">−</button><input id="qty" type="number" inputmode="numeric" min="1" step="1" value="1" required><button type="button" id="plus" aria-label="Больше">+</button></div></div>
 <div id="extraColors"></div>
 <div class="batchLinks">
 <details class="package-details"><summary>Состав и цены</summary>
@@ -101,23 +98,22 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 <button type="button" class="action" id="addColor">Добавить другой цвет</button>
 <p id="priceBasis" aria-live="polite"></p>
-<button type="button" class="text-back" id="changeColor">← В каталог</button>
 <div class="orderDock">
 <p id="buildStatus" class="help" role="status"></p>
 <button type="button" class="action" id="toDelivery" aria-describedby="buildStatus" disabled>К доставке</button>
 </div>
 </div>
 <fieldset id="checkoutStep" disabled hidden>
-<div id="checkoutNav"><button type="button" id="toBuilder" class="text-back">← К пластинке</button>
+<div id="checkoutNav"><button type="button" id="toBuilder" class="text-back">← К конструктору</button>
 <button type="button" id="checkoutGuide">Как заказать?</button></div>
 <div id="orderReview" aria-label="Ваш комплект"></div>
-<p id="orderRecap"></p><div class="editOptions"><button type="button" class="text-back" id="editKit">Цвет и тираж</button><button type="button" class="text-back" id="editSpeed">Изменить скорость</button></div><div id="reviewTotal"><span>Итого</span><b id="reviewAmount"></b></div>
+<p id="orderRecap"></p><div id="reviewTotal"><span>Итого</span><b id="reviewAmount"></b></div>
 <label class="line"><span>Заказ вне очереди<small id="rushPrice"></small></span><input type="checkbox" id="rush"></label>
 <label class="contact">Telegram username для связи<input id="contact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
 <button id="orderLogin" type="button" class="text-back" hidden>Войти по почте</button>
 <label class="contact optional-contact">Дополнительный контакт
-<input id="extraContact" maxlength="64" placeholder="@username или +7…" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="extraHelp">
-<small id="extraHelp">По желанию. Оставьте свой Telegram или телефон, если так удобнее обсудить заказ.</small></label>
+<input id="extraContact" maxlength="254" placeholder="Почта или телефон" autocapitalize="none" autocomplete="off" spellcheck="false" aria-describedby="extraHelp">
+<small id="extraHelp">Оставьте свою почту или телефон, если так удобнее обсудить заказ.</small></label>
 <div id="personalOffers" hidden></div>
 <details class="promo-entry" id="promoEntry">
 <summary>У меня есть промокод</summary>
@@ -146,11 +142,10 @@ window.kroogTimer=setTimeout(()=>{
 <p class="production-time-note">Изготовление от 3 рабочих дней.</p>
 <label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
 <textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentCount"></textarea></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-21-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-23-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
 <p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p>
-<button type="button" class="support-open">Связаться с менеджером</button>
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">Изготовление и доставка оплачиваются вместе после согласования заказа.</p>
 <div class="orderDock">
@@ -158,6 +153,7 @@ window.kroogTimer=setTimeout(()=>{
 <button type="button" id="checkoutFix" hidden></button>
 <button class="action" id="submit" aria-describedby="checkoutFix orderStatus">Оформить заказ</button>
 </div>
+<button type="button" class="support-open">Связаться с менеджером</button>
 </fieldset>
 </form>
 </section>
@@ -168,7 +164,7 @@ window.kroogTimer=setTimeout(()=>{
   <p>Сейчас заготовок этого цвета нет. Когда цвет появится, мы отправим одно уведомление. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-21-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-23-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -486,7 +482,7 @@ window.kroogTimer=setTimeout(()=>{
 <label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" value="+7" placeholder="+7"></label>
 <label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>
 <label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
-<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Поставьте галочку, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
 <button type="submit" class="action" id="deliverySubmit">Подтвердить данные доставки</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
 <section id="deliveryReceipt" hidden><h1>Данные доставки сохранены</h1><p id="deliveryReceiptOrder"></p><p>Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать в Telegram</a> <a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>
