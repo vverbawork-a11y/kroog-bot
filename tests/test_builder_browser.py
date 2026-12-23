@@ -61,10 +61,27 @@ window.addEventListener('load',async()=>{
   if(!resume){
    await upload('#label',1,'/assets/studio/lines.jpg');
    await upload('#sleeve',0,'/assets/supplier/31.jpg');
+   click('#label');click('.facePick:nth-child(2) button');
+   await until(()=>sel('#crop').open);
+   click('#clear');check(!sel('#artUndo').hidden,'missing image undo');
+   click('#artUndo button');click('#artDone');
+   check(sel('#label small').textContent==='Только B','undo artwork');
    el('plus').click();click('#rate');click('[data-speed="45"]');
+   check(sel('#tools').hidden,'secondary actions');
+   click('#moreTools');check(!sel('#tools').hidden,'more tools');click('#moreTools');
+   el('changeColor').click();
+   check(!el('colors').hidden,'back to catalog');
+   el('returnMix').click();check(el('qty').value==='2','lost quantity');
    sel('#tracks').click=()=>{};click('#musicA');send(sel('#tracks'),[1,2,3].map(wav));
    await until(()=>!sel('#add').disabled);
    check(order()==='1.wav,2.wav,3.wav','added '+order());
+   click('#list .track:nth-child(2) button:last-child');
+   check(order()==='1.wav,3.wav','delete second track');
+   click('#trackUndo button');check(order()==='1.wav,2.wav,3.wav','restore in place');
+   send(sel('#tracks'),[new File(['abc'],'bad.jpg'),new File(['xyz'],'bad.wav')]);
+   await until(()=>!sel('#add').disabled);
+   check(sel('#trackIssues').children.length===2,'each error must name its file');
+   check(sel('#trackIssues').textContent.includes('bad.jpg')&&sel('#trackIssues').textContent.includes('bad.wav'),'missing filenames');
    sel('.moveTrack').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
    check(order()==='2.wav,1.wav,3.wav','reordered '+order());
    click('#tunes [data-close]');
@@ -74,7 +91,7 @@ window.addEventListener('load',async()=>{
   }
   check(sel('#label small').textContent==='Только B','label');
   check(sel('#sleeve small').textContent==='Только лицо','cover');
-  click('#share');click('#png');await until(()=>sel('#media img')?.naturalWidth);
+  click('#moreTools');click('#share');click('#png');await until(()=>sel('#media img')?.naturalWidth);
   await sel('#media img').decode();
   const png=document.createElement('canvas'),ctx=png.getContext('2d');
   ctx.drawImage(sel('#media img'),0,0,120,120);
@@ -86,6 +103,9 @@ window.addEventListener('load',async()=>{
   const more=el('addColor'),delivery=el('toDelivery');
   const single=more.hidden;
   more.hidden=false;
+  window.scrollTo(0,0);
+  check(delivery.getBoundingClientRect().bottom<=innerHeight+1,'builder action outside viewport');
+  window.scrollTo(0,document.documentElement.scrollHeight);
   check(more.offsetWidth===delivery.offsetWidth&&more.offsetHeight===delivery.offsetHeight,'button size');
   check(more.getBoundingClientRect().bottom<delivery.getBoundingClientRect().top,'button order');
   check(getComputedStyle(more).backgroundColor!==getComputedStyle(delivery).backgroundColor,'button colors');
@@ -103,6 +123,16 @@ window.addEventListener('load',async()=>{
    check(g.getImageData(n/2,n/2,1,1).data[3]===255,'missing artwork')
   }
   check(el('orderReview').textContent.includes('0:10'),'duration');
+  check(el('orderReview').querySelectorAll('li').length===3,'review track list');
+  check(el('orderReview').querySelector('li').textContent.startsWith('2.wav'),'review track order');
+  check(el('orderSteps').lastElementChild.getAttribute('aria-current')==='step','wrong step');
+  check(el('submit').getBoundingClientRect().bottom<=innerHeight+1,'checkout action outside viewport');
+  const first=el('orderReview').querySelector('details');first.open=true;
+  first.querySelector('button').click();
+  check(sel('#tunes').open&&order()==='2.wav,1.wav,3.wav','direct edit from review');
+  click('#tunes [data-close]');
+  el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
+  check(el('orderReview').querySelector('details').open,'lost expanded review');
   check(el('reviewAmount').textContent===el('total').textContent,'total');
   await until(()=>lastQuote);
   catalog.cdek_available=true;
@@ -124,6 +154,7 @@ window.addEventListener('load',async()=>{
     check(args.body.size<=768*1024,'large part');
     const offset=Number(args.headers['X-Upload-Offset']);
     if(retry){retry=false;throw new TypeError('response lost')}
+    check(el('orderStatus').textContent.includes('a.png'),'file progress');
     parts.push({offset,bytes:new Uint8Array(await args.body.arrayBuffer())});
     return Response.json({offset:offset+args.body.size})
    }
@@ -146,6 +177,33 @@ window.addEventListener('load',async()=>{
 class BuilderBrowserTest(unittest.TestCase):
     def test_artwork_audio_and_recovery(self):
         self.run_shop(TEST)
+
+    def test_desktop_checkout_navigation(self):
+        self.run_shop(r"""
+window.addEventListener('load',async()=>{
+ const el=id=>document.getElementById(id);
+ const result=t=>fetch('/result',{method:'POST',body:t});
+ async function until(fn){for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,60))}throw Error('timeout '+fn)}
+ try{
+  await until(()=>!el('boot'));
+  document.querySelector('.tile[data-id="1"]').click();
+  await until(()=>!el('toDelivery').disabled);
+  el('plus').click();
+  if(!el('toDelivery').textContent.replace(/\s/g,'').includes('10000₽'))throw Error('builder total');
+  window.scrollTo(0,160);
+  const before=scrollY;
+  el('toDelivery').click();await until(()=>!el('checkoutStep').hidden);
+  el('clearPoint').click();
+  await until(()=>!el('checkoutFix').hidden&&el('checkoutFix').textContent.includes('согласие'));
+  el('checkoutFix').click();
+  if(document.activeElement!==el('orderConsent'))throw Error('missing consent focus');
+  el('orderConsent').click();await until(()=>el('checkoutFix').hidden);
+  el('toBuilder').click();
+  if(Math.abs(scrollY-before)>1||el('qty').value!=='2')throw Error('lost builder state');
+  result('ok')
+ }catch(e){result(String(e))}
+});
+""", width=1280, website=True)
 
     def test_order_files_and_support(self):
         self.run_shop(r"""
@@ -444,13 +502,15 @@ window.addEventListener("load",async()=>{
 });
 """, embedded=True)
 
-    def run_shop(self, script, owner=False, embedded=False):
+    def run_shop(self, script, owner=False, embedded=False, width=390, website=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
         start = html.index('<script>window.addEventListener("load",()=>{const s=')
         html = html[:start] + '<script>' + BOOT + script + '</script>' + html[html.index('<link rel="stylesheet" media="print"'):]
-        if owner:
+        if owner or website:
             html = html.replace("<body ", '<body data-website="true" ')
+        if website:
+            html = html.replace('pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"', 'type="email"')
         assets = {"/": (html.encode(), "text/html"), "/assets/builder.js": (shop.builder_module(), "text/javascript")}
         if embedded:
             frame = b'<iframe src="/" sandbox="allow-scripts allow-same-origin allow-popups"></iframe>'
@@ -470,7 +530,7 @@ window.addEventListener("load",async()=>{
             for name in ("cdek.js","labels.js","label-tools.js"):
                 assets["/assets/"+name] = ((shop.APP/"assets"/name).read_bytes(),"text/javascript")
         data = {"catalog": dict(admin=owner, cdek_available=owner, discounts=[], colors=[dict(id=1, atlas=31, name="Чёрный",
-                stock=10, price=5000)], codes=[], contact="@test", sleeve=1000, label=500, rush=25, email_verified=True),
+                stock=10, price=5000)], codes=[], contact="buyer@example.org" if website else "@tester", sleeve=1000, label=500, rush=25, email_verified=True),
                 "quote": dict(total=13000, reserve_hours=24)}
         if owner:
             data.update(orders={"orders":[],"active":0,"count":0},promos={"promos":[]},inquiries={"inquiries":[]})
@@ -499,7 +559,7 @@ window.addEventListener("load",async()=>{
         with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server, tempfile.TemporaryDirectory() as profile:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             proc = subprocess.Popen([CHROME, '--headless', '--no-first-run', '--disable-background-networking',
-                                     '--window-size=390,810', '--user-data-dir='+profile,
+                                     f'--window-size={width},810', '--user-data-dir='+profile,
                                      'http://127.0.0.1:'+str(server.server_port)+'/'+('embed' if embedded else '#cdek' if owner else '')],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:

@@ -103,12 +103,24 @@ const studioAPI=(()=>{
   return [disc.work,sleeve.work]
  }
  function reset(){
-  clearAuto();
+  clearEditingState();clearAuto();
   stopPlayback();stopTurn();resetZoom();edit=null;
   for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultCut()}
   askLink=false;$('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
  }
- return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback,reviewFace,
+ function reviewTracks(k){
+  return queues[k].map(({file,duration})=>({name:file.name,time:clock(duration)}))
+ }
+ function editSide(k,kind){
+  if(kind==='music')return openMusic(k);
+  if(kind==='speed')return $('#rate').click();
+  const artKind=kind==='label'?0:1;
+  $('#'+kind).click();
+  const tile=all('.facePick')[k];
+  if(art[artKind][k])tile.querySelector('button').click();
+  else tile.querySelector('input').focus()
+ }
+ return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback,reviewFace,reviewTracks,editSide,
   saveSoon,flushAuto,clearAuto,resume:()=>loadProject(autoKey)};
 })();
 

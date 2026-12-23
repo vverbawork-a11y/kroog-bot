@@ -54,7 +54,7 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('<b>Подходит для <i>синглов</i></b>', HTML)
         self.assertNotIn("загруженности производства", HTML)
         self.assertNotIn("commentHelp", HTML)
-        self.assertIn('id="addColor">Продолжить покупки', HTML)
+        self.assertIn('id="addColor">Добавить другой цвет', HTML)
         self.assertLess(HTML.index('id="addColor"'), HTML.index('id="toDelivery"'))
         for style in (CSS, (ASSETS/"studio/index.html").read_text()):
             self.assertIn("guideGlow 3.2s ease-in-out infinite", style)
@@ -92,7 +92,10 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('id="stockHint"', HTML)
         self.assertIn('for (const c of catalog.colors) $("colors").append', JS)
         self.assertIn('$("stockHint").hidden=!choosing', JS)
-        self.assertIn('getBoundingClientRect().top', JS)
+        self.assertIn('shopScroll[shopView()]=window.scrollY', JS)
+        self.assertIn('window.scrollTo(0,shopScroll[view])', JS)
+        self.assertEqual(HTML.count('class="orderDock"'), 2)
+        self.assertIn('position:sticky;bottom:0', CSS)
 
     def test_generated_previews_are_uniform_and_source_images_untouched(self):
         from tempfile import TemporaryDirectory

@@ -1,5 +1,29 @@
 'use strict';
 all('[data-close]').forEach(b=>{if(b.textContent==='✕')b.setAttribute('aria-label','Закрыть');b.onclick=()=>b.closest('dialog').close()});
+$('#moreTools').onclick=()=>{
+ const tools=$('#tools');tools.hidden=!tools.hidden;
+ $('#moreTools').setAttribute('aria-expanded',String(!tools.hidden))
+};
+function markSuccess(node){
+ if(!reduced.matches)node.animate?.([{opacity:.55,transform:'scale(.98)'},{opacity:1,transform:'scale(1)'}],{duration:170})
+}
+// Keep the deleted object only for the short undo window and in its original project.
+function dismissUndo(box){
+ clearTimeout(box.undoTimer);box.replaceChildren();box.hidden=true
+}
+function offerUndo(box,caption,restore){
+ dismissUndo(box);
+ const text=document.createElement('span');text.textContent=caption;
+ const back=document.createElement('button');back.textContent='Вернуть';back.type='button';
+ back.onclick=()=>{
+  const error=restore();
+  if(error){text.textContent=error;return}
+  dismissUndo(box)
+ };
+ box.append(text,back);box.hidden=false;
+ box.undoTimer=setTimeout(()=>dismissUndo(box),8000);
+ box.scrollIntoView({block:'nearest'})
+}
 const speeds=all('[data-speed]');
 function refreshSpeed(){
  $('#rate').textContent=rateName();
@@ -67,7 +91,12 @@ function openCrop(s){
  $('#changeNote').textContent='';edit={...s};$('#scale').value=s.zoom;
  $('#cropTitle').textContent=editing?('Обложка · '+artNames[editing][artFace].toLowerCase()):'Яблоко '+(artFace?'B':'A');
  $('#cropActions').hidden=!art[editing][artFace];
- renderCrop();if(!crop.open)crop.showModal()
+ renderCrop();
+ if(!crop.open){
+  const from=all('.facePick i')[artFace]?.getBoundingClientRect();
+  crop.showModal();
+  if(!editing)embedded?.animateProduct?.(cv,from)
+ }
 }
 // Put a real file input over each tile. Keep the picker in the current dialog.
 function attachPhoto(input,k){
@@ -77,7 +106,7 @@ function attachPhoto(input,k){
   const file=input.files[0];if(!file||pending===file)return;
   pending=file;
   const request=++artRequest;
-  note.textContent='Открываю фото…';
+  note.textContent='Открываю «'+file.name+'»…';
   try{
    checkArtwork(file,editing);
    const im=await imageOf(file);
@@ -87,7 +116,7 @@ function attachPhoto(input,k){
    note.textContent=''
   }catch(error){
    if(owner.open&&request===artRequest)note.textContent=file.size>artLimits[editing]?error.message:
-    'Устройство не смогло открыть фото. Попробуй JPG или PNG из «Файлов» или открой конструктор на компьютере.'
+    'Не удалось открыть «'+file.name+'». Попробуй JPG или PNG из «Файлов».'
   }finally{if(pending===file){input.value='';pending=null}}
  }
 }
@@ -100,7 +129,14 @@ all('.facePick').forEach((b,k)=>{
 });
 attachPhoto($('#replacement'));
 $('#clear').onclick=()=>{
- artRequest++;crop.close();setArtwork(artFace,null)
+ const k=artFace,kind=editing,previous=art[kind][k];
+ if(!previous)return;
+ artRequest++;crop.close();setArtwork(k,null);
+ $('#photoNote').textContent='';
+ offerUndo($('#artUndo'),artNames[kind][k]+' · изображение удалено',()=>{
+  if(kind!==editing||art[kind][k])return 'На этой стороне уже есть изображение';
+  setArtwork(k,previous)
+ })
 };
 // Pin the image point between the fingers. dx/dy are measured in crop widths.
 const cropFingers=new Map(),scaleControl=$('#scale');
@@ -147,7 +183,11 @@ $('#apply').onclick=async()=>{
  const request=++artRequest,k=artFace;
  try{
   const pic=await previewArt(edit);
-  if(crop.open&&request===artRequest){crop.close();setArtwork(k,pic)}
+  if(crop.open&&request===artRequest){
+   crop.close();setArtwork(k,pic);
+   $('#photoNote').textContent='✓ '+artNames[editing][k]+' · изображение добавлено';
+   markSuccess(all('.facePick i')[k])
+  }
  }catch{if(crop.open&&request===artRequest)alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
 };
 crop.onclose=()=>{if(!crop.open)edit=null};
@@ -184,7 +224,7 @@ function timeLeft(k){
  const left=sideLimit()-sideSeconds(k);
  return left<0?'Убери ещё '+clock(-left):left===0?'Сторона заполнена':'Осталось '+clock(left)
 }
-let askLink=false,reading=false;
+let askLink=false,reading=false,readingSide=null;
 const musicBytes=()=>queues.flat().reduce((n,t)=>n+t.file.size,0);
 const needsLink=()=>musicBytes()>musicLimit;
 function message(text,error=false){
@@ -195,7 +235,8 @@ function musicBadge(){
  const linked=embedded&&$('#musicUrl').value.trim();
  all('[data-music-side]').forEach(b=>{
   const k=Number(b.dataset.musicSide),has=queues[k].length>0;
-  const status=linked?'По ссылке':timeLeft(k);
+  const status=readingSide===k?'Проверяем треки…':linked?'По ссылке':
+   trackIssues[k].length?'Не добавлено · '+trackIssues[k].length:timeLeft(k);
   b.classList.toggle('filled',has);
   b.querySelector('small').textContent=status;
   b.setAttribute('aria-label',(has||linked?'Музыка на стороне ':'Добавить музыку на сторону ')+faceName(k)+'. '+status)
@@ -228,7 +269,7 @@ audio.ontimeupdate=()=>{if(tunes.open)progress()};
 $('#seek').oninput=e=>{if(selected()&&audio.readyState){clearTimeout(gapTimer);audio.currentTime=selected().duration*e.target.value/1000;progress();if(audio.paused&&running)playTrack()}};
 $('#next').onclick=()=>go((positions[side]+1)%queues[side].length);
 function trackButton(parent,caption,action,label){
- const b=document.createElement('button');b.textContent=caption;b.onclick=action;b.setAttribute('aria-label',label||caption);parent.append(b);return b
+ const b=document.createElement('button');b.type='button';b.textContent=caption;b.onclick=action;b.setAttribute('aria-label',label||caption);parent.append(b);return b
 }
 function moveTrack(q,from,to,current){
  if(from===to)return q.indexOf(current);
@@ -281,6 +322,62 @@ function dragHandle(row,list,q,j){
  }
 }
 
+// A rejected file stays in memory until the customer resolves or dismisses it.
+const trackIssues=[[],[]];
+function clearEditingState(){
+ trackIssues.forEach(items=>items.length=0);
+ $('#trackIssues').replaceChildren();
+ dismissUndo($('#trackUndo'));dismissUndo($('#artUndo'));
+ $('#saveFeedback').textContent=''
+}
+function trackProblem(k,track){
+ if(queues[k].length>=30)return 'На стороне '+faceName(k)+' уже 30 треков.';
+ const over=sideSeconds(k,track.duration)-sideLimit();
+ return over>0?'На стороне '+faceName(k)+' не хватает '+clock(over)+'.':''
+}
+function showIssues(){
+ const panel=$('#trackIssues'),k=side,items=trackIssues[k];
+ panel.replaceChildren();
+ for(const issue of items){
+  const row=document.createElement('div'),text=document.createElement('span');
+  const drop=()=>{const j=items.indexOf(issue);if(j>=0)items.splice(j,1)};
+  const problem=issue.error||trackProblem(k,issue.track);
+  text.textContent=issue.name+' · '+(problem||'Теперь помещается на '+faceName(k)+'.');
+  row.append(text);
+  if(issue.track){
+   const dest=problem?1-k:k;
+   if(!trackProblem(dest,issue.track)){
+    if(dest!==k)text.textContent+=' На '+faceName(dest)+' свободно '+clock(sideLimit()-sideSeconds(dest))+'.';
+    trackButton(row,'Добавить на '+faceName(dest),()=>{
+     if(reading||side!==k||!items.includes(issue)||trackProblem(dest,issue.track))return showIssues();
+     queues[dest].push(issue.track);drop();askLink=false;saveSoon();
+     if(dest===side)cue();
+     draw();showMusic();message('✓ '+issue.name+' · добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
+    }).disabled=reading
+   }
+  }
+  trackButton(row,'×',()=>{drop();showIssues();musicBadge()},'Закрыть сообщение о файле '+issue.name);
+  panel.append(row)
+ }
+}
+function removeTrack(k,track){
+ const q=queues[k],j=q.indexOf(track);
+ if(j<0||side!==k)return;
+ const was=selected(),next=q[j+1];
+ if(was===track)stopPlayback();
+ q.splice(j,1);saveSoon();askLink=false;message('');
+ positions[k]=Math.max(0,q.indexOf(was));cue();draw();showMusic();
+ offerUndo($('#trackUndo'),'Трек удалён со стороны '+faceName(k),()=>{
+  if(q!==queues[k])return 'Проект изменился';
+  const problem=trackProblem(k,track);
+  if(problem)return problem;
+  const playing=q[positions[k]],before=q.indexOf(next);
+  q.splice(before<0?Math.min(j,q.length):before,0,track);
+  positions[k]=Math.max(0,q.indexOf(playing));
+  if(side===k)cue();
+  draw();showMusic();saveSoon();message('✓ Трек возвращён на '+faceName(k))
+ })
+}
 function showMusic(){
  const q=queues[side],list=$('#list');
  $('#musicTitle').textContent='Сторона '+(side?'B':'A');
@@ -299,10 +396,11 @@ function showMusic(){
   const b=trackButton(row,(j+1)+'. '+clock(track.duration)+'  '+track.file.name,()=>go(j));
   b.setAttribute('aria-pressed',String(j===positions[side]));
   if(q.length>1)dragHandle(row,list,q,j);
-  trackButton(row,'×',()=>{const was=selected();if(was===track)stopPlayback();q.splice(j,1);saveSoon();askLink=false;message('');positions[side]=Math.max(0,q.indexOf(was));cue();draw();showMusic()},'Убрать трек '+(j+1));
+  const k=side;
+  trackButton(row,'×',()=>removeTrack(k,track),'Убрать трек '+(j+1));
   list.append(row)
  });
- progress();musicBadge()
+ progress();musicBadge();showIssues()
 }
 function openMusic(k=side,pick=false){
  // Resolve an in-flight turn before the picker can deliver files.
@@ -310,7 +408,7 @@ function openMusic(k=side,pick=false){
  stopTurn();targetYaw=k*180;rotate(targetYaw);
  if(!reading)message('');
  showMusic();tunes.showModal();tunes.scrollTop=0;
- if(pick&&!reading&&!queues[k].length&&!$('#musicUrl').value.trim())$('#tracks').click()
+ if(pick&&!reading&&!queues[k].length&&!trackIssues[k].length&&!$('#musicUrl').value.trim())$('#tracks').click()
 }
 all('[data-music-side]').forEach(b=>b.onclick=()=>openMusic(Number(b.dataset.musicSide),true));
 function requestLink(){
@@ -373,34 +471,43 @@ $('#add').onclick=()=>$('#tracks').click();
 $('#tracks').onchange=async e=>{
  const files=[...e.target.files],k=side,q=queues[k];e.target.value='';
  if(!files.length||reading)return;
- reading=true;$('#add').disabled=true;
- const issues=[];let unplayable='';
+ reading=true;readingSide=k;musicBadge();$('#add').disabled=true;
+ const issues=trackIssues[k],warnings=[];
+ let count=0;
+ const first=issues.length;
+ const info=$('#musicInfo');
  try{
-  for(const file of files){
-   if(q.length>=30){issues.push('На одной стороне помещается до 30 треков.');break}
-   message('Проверяю трек…');
+  showIssues();
+  for(const [i,file] of files.entries()){
+   if(q!==queues[k])return;
+   message('Проверяю '+(i+1)+' из '+files.length+' · '+file.name);
    let track;
    try{track=await metadata(file)}
    catch(error){
-    issues.push(error.message==='format'?'Выбери аудиофайл. Подойдут '+audioTypes+'.':'Не удалось прочитать «'+file.name+'». Выбери другой файл.');
+    if(q!==queues[k])return;
+    issues.push({name:file.name,error:error.message==='format'?'Выбери аудиофайл. Подойдут '+audioTypes+'.':'Не удалось прочитать файл. Выбери другой.'});
     continue
    }
    if(q!==queues[k])return;
-   const over=sideSeconds(k,track.duration)-sideLimit();
-   if(over>0){
-    if(sideSeconds(k)>=sideLimit()){issues.push('Сторона '+faceName(k)+' заполнена. Выбери другую сторону или убери трек.');break}
-    issues.push('«'+file.name+'» не помещается на сторону '+faceName(k)+'. Не хватает '+clock(over)+'.');
-    continue
-   }
-   q.push(track);if(track.noPreview)unplayable=file.name
+   if(trackProblem(k,track)){issues.push({name:file.name,track});continue}
+   q.push(track);count++;
+   if(track.noPreview)warnings.push('«'+file.name+'» добавлен, но устройство не воспроизводит этот формат.')
   }
   if(q!==queues[k])return;
   if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
-  draw();showMusic();saveSoon();
-  if(side!==k)return;
-  message(issues.length?(issues.length>1?'Не добавлено несколько треков. ':'')+issues[0]:
-   unplayable?'«'+unplayable+'» добавлен. Это устройство не воспроизводит такой формат.':'',!!issues.length)
- }finally{reading=false;$('#add').disabled=false}
+  draw();if(count)saveSoon();
+  if(side!==k){message('');return}
+  const rejected=issues.length-first;
+  message((count?'✓ Добавлено на '+faceName(k)+' · '+count+'. ':'')+
+   (rejected?'Не добавлено · '+rejected+'. ':'')+warnings.join(' '),!!rejected);
+  if(count)markSuccess(info)
+ }finally{
+  reading=false;readingSide=null;$('#add').disabled=false;
+  if(q===queues[k]){
+   showMusic();
+   if(tunes.open&&side===k)info.scrollIntoView({block:'nearest'})
+  }
+ }
 };
 // Keep the manual draft separate from automatic recovery.
 const local=$('#local');
@@ -449,21 +556,26 @@ function project(){
 }
 function saveSoon(){
  if(!autoKey||restoring)return;
+ $('#saveFeedback').textContent='Сохраняю…';
  clearTimeout(autoTimer);autoTimer=setTimeout(flushAuto,450)
 }
 function flushAuto(){
  if(!autoTimer)return autoChain;
  clearTimeout(autoTimer);autoTimer=0;
  const data=project();
- autoChain=autoChain.then(()=>storage('put',data,autoKey)).then(()=>{
+ const writing=autoChain=autoChain.then(()=>storage('put',data,autoKey)).then(()=>{
+  if(!autoTimer&&autoChain===writing){
+   $('#saveFeedback').textContent='✓ Сохранено на этом устройстве';
+   markSuccess($('#saveFeedback'))
+  }
   $('#autosaveNote').textContent='';embedded.resume(true)
- }).catch(()=>{$('#autosaveNote').textContent='Не удалось сохранить черновик. Проверь свободное место.'});
+ }).catch(()=>{$('#saveFeedback').textContent='';$('#autosaveNote').textContent='Не удалось сохранить черновик. Проверь свободное место.'});
  return autoChain
 }
 function clearAuto(){
  if(!autoKey)return;
  clearTimeout(autoTimer);autoTimer=0;
- embedded.resume(false);
+ $('#saveFeedback').textContent='';embedded.resume(false);
  autoChain=autoChain.then(()=>storage('delete',null,autoKey)).then(()=>{
   $('#autosaveNote').textContent='';embedded.resume(false)
  }).catch(()=>{$('#autosaveNote').textContent='Не удалось удалить автосохранение.'});
@@ -484,7 +596,7 @@ async function loadProject(key){
    images.push(row)
   }
   const stock=embedded?.restoreItems(s.items,s.idx);
-  stopPlayback();stopTurn();
+  clearEditingState();stopPlayback();stopTurn();
   for(let k=0;k<2;k++){
    art[k]=images[k];queues[k]=s.queues[k].slice();settings[k]=s.settings[k];positions[k]=s.positions[k]
   }
@@ -498,7 +610,7 @@ async function loadProject(key){
 }
 $('#restore').onclick=draftTask(async()=>{await loadProject('last');saveSoon()});
 $('#loadAuto').onclick=draftTask(()=>loadProject(autoKey));
-$('#forgetAuto').onclick=draftTask(async()=>{await clearAuto();await draftStatus()});
+$('#forgetAuto').onclick=draftTask(async()=>{if(confirm('Удалить автосохранение с этого устройства?')){await clearAuto();await draftStatus()}});
 if(autoKey){
  window.addEventListener('pagehide',flushAuto);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)flushAuto()});

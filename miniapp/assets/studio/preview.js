@@ -573,7 +573,7 @@ function showArtwork(){
  $('#spec').textContent='JPG, PNG · sRGB · до 1 ГБ на сторону. Рекомендуем от '+(editing?'3800 × 3800':'1300 × 1300')+' px'
 }
 all('#artButtons button').forEach((b,i)=>b.onclick=()=>{
- editing=i;artRequest++;$('#photoNote').textContent='';d.returnValue='';showArtwork();d.showModal();d.scrollTop=0
+ dismissUndo($('#artUndo'));editing=i;artRequest++;$('#photoNote').textContent='';d.returnValue='';showArtwork();d.showModal();d.scrollTop=0
 });
 function setArtwork(k,im){
  art[editing][k]=im;
@@ -592,4 +592,8 @@ all('.sw').forEach((b,i)=>b.onclick=()=>{
  paper=i;art[1].fill(null);kit=2;resetZoom();ui();saveSoon();d.close('sleeve')
 });
 $('#close').onclick=()=>d.close();
-$('#artDone').onclick=()=>d.close(editing?'sleeve':'label');
+$('#artDone').onclick=()=>{
+ const from=all('.facePick i')[side]?.getBoundingClientRect();
+ d.close(editing?'sleeve':'label');
+ if(!editing&&art[0][side])embedded?.animateProduct?.(stickers[side],from)
+};

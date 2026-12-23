@@ -65,9 +65,57 @@ for(const flip of [0,1]){
 }
 """)
 
+    def test_spillover_and_undo_respect_gaps_and_side_limits(self):
+        self.run_js(r"""
+const src=read('studio.js'),queues=[[{duration:658}],[{duration:654}]];
+const settings=[{gap:2},{gap:2}],positions=[0,0],rpm=45;
+const noop=()=>{},draw=noop,message=noop,markSuccess=noop,saveSoon=noop,cue=noop,stopPlayback=noop;
+const selected=()=>queues[0][positions[0]];
+function element(){return {
+ children:[],append(...items){this.children.push(...items)},setAttribute:noop,
+ replaceChildren(){this.children=[]},scrollIntoView:noop
+}}
+const document={createElement:element},panel=element(),undo=element();
+const $=s=>s==='#trackIssues'?panel:undo;
+let side=0,reading=false,askLink=false;
+eval(src.slice(src.indexOf('function dismissUndo'),src.indexOf('const speeds='))+
+ src.slice(src.indexOf('function clock('),src.indexOf('function selected('))+
+ src.slice(src.indexOf('const faceName='),src.indexOf('function timeLeft('))+
+ src.slice(src.indexOf('function trackButton('),src.indexOf('function moveTrack('))+
+ src.slice(src.indexOf('const trackIssues='),src.indexOf('function showMusic('))+
+ `function showMusic(){showIssues()}
+ const track={duration:5,file:{name:"test.wav"}};
+ trackIssues[0].push({name:track.file.name,track});
+ showIssues();
+ const buttons=()=>panel.children[0].children.slice(1).map(n=>n.textContent);
+ assert.deepEqual(buttons(),['×']); // Only fits B without its mandatory gap.
+ queues[1][0].duration=653;
+ showIssues();
+ assert.deepEqual(buttons(),['Добавить на B','×']);
+ const add=panel.children[0].children[1];
+ add.onclick();add.onclick();
+ assert.equal(queues[1].length,2);
+ assert.equal(sideSeconds(1),660);
+ assert.equal(trackIssues[0].length,0);
+ side=1;
+ removeTrack(1,track);
+ assert.equal(queues[1].length,1);
+ queues[1][0].duration=654;
+ undo.children[1].onclick();
+ assert.equal(queues[1].length,1);
+ queues[1][0].duration=653;
+ undo.children[1].onclick();
+ assert.deepEqual(queues[1].at(-1),track);
+ assert.ok(undo.hidden);
+ queues[0]=Array.from({length:30},()=>({duration:1}));
+ assert.match(trackProblem(0,track),/30/);
+ clearEditingState();`);
+""")
+
     def test_side_buttons_target_the_named_queue(self):
         self.run_js(r"""
 const src=read('studio.js'),queues=[[],[]],buttons=[0,1].map(k=>({dataset:{musicSide:String(k)}}));
+const trackIssues=[[],[]];
 let side=0,targetYaw=120,reading=false,opened=[],picked=[],value='';
 const tunes={showModal(){opened.push(side)}},stopTurn=()=>{},stopPlayback=()=>{};
 const rotate=yaw=>{side=yaw/180},showMusic=()=>{},message=()=>{},all=()=>buttons;

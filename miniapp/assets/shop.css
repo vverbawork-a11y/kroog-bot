@@ -445,8 +445,8 @@ header nav{width:100%;justify-content:space-between}
 #extraColors .mixRow:last-child{border-bottom:1px solid #4a151333}
 #form .mixRow{padding:7px 0;gap:6px}
 #form .mixRow input{width:50px;padding:7px 3px;font-size:16px}
-#form .mixRow button{padding:5px 10px;min-height:40px}
-#form #orderLogin{margin:2px 0 10px;min-height:36px}
+#form .mixRow button{padding:5px 10px;min-height:44px;min-width:44px}
+#form #orderLogin{margin:2px 0 10px;min-height:44px}
 .volumeNote{font-size:14px;line-height:1.35;margin:3px 0}
 .volumeNote p{margin:0;font:inherit}
 #profile .profileIntro,#mailDialog[open],#mailDialog #verification,#mailDialog #checkCode,#mailDialog #captchaBox{
@@ -533,7 +533,7 @@ header nav{width:100%;justify-content:space-between}
 :is(#pvzPicker,#ozMap,#buyerMap) .pvzLayer button.selected{background:#fc3e09}
 :is(#pvzPicker,#ozMap,#buyerMap) .pvzMap a{position:absolute;bottom:0;right:0;background:#fff;padding:3px 6px;margin:0;font-size:11px}
 .pvzZoom{position:absolute;top:10px;right:10px}
-:is(#pvzPicker,#ozMap,#buyerMap) .pvzZoom button{display:block;width:40px;height:40px;font-size:24px;padding:0;margin-bottom:4px}
+:is(#pvzPicker,#ozMap,#buyerMap) .pvzZoom button{display:block;width:44px;height:44px;font-size:24px;padding:0;margin-bottom:4px}
 .pvzList{max-height:210px;overflow:auto;overscroll-behavior:contain}
 :is(#pvzPicker,#ozMap,#buyerMap) .pvzList button{display:block;text-align:left;margin:6px 0}
 :is(#pvzPicker,#ozMap,#buyerMap) .pvzList small{margin:4px 0 0}
@@ -674,7 +674,39 @@ body:has(#studioDialog[open]){overflow:hidden}
 /* Let the translucent vinyl blend with the page's single ambient layer. */
 body[data-building]>main{z-index:auto}
 body[data-building]>header{z-index:2}
-#builderStep>#studioHost~*{position:relative}
+#builderStep>#studioHost~*:not(.orderDock){position:relative}
+#orderSteps{display:flex;align-items:center;justify-content:space-between;gap:8px;list-style:none;max-width:510px;margin:0 auto 18px;padding:0;font-size:14px;font-weight:500}
+#orderSteps li{display:flex;align-items:center;gap:6px;color:#705c61;white-space:nowrap}
+#orderSteps li:not(:first-child){flex:1}
+#orderSteps li:not(:first-child):before{content:"";height:1px;min-width:6px;flex:1;background:#4a151336}
+#orderSteps li[aria-current]{color:var(--kroog-burgundy)}
+#orderSteps li[aria-current]:after{content:"";width:7px;height:7px;background:#d94319;border-radius:50%}
+#orderSteps .done:after{content:"✓";color:#4a1513}
+@media(max-width:380px){#orderSteps{font-size:12px;gap:4px}#orderSteps li{gap:4px}}
+#form .orderDock{position:sticky;bottom:0;z-index:4;margin:8px auto 0;max-width:510px;display:grid;gap:6px;padding:8px 0 max(10px,env(safe-area-inset-bottom));isolation:isolate}
+.orderDock:before{content:"";position:absolute;inset:0 -12px;z-index:-1;background:var(--kroog-cream);border-radius:18px 18px 0 0;box-shadow:0 -6px 16px #281c300a}
+#form .orderDock .action,#form .orderDock #submit{margin:0;min-height:52px;padding:13px 10px;font-size:16px}
+#form .orderDock p{margin:0;line-height:1.35;text-align:center;overflow-wrap:anywhere;max-height:19svh;overflow:auto}
+#checkoutFix{min-height:44px;font-size:14px;line-height:1.25;color:var(--kroog-burgundy);background:none;border:0;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
+#checkoutFix:not([hidden]) + #submit{background:#6d4948}
+#form .text-back,#form .support-open,#form .consent-row,#form summary,#buyerMap .serviceTabs button{min-height:44px}
+#form summary{align-content:center}
+#form input,#form textarea,#form button,#form summary{scroll-margin-bottom:132px}
+.editOptions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.editOptions .text-back{margin:0 0 12px}
+#promoEntry label{display:block;font-size:14px;margin:12px 0 5px}
+#orderReview>section{min-width:0}
+#orderReview details{margin-top:6px}
+#orderReview summary{cursor:pointer;font-size:14px}
+#orderReview .sideActions{display:grid}
+#orderReview button{min-height:44px;line-height:1.3;font-size:14px;border:0;border-bottom:1px solid #4a151322;background:none;padding:6px 2px;font-weight:500}
+#orderReview ol{list-style:decimal;padding:0 0 0 22px;margin:4px 0 8px;text-align:left}
+#orderReview li{font-size:13px;line-height:1.35;overflow-wrap:anywhere;margin-bottom:8px}
+#orderReview time{display:block;font-variant-numeric:tabular-nums;color:#695055}
+@media(prefers-reduced-motion:no-preference){.acknowledged{animation:acknowledge .18s ease-out}}
+@keyframes acknowledge{from{transform:translateY(2px);opacity:.6}}
+#buyerMap .pvzHelp{font-weight:500;margin-block:6px}
+#buyerMap .mapLabel{display:block;margin:10px 0 6px;font-size:14px}
 #checkoutStep{margin:0;padding:0;border:none;min-width:0}
 #builderStep{max-width:510px;margin:0 auto}
 #studioHost{position:relative;min-width:0}
@@ -691,8 +723,7 @@ body[data-building]>header{z-index:2}
 #buildStatus:empty{display:none}
 #buildStatus{margin:14px 0;text-align:center}
 #orderRecap{line-height:1.55;white-space:pre-line}
-#builderStep #addColor,#builderStep #toDelivery{display:block;width:100%;margin:4px 0;min-height:50px}
-#builderStep #addColor:not([hidden]) + #toDelivery{margin-top:10px}
+#builderStep #addColor{display:block;width:100%;margin:4px 0;min-height:52px;padding:13px 10px}
 
 /* The highlight is transparent to taps. The tip is the only interactive overlay. */
 #checkoutNav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}

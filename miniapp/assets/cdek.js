@@ -66,6 +66,11 @@ function setupPickup(id,d){
   const geoStatus=part(panel,"small",""),loading=part(panel,"small","");
   geoStatus.role=loading.role="status";
   const message=part(panel,"small","");message.role="status";
+  const wider=btn(panel,"Расширить поиск по всем службам",()=>{
+    clearTimeout(timer);search.value="";searchCenter=false;
+    z=Math.max(5,z-1);tabs.all.click();
+  });
+  wider.className="pvzHelp";wider.hidden=true;
   const map=part(panel,"div","");map.className="pvzMap";map.hidden=true;
   const layer=part(map,"div","");layer.className="pvzLayer";
   const credit=part(map,"a","© OpenStreetMap contributors");
@@ -113,6 +118,8 @@ function setupPickup(id,d){
     const hint=part(panel,"small",enabled("postal")?"Для поиска отделений Почта получает округлённые координаты центра карты.":"Выберите пункт на карте или введите адрес.");
     panel.insertBefore(hint,near);
   }
+  const heading=part(panel,"label",combined?"Адрес для поиска":postal?"Индекс отделения":"Поиск пункта выдачи");
+  heading.className="mapLabel";heading.htmlFor=search.id=root.id+"Search";panel.insertBefore(heading,search);
   function report(k,text){
     hints[k]=text;loading.textContent=Object.values(hints).filter(Boolean).join(" · ");
   }
@@ -376,6 +383,11 @@ function setupPickup(id,d){
       const marker=btn(layer,"",()=>select(p));marker.className=p===chosen?"selected":"";
       if(combined){marker.dataset.service=p.service;marker.textContent={cdek:"С",ozon:"O",postal:"П"}[p.service];}
       marker.setAttribute("aria-label",title(p));position(marker,a,b);marks.push([a,b]);
+    }
+    if(combined){
+      const empty=!marks.length&&!loading.textContent&&!chosen;
+      wider.hidden=!empty;
+      if(empty)message.textContent=search.value.trim()?"Здесь нет пунктов по этому адресу. Уточните улицу или расширьте поиск.":"Пунктов поблизости нет. Сдвиньте карту или расширьте поиск.";
     }
     for(const {p} of nearest){
       const row=btn(list,title(p),()=>select(p));
