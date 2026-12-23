@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-23-100">
+<meta name="kroog-release" content="2026-12-23-101">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,11 +49,11 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=100">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=101">
 
 
 <script defer src="/assets/cdek.js?v=94"></script>
-<script defer src="/assets/shop.js?v=100"></script>
+<script defer src="/assets/shop.js?v=101"></script>
 <script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -363,10 +363,31 @@ window.kroogTimer=setTimeout(()=>{
 <details name="warehouse" id="stockSettings"><summary>Настройки</summary>
 <details id="backupManager" class="promo-manager" hidden>
 <summary>Резервные копии</summary>
-<p class="help">Автоматически каждые 6 часов. Копии за последние сутки сохраняются все, затем по одной в день до 7 дней. Вручную можно хранить ещё 3 копии до 7 дней.</p>
+<p class="help">На сервере «Круга» копии создаются каждые 6 часов. Копии за последние сутки сохраняются все, затем по одной в день до 7 дней. Вручную можно хранить ещё 3 копии до 7 дней.</p>
 <p class="help">Скачайте архив на отдельный диск. Для восстановления нужен исходный KROOG_WEB_SECRET. Храните его отдельно. Проверка открывает копию в отдельной папке и не меняет магазин.</p>
 <div class="batch-actions"><button type="button" id="backupCreate">Создать копию</button><button type="button" id="backupRefresh">Обновить</button></div>
 <p class="help" id="backupState" role="status"></p>
+<section id="cloudBackup" aria-labelledby="cloudTitle">
+<h3 id="cloudTitle">Яндекс Облако</h3>
+<p class="help" id="cloudState" role="status">Проверяем подключение…</p>
+<div class="batch-actions" id="cloudActions" hidden>
+<button type="button" id="cloudNow">Выгрузить сейчас</button>
+<button type="button" id="cloudOff">Отключить</button>
+</div>
+<details id="cloudEditor">
+<summary id="cloudToggle">Подключить облако</summary>
+<p class="help">Создайте отдельный закрытый бакет в российском регионе Yandex Object Storage. Выберите стандартное хранение без версионирования. Установите удаление объектов с префиксом kroog/ через 7 дней.</p>
+<p class="help">Назначьте отдельному сервисному аккаунту роль storage.uploader только на этот бакет. Создайте статический ключ доступа. Пароль Яндекса здесь не нужен.</p>
+<form id="cloudForm" autocomplete="off">
+<label class="contact">Имя бакета<input id="cloudBucket" required minlength="3" maxlength="63" pattern="[a-z0-9][a-z0-9\-]{1,61}[a-z0-9]" placeholder="Латиница, цифры и дефис" autocapitalize="off" spellcheck="false"></label>
+<label class="contact">Идентификатор ключа<input id="cloudAccess" type="password" required minlength="12" maxlength="128" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<label class="contact">Секретный ключ<input id="cloudSecret" type="password" required minlength="16" maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+<p class="help">Сервер отправит зашифрованную копию заказов и макетов сейчас, затем раз в день. Для проверки он скачает каждый архив обратно. Сверх бесплатного объёма Яндекс берёт плату за хранение, запросы и трафик.</p>
+<button type="submit" id="cloudConnect" disabled>Подключить и отправить копию</button>
+</form>
+</details>
+</section>
+<h3>Копии на сервере</h3>
 <div id="backupList"></div>
 </details>
 <details id="cdekManager" class="promo-manager" hidden>

@@ -24,3 +24,5 @@ __pycache__/
 .kroog-*.enc
 data/
 miniapp/assets/previews/
+.kroog-backups/
+*.kroog

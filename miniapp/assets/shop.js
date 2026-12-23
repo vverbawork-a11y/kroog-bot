@@ -26,7 +26,7 @@ function display(panel) {
   delete $("receipt").dataset.manager;
   $("otherActions").open=false;$("otherActions").hidden=true;$("parcelEditor").open=false;
   if(panel!=="shop")orderGuide.stop();
-  if(panel!=="inventory"){$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
+  if(panel!=="inventory"){$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
@@ -2988,31 +2988,80 @@ window.addEventListener("pagehide",clearPostalKeys);
     }catch(e){note.textContent=e.message;}
     finally{b.disabled=false;}
   }
-  async function refresh(op="list",name){
+  const cloud=$("cloudState"),editor=$("cloudEditor"),form=$("cloudForm");
+  function date(stamp){
+    return new Date(stamp*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК";
+  }
+  function lock(value){
+    for(const id of ["backupCreate","cloudConnect","cloudNow","cloudOff"])$(id).disabled=value;
+    for(const button of list.querySelectorAll("[data-check]"))button.disabled=value;
+  }
+  function report(c){
+    $("cloudActions").hidden=!c.connected;
+    $("cloudToggle").textContent=c.connected?"Изменить подключение":"Подключить облако";
+    const current=c.connected?
+      c.bucket+" · копия от "+date(c.stamp)+" · "+(c.size/1048576).toFixed(1)+" МБ. Проверена "+date(c.verified)+".":
+      "Вторая копия пока не подключена.";
+    const warning=c.error||(c.connected&&!c.healthy?"Копия устарела. Проверьте подключение.":"");
+    cloud.toggleAttribute("data-warning",!!warning&&!c.busy);
+    cloud.textContent=c.busy?"Проверяем бакет, выгружаем и сверяем архив…":
+      [current,warning,c.connected?"Выгрузка раз в день с сервера.":""].filter(Boolean).join(" ");
+  }
+  async function refresh(op="list",name,fields={}){
     clearTimeout(timer);
     const id=++seq;
-    $("backupCreate").disabled=true;
-    note.textContent="Проверяем состояние…";
+    lock(true);
+    const remote=op.startsWith("cloud-");
+    const message=remote?cloud:note;
+    message.textContent="Проверяем состояние…";
     try{
-      const r=await api("backups",{op,name});
+      const r=await api("backups",{op,name,...fields});
       if(id!==seq||!panel.open)return;
       note.textContent=r.busy?"Идёт создание или проверка копии…":
-        [r.message,r.healthy?"Автоматическое копирование работает.":"Свежая автоматическая копия пока не подтверждена."].filter(Boolean).join(" ");
-      $("backupCreate").disabled=r.busy;
+        [r.message,r.healthy?"На сервере есть свежая автоматическая копия.":"Свежая автоматическая копия пока не подтверждена."].filter(Boolean).join(" ");
+      if(op==="cloud-connect"||op==="cloud-off")editor.open=false;
+      report(r.cloud||{});
       list.replaceChildren();
       for(const entry of r.items){
         const row=part(list,"div","");row.className="batch-row";
-        const date=new Date(entry.stamp*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"});
-        part(row,"small",date+" МСК · "+(entry.name.startsWith("auto-")?"Авто":"Вручную")+" · "+(entry.size/1048576).toFixed(1)+" МБ");
+        part(row,"small",date(entry.stamp)+" · "+(entry.name.startsWith("auto-")?"Авто":"Вручную")+" · "+(entry.size/1048576).toFixed(1)+" МБ");
         const save=button("Скачать",()=>download(entry,save));
         const test=button("Проверить восстановление",()=>refresh("verify",entry.name));
-        test.disabled=r.busy;
+        test.dataset.check="";
         row.append(save,test);
       }
-      if(r.busy)timer=setTimeout(()=>refresh(),5000);
-    }catch(e){if(id===seq)note.textContent=e.message;}
+      const pending=!!(r.busy||r.cloud?.busy);
+      lock(pending);
+      if(pending)timer=setTimeout(()=>refresh(),5000);
+    }catch(e){
+      if(id!==seq)return;
+      message.textContent=e.message;
+      if(remote)cloud.setAttribute("data-warning","");
+      else cloud.textContent="Обновите список, чтобы проверить облако.";
+      lock(false);
+    }
   }
-  panel.ontoggle=()=>{if(panel.open)refresh();else{clearTimeout(timer);seq++;}};
+  function clearCloud(){
+    form.reset();
+    $("cloudAccess").value=$("cloudSecret").value="";
+  }
+  panel.ontoggle=()=>{
+    if(panel.open)refresh();
+    else{clearTimeout(timer);seq++;editor.open=false;clearCloud();}
+  };
+  editor.ontoggle=()=>{if(!editor.open)clearCloud();};
+  window.addEventListener("pagehide",clearCloud);
+  form.onsubmit=e=>{
+    e.preventDefault();
+    if($("cloudConnect").disabled)return;
+    const fields={bucket:$("cloudBucket").value.trim(),access:$("cloudAccess").value.trim(),secret:$("cloudSecret").value.trim()};
+    clearCloud();
+    refresh("cloud-connect",undefined,fields);
+  };
+  $("cloudNow").onclick=()=>refresh("cloud-now");
+  $("cloudOff").onclick=()=>{
+    if(confirm("Отключить выгрузку и убрать ключ с сервера? Уже загруженные копии останутся до удаления по правилу бакета."))refresh("cloud-off");
+  };
   $("backupCreate").onclick=()=>refresh("create");
   $("backupRefresh").onclick=()=>refresh();
 })();

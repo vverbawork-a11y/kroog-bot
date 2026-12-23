@@ -11,3 +11,6 @@ venv
 data
 .kroog-autodeploy
 miniapp/assets/previews
+.kroog-backups/
+*.kroog
+**/.kroog-*.enc

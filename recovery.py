@@ -304,8 +304,9 @@ async def run(manual=False, verify=None):
     try:
         secret=os.environ["KROOG_WEB_SECRET"].encode()
         if verify is None:
-            await asyncio.to_thread(create,Path(database.DB_PATH),ROOT,secret,manual)
+            archive=await asyncio.to_thread(create,Path(database.DB_PATH),ROOT,secret,manual)
             _failed=False
+            return archive
         else:
             if shutil.disk_usage(base()).free<verify.stat().st_size*3+256*MB:
                 raise OSError("Backup disk reserve")
@@ -320,6 +321,7 @@ async def run(manual=False, verify=None):
 
 
 async def worker(app):
+    import offsite
     async def loop():
         started=time.time()
         await asyncio.sleep(10)
@@ -336,6 +338,10 @@ async def worker(app):
                     await run()
             except Exception as exc:
                 logging.error("Backup scheduler failed (%s)",type(exc).__name__)
+            try:
+                offsite.tick()
+            except Exception as exc:
+                logging.warning("Cloud backup scheduler failed (%s)", type(exc).__name__)
             await asyncio.sleep(300)
     task=asyncio.create_task(loop())
     yield
@@ -353,6 +359,7 @@ _last_check=None
 async def handle(request):
     from aiohttp import web
     import shop
+    import offsite
     global _task,_last_manual,_last_check
     shop.admin(request)
     data=await shop.payload(request)
@@ -364,9 +371,13 @@ async def handle(request):
     if op=="download":
         return web.FileResponse(selected,headers={"Content-Disposition":f'attachment; filename="{selected.name}"',
                     "Content-Type":"application/octet-stream","Cache-Control":"private, no-store"})
-    if op in ("create","verify"):
-        if _busy or _task and not _task.done():
+    cloud_op = op in ("cloud-connect", "cloud-now", "cloud-off")
+    if cloud_op or op in ("create","verify"):
+        if _busy or _task and not _task.done() or offsite.busy():
             raise web.HTTPConflict(text="Дождитесь завершения текущей проверки.")
+    if cloud_op:
+        offsite.request(op, data)
+    elif op in ("create","verify"):
         if op=="create":
             if time.monotonic()-_last_manual<60 and _last_manual:
                 raise web.HTTPTooManyRequests(text="Новую копию можно создать через минуту.")
@@ -380,7 +391,8 @@ async def handle(request):
     elif op!="list":
         raise web.HTTPBadRequest()
     return web.json_response({"items":[dict(name=p.name,stamp=t,size=p.stat().st_size) for t,p in files],
-            "busy":_busy or bool(_task and not _task.done()),"message":_last_check,"healthy":healthy()})
+            "busy":_busy or bool(_task and not _task.done()),"message":_last_check,"healthy":healthy(),
+            "cloud":offsite.status()},headers={"Cache-Control":"private, no-store"})
 
 
 if __name__=="__main__":

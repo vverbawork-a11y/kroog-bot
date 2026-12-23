@@ -252,6 +252,34 @@ window.addEventListener("load",async()=>{
 });
 """,owner=True)
 
+    def test_backup_editor(self):
+        self.run_shop(r"""
+const originalFetch=window.fetch;
+let connected=false;
+window.fetch=async(url,opts)=>{
+ if(url!=="/api/backups")return originalFetch(url,opts);
+ const data=JSON.parse(opts.body);
+ if(data.op==="cloud-connect")connected=data.bucket==="test-vault"&&data.access==="test-access-id"&&data.secret==="test-value-not-real";
+ return Response.json({busy:false,healthy:true,items:[],cloud:{connected,bucket:"test-vault",stamp:1798012800,verified:1798012900,healthy:true,size:1024}});
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id);
+ const report=t=>fetch("/result",{method:"POST",body:t});
+ async function until(fn){for(let i=0;i<160;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error("timeout "+fn)}
+ try{
+   await until(()=>!el("boot")&&!el("inventory").hidden);
+   el("stockSettings").open=true;el("backupManager").open=true;
+   await until(()=>el("cloudState").textContent.includes("пока не подключена"));
+   el("cloudEditor").open=true;
+   el("cloudBucket").value="test-vault";el("cloudAccess").value="test-access-id";el("cloudSecret").value="test-value-not-real";
+   el("cloudConnect").click();
+   await until(()=>connected&&!el("cloudActions").hidden&&el("cloudState").textContent.includes("Проверена"));
+   if(el("cloudAccess").value||el("cloudSecret").value||el("cloudEditor").open)throw Error("credentials retained");
+   report("ok");
+ }catch(e){report(String(e))}
+});
+""",owner=True)
+
     def test_cdek_settings(self):
         self.run_shop(r"""
 const originalFetch=window.fetch;

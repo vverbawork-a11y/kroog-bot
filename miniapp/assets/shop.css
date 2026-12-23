@@ -779,3 +779,10 @@ header .support-open + #profileNav{margin-left:0}
   .order-downloads button span[aria-hidden]{width:23px;height:23px}
   header .support-open{font-size:13px;padding:6px 9px}
 }
+#cloudBackup{margin-block:16px;padding-block:12px;border-block:1px solid #4a15132b;overflow-wrap:anywhere}
+#cloudBackup h3,#backupManager>h3{font-size:1rem;margin:4px 0 8px}
+#cloudBackup .contact{display:grid;gap:6px;margin-block:12px}
+#cloudBackup input{box-sizing:border-box;width:100%;min-width:0;font-size:16px}
+#cloudConnect{width:100%}
+#cloudState[data-warning]{font-weight:600;color:var(--kroog-wine,#681b18)}
+#cloudActions[hidden]{display:none}
