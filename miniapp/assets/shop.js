@@ -1403,6 +1403,7 @@ async function submitOrder(payload){
     const form=new FormData();
     form.append("payload",JSON.stringify(data));
     for(const [key,file] of files)form.append(key,file,file.name);
+    $("orderStatus").textContent=files.length===1?"Загружаем «"+files[0][1].name+"»…":"Загружаем файлы · "+files.length+"…";
     try{return await api("orders",form);}
     catch(e){if(e.status!==413)throw e;}
   }
@@ -1416,10 +1417,11 @@ async function submitOrder(payload){
     if(!file.size)throw Error("Пустой файл «"+file.name+"». Замените его в конструкторе.");
     upload.files[key]={name:file.name,size:file.size,type:file.type};
   }
-  const progress=(key,file)=>{
+  const progress=(key,file,retrying=false)=>{
     const show=n=>(n/1048576).toLocaleString("ru-RU",{maximumFractionDigits:1});
     const bytes=t.positions[key]||0;
-    $("orderStatus").textContent=file.name+" · "+Math.floor(bytes*100/file.size)+"% · Всего "+show(t.sent)+" из "+show(total)+" МБ";
+    const status=file.name+" · "+Math.floor(bytes*100/file.size)+"% · Всего "+show(t.sent)+" из "+show(total)+" МБ";
+    $("orderStatus").textContent=retrying?"Связь прервалась. Повторяем загрузку… "+status:status;
   };
   for(const [key,file] of files){
     progress(key,file);
@@ -1433,7 +1435,7 @@ async function submitOrder(payload){
         catch(e){
           if(e.status===409)delete design.transfer;
           if((e.status&&e.status<500)||e.status===507||attempt>=3)throw e;
-          $("orderStatus").textContent="Связь прервалась. Продолжаем загрузку с "+Math.floor(t.sent*100/total)+"%…";
+          progress(key,file,true);
           await new Promise(resolve=>setTimeout(resolve,750*2**attempt));
         }
       }

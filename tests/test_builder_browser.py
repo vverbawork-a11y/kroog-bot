@@ -154,7 +154,9 @@ window.addEventListener('load',async()=>{
     check(args.body.size<=768*1024,'large part');
     const offset=Number(args.headers['X-Upload-Offset']);
     if(retry){retry=false;throw new TypeError('response lost')}
-    check(el('orderStatus').textContent.includes('a.png'),'file progress');
+    const progress=el('orderStatus').textContent;
+    check(progress.includes('a.png')&&progress.includes(Math.floor(offset*100/raw.length)+'%'),'file progress');
+    if(!offset)check(progress.includes('Повторяем'),'retry progress');
     parts.push({offset,bytes:new Uint8Array(await args.body.arrayBuffer())});
     return Response.json({offset:offset+args.body.size})
    }

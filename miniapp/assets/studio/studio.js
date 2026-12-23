@@ -37,7 +37,7 @@ speeds.forEach((b,j)=>b.onclick=()=>{
   $('#speedNote').textContent='На стороне '+faceName(full)+' уже '+clock(sideSeconds(full))+'. Для '+b.textContent+' нужно убрать '+clock(sideSeconds(full)-sideLimit(next))+'.';
   return
  }
- rpm=next;refreshSpeed();saveSoon();if(running)drive(true);$('#speed').close()
+ rpm=next;refreshSpeed();musicBadge();saveSoon();if(running)drive(true);$('#speed').close()
 });
 $('#rate').onclick=()=>{$('#speedNote').textContent='';$('#speed').showModal()};
 // Keep the source file and the exact crop. Only the preview is downsampled.
@@ -356,7 +356,7 @@ function showIssues(){
     }).disabled=reading
    }
   }
-  trackButton(row,'×',()=>{drop();showIssues();musicBadge()},'Закрыть сообщение о файле '+issue.name);
+  trackButton(row,'×',()=>{drop();showIssues();musicBadge();if(!reading)message('')},'Закрыть сообщение о файле '+issue.name);
   panel.append(row)
  }
 }
