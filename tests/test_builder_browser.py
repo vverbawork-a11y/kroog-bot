@@ -191,6 +191,34 @@ class BuilderBrowserTest(unittest.TestCase):
     def test_artwork_audio_and_recovery(self):
         self.run_shop(TEST, second_color=True)
 
+    def test_catalog_and_faq_on_narrow_screen(self):
+        self.run_shop(r"""
+window.addEventListener('load',async()=>{
+ const el=id=>document.getElementById(id);
+ const result=t=>fetch('/result',{method:'POST',body:t});
+ const check=(value,what)=>{if(!value)throw Error(what)};
+ const fits=()=>document.documentElement.scrollWidth<=innerWidth+1;
+ async function until(fn){for(let i=0;i<120;i++){if(fn())return;await new Promise(r=>setTimeout(r,60))}throw Error('timeout '+fn)}
+ try{
+  await until(()=>!el('boot'));
+  const tiles=[...document.querySelectorAll('#colors .tile-media')].map(t=>t.getBoundingClientRect());
+  check(tiles.length>=2&&tiles[0].width>0&&Math.abs(tiles[0].width-tiles[0].height)<2,'disc proportions');
+  check(fits()&&Math.abs(tiles[0].top-tiles[1].top)<2,'catalogue width');
+  el('faqNav').click();
+  const questions=el('faq').querySelectorAll('details');
+  check(questions.length===9&&!questions[0].open,'questions');
+  questions[0].querySelector('summary').click();
+  check(questions[0].open&&fits(),'answer width');
+  el('shopNav').click();
+  document.querySelector('.tile[data-id="1"]').click();
+  await until(()=>!el('toDelivery').disabled);
+  el('rpmFaqLink').click();
+  check(!el('faq').hidden&&el('faqSpeed').querySelector('details').open,'speed answer');
+  result('ok')
+ }catch(e){result(String(e))}
+});
+""", width=350, second_color=True)
+
     def test_desktop_checkout_navigation(self):
         self.run_shop(r"""
 window.addEventListener('load',async()=>{

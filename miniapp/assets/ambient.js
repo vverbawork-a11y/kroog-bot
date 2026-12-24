@@ -2,13 +2,20 @@
 function startBackground() {
   const backdrop = document.getElementById("ambientBg");
   const video = document.getElementById("ambientVideo");
-  if (!backdrop || !video || backdrop.dataset.started) return;
+  if (!backdrop || !video) return;
+  if (backdrop.dataset.started) {
+    backdrop.dispatchEvent(new Event("studiochange"));
+    return;
+  }
   backdrop.dataset.started = "true";
   const motion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   const fallback = () => backdrop.classList.remove("is-playing");
   let pending = false;
   const play = () => {
-    if (motion?.matches || navigator.connection?.saveData || document.hidden || pending) return;
+    if (!document.body.dataset.building || motion?.matches || navigator.connection?.saveData || document.hidden) {
+      video.pause(); fallback(); return;
+    }
+    if (pending || !video.paused) return;
     video.muted = true;
     video.defaultMuted = true;
     video.playsInline = true;
@@ -18,6 +25,7 @@ function startBackground() {
       Promise.resolve(video.play()).catch(fallback).finally(() => { pending = false; });
     } catch (_) { pending = false; fallback(); }
   };
+  backdrop.addEventListener("studiochange",play);
   video.addEventListener("playing", () => {
     if (!video.paused && !motion?.matches && !document.hidden) backdrop.classList.add("is-playing");
   });

@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-23-103">
+<meta name="kroog-release" content="2026-12-25-104">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -43,18 +43,18 @@ window.kroogTimer=setTimeout(()=>{
 </script>
 </head>
 <body data-order-base="0">
-<div id="boot" role="status" style="position:fixed;inset:0;z-index:9999;display:grid;place-content:center;text-align:center;padding:24px;background:#fcfaf5;color:#4a1513">
+<div id="boot" role="status" style="position:fixed;inset:0;z-index:9999;display:grid;place-content:center;text-align:center;padding:24px;background:#fff;color:#4a1513">
 <strong>KROOG</strong><p id="bootText">Открываем магазин…</p>
 <button id="bootRetry" hidden type="button" onclick="kroogRetry()" style="background:#e2ddfe;border:0;border-radius:12px;padding:14px">Повторить загрузку</button>
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=103">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=104">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
-<script defer src="/assets/shop.js?v=103"></script>
-<script async src="/assets/ambient.js?v=92" onload="if(window.kroogStarted)startBackground()"></script>
+<script defer src="/assets/shop.js?v=104"></script>
+<script async src="/assets/ambient.js?v=104" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
@@ -62,11 +62,11 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 <header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button type="button" class="support-open">Поддержка</button><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
-<button type="button" class="action" id="refreshShop" hidden>Доступна новая версия · Обновить</button>
+<button type="button" class="action" id="refreshShop" hidden>Обновить магазин</button>
 <section id="shop">
-<h1 class="rule" id="colorHeading"><span>Заказ</span><span>12″</span></h1><button id="resumeBuild" class="action" type="button" hidden>Продолжить черновик</button><div id="stockHint" class="stock-intro"><p class="help">Цена указана за пластинку с базовой комплектацией.</p>
+<div class="catalog-heading"><h1 class="rule" id="colorHeading"><span>Заказ</span><span>12″</span></h1><button id="resumeBuild" class="action" type="button" hidden>Продолжить черновик</button></div><div id="stockHint" class="stock-intro">
 <details class="package-details">
-<summary>Базовая комплектация</summary>
+<summary>Что входит в цену пластинки</summary>
 <ul>
 <li>Пластинка выбранного цвета</li>
 <li>Белая центральная этикетка пластинки</li>
@@ -91,7 +91,7 @@ window.kroogTimer=setTimeout(()=>{
 <p>Цветная печать яблока с вашим дизайном<br><b id="labelPrice"></b><br>Яблоком называют центральную этикетку пластинки.</p>
 <p>Цветная печать конверта с вашим дизайном<br><b id="sleevePrice"></b></p>
 <p>От 10 шт. скидка 5%, от 25 шт. — 10%.</p>
-<p id="rpmTime">Обе скорости доступны в конструкторе.<br>33⅓ RPM · До 16 минут на сторону<br><b>Подходит для <i>альбомов</i></b><br>45 RPM · До 11 минут на сторону<br><b>Подходит для <i>синглов</i></b></p>
+<p id="rpmTime">Обе скорости доступны в конструкторе.<br><b>33⅓ RPM</b> для альбомов. До 16 минут на сторону.<br><b>45 RPM</b> для синглов. До 11 минут на сторону.</p>
 <button type="button" id="rpmFaqLink" class="rpm-faq-link">Подробнее о скоростях</button>
 </div></details></div>
 <input type="checkbox" id="sleeve" hidden><input type="checkbox" id="label" hidden>
@@ -143,8 +143,8 @@ window.kroogTimer=setTimeout(()=>{
 <label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
 <textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentCount"></textarea></label>
 <div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-23-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
-<p class="consent-links"><a href="/offer">Публичная оферта · Доставка и возврат</a></p></div>
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
+<p class="consent-links"><a href="/offer">Оферта, доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p>
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">Изготовление и доставка оплачиваются вместе после согласования заказа.</p>
@@ -164,7 +164,7 @@ window.kroogTimer=setTimeout(()=>{
   <p>Сейчас заготовок этого цвета нет. Когда цвет появится, мы отправим одно уведомление. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-23-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-23-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -209,52 +209,50 @@ window.kroogTimer=setTimeout(()=>{
 <h1 id="faqTitle">FAQ</h1>
 <div class="faq-list">
 <article class="faq-item">
-<h2>1. Чем наши пластинки отличаются от обычного винила?</h2>
-<p>Мы используем технологию <strong>Lathe Cut (прямой рез)</strong> — звуковая дорожка нарезается непосредственно на заготовку с помощью алмазного резца.</p>
-<p>В отличие от заводского прессования, где минимальный тираж обычно начинается от 100–200 экземпляров, у нас можно заказать даже одну пластинку. Каждый экземпляр нарезается вручную, в реальном времени, под контролем мастера.</p>
-</article>
+<details><summary><h2>Как вы делаете пластинки?</h2></summary>
+<p>Каждую пластинку мы нарезаем по отдельности. Пока играет музыка, алмазный резец прорезает звуковую дорожку на заготовке. Эта технология называется <strong>Lathe Cut (прямой рез)</strong>.</p>
+<p>Для этого не нужна матрица, поэтому можно заказать даже один экземпляр.</p>
+</details></article>
 <article class="faq-item">
-<h2>2. Насколько хорошее качество звука?</h2>
-<p>Наши пластинки звучат очень близко к цифровому оригиналу, а в некоторых случаях могут превосходить по качеству отдельные прессованные издания.</p>
-<p>Хотите убедиться самостоятельно? По запросу мы предоставим графики измерений и аудиосравнение цифрового оригинала с записью на пластинке, чтобы вы могли оценить результат ещё до оформления заказа.</p>
-</article>
+<details><summary><h2>Как будет звучать моя запись?</h2></summary>
+<p>Звучание зависит от исходного файла, длительности каждой стороны и скорости вращения.</p>
+<p>Если хотите услышать разницу до заказа, напишите нам. Пришлём цифровой оригинал и запись с пластинки для сравнения. По запросу покажем и графики измерений.</p>
+</details></article>
 <article class="faq-item">
-<h2>3. Как долго прослужит пластинка?</h2>
-<p>Наши пластинки предназначены для многократного прослушивания. Благодаря качественным материалам и при правильном обращении они могут служить долгие годы.</p>
-<p>Рекомендуем хранить пластинки вертикально, в защитных конвертах, избегать прикосновений к звуковым дорожкам и использовать проигрыватель с правильно настроенной иглой.</p>
-</article>
+<details><summary><h2>Как хранить пластинку?</h2></summary>
+<p>Храните пластинку вертикально в защитном конверте. Берите её за край и центральную этикетку, чтобы не касаться дорожек. Правильно настроенная игла поможет пластинке прослужить дольше.</p>
+</details></article>
 <article class="faq-item">
-<h2>4. Можно ли заказать цвет, которого сейчас нет в наличии?</h2>
-<p>Да. В нашем каталоге представлены как доступные цвета, так и те, которые временно отсутствуют на складе.</p>
-<p>Если интересующего вас цвета из каталога нет в наличии, нажмите на него и оставьте запрос. Когда цвет появится, вы получите уведомление по почте или в Telegram.</p>
-</article>
+<details><summary><h2>Можно ли заказать цвет, которого сейчас нет в наличии?</h2></summary>
+<p>Нажмите на нужный цвет в каталоге и оставьте запрос. Когда цвет появится, вы получите уведомление по почте или в Telegram.</p>
+</details></article>
 <article class="faq-item">
-<h2>5. Как оформить заказ и передать музыку?</h2>
+<details><summary><h2>Как оформить заказ и передать музыку?</h2></summary>
 <p>Выберите цвет, тираж и скорость. Добавьте треки кнопками «Музыка на A» и «Музыка на B». На музыку обеих сторон вместе доступно 2 ГБ. Если треки весят больше, укажите ссылку на папку с музыкой.</p>
 <p>На каждое яблоко и каждую сторону конверта можно загрузить по 1 ГБ. Изображения не занимают место для музыки. Мастерская получит исходные JPG и PNG целиком и напечатает выбранную область.</p>
 <p>Нажмите «К доставке», чтобы указать контакты и применить промокод.</p>
 <p>Передавайте музыку и изображения, на использование которых для изготовления тиража у вас есть права или разрешение правообладателя.</p><p>После оформления менеджер свяжется с вами для согласования деталей.</p>
-</article>
+</details></article>
 <article class="faq-item" id="faqProduction">
-<h2>6. Сколько времени занимает изготовление пластинки?</h2>
+<details><summary><h2>Сколько времени занимает изготовление пластинки?</h2></summary>
 <p>Срок изготовления — от 3 рабочих дней. Точную дату мы уточним при подтверждении заказа.</p>
 <p>Вы также можете выбрать опцию «Заказ вне очереди» (+25%). В этом случае сроки изготовления согласовываются индивидуально.</p>
-</article>
+</details></article>
 <article class="faq-item" id="faqSpeed">
-<h2>7. Чем отличаются скорости 33⅓ и 45 RPM?</h2>
+<details><summary><h2>Чем отличаются скорости 33⅓ и 45 RPM?</h2></summary>
 <p>На пластинке 12″ при 33⅓ RPM можно разместить до 16 минут музыки на сторону — это удобно для альбомов. При 45 RPM — до 11 минут на сторону; такой вариант часто выбирают для синглов и EP.</p>
 <p>Главное техническое различие — в линейной скорости движения звуковой дорожки относительно иглы. При 45 RPM она выше, что позволяет точнее передавать высокие частоты, особенно ближе к центру пластинки. Насколько эта разница заметна при домашнем прослушивании — вопрос открытый: многое зависит от самой записи и аудиосистемы.</p>
-</article>
+</details></article>
 <article class="faq-item">
-<h2>8. Как долго действует резерв заказа?</h2>
+<details><summary><h2>Как долго действует резерв заказа?</h2></summary>
 <p>От 1 до 3 пластинок — 24 часа, от 4 до 10 — 6 часов. Одновременно можно держать в резерве до 10 пластинок в двух заказах. Ограничение действует на весь тираж независимо от цветов. Отменить неоплаченный заказ можно в профиле.</p>
 <p>При превышении лимита оформляем заказ без резерва. Заготовки остаются в продаже до подтверждения оплаты. Если оплаты нет, через 24 часа такая заявка закроется.</p>
 <p>Если за 30 дней два резерва истекли без оплаты, следующий действует 3 часа. После трёх просрочек принимаем заказы без резерва. Успешная оплата восстанавливает обычные условия. Самостоятельные отмены за просрочку не считаются.</p>
-</article>
+</details></article>
 <article class="faq-item">
-<h2>9. Как мастерская использует данные?</h2>
+<details><summary><h2>Как мастерская использует данные?</h2></summary>
 <p>Мы используем только данные, необходимые для оформления заказа, связи и доставки, и храним их на сервере в России. Подробнее — в <a href="/privacy">политике обработки персональных данных</a>; по вопросам обработки данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать нам</a>.</p>
-</article>
+</details></article>
 </div>
 <div class="faq-contact">
 <p>Есть вопрос? Напишите менеджеру.</p>
@@ -263,7 +261,7 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 </section>
 <section id="about" hidden>
-<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p class="about-intro"><b><img class="inline-logo" src="/assets/kroog-logo.svg" alt="Круг" width="62"> — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней. Точную дату уточним при подтверждении заказа.</p><h2>Макеты для дизайнеров</h2><p>Для заказа достаточно загрузить фото в конструктор. Эти PDF пригодятся, если вы готовите макет самостоятельно.</p><div class="links"><a href="/templates/envelope/Макет_конверт.pdf?v=99" target="_blank">Конверт · PDF</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко») · PDF</a></div><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p><a href="/offer">Публичная оферта · Доставка и возврат</a></p><p>Верба Владимир Максимович<br>ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
+<h1>О нас</h1><figure class="about-photo"><img src="/assets/kroog-workshop.jpg" alt="Процесс нарезки виниловой пластинки в мастерской Круг" loading="lazy" referrerpolicy="no-referrer"></figure><div class="about-copy"><p class="about-intro"><b><img class="inline-logo" src="/assets/kroog-logo.svg" alt="Круг" width="62"> — мастерская виниловых пластинок на заказ.</b></p><p>Можно сделать одну пластинку для себя или небольшой тираж для релиза. Вы выбираете цвет пластинки, оформление конверта и яблок, а мы помогаем подготовить материалы к производству.</p><p>Изготовление — от 3 рабочих дней. Точную дату уточним при подтверждении заказа.</p><h2>Макеты для дизайнеров</h2><p>Для заказа достаточно загрузить фото в конструктор. Эти PDF пригодятся, если вы готовите макет самостоятельно.</p><div class="links"><a href="/templates/envelope/Макет_конверт.pdf?v=99" target="_blank">Конверт (PDF)</a><a href="/templates/label/Макет_яблоко.pdf" target="_blank">Этикетка («яблоко»), PDF</a></div><h2>Мы в сети</h2><div class="links"><a id="channel" hidden target="_blank" rel="noopener">Telegram</a><a href="https://instagram.com/kroogvinyl" target="_blank" rel="noopener">Instagram</a></div><div class="legal-info"><h2>Исполнитель и контакты</h2><p><a href="/offer">Оферта, доставка и возврат</a></p><p>Верба Владимир Максимович<br>ИНН 615422329003.</p><p>По вопросам заказа и обработки персональных данных можно <a href="https://t.me/othawords" target="_blank" rel="noopener">написать в Telegram</a>.</p></div></div></section>
 <section id="finance" hidden>
 <h1>Финансы</h1>
 <div id="finControls"></div>
@@ -482,7 +480,7 @@ window.kroogTimer=setTimeout(()=>{
 <label class="contact">Телефон<input id="deliveryPhone" type="tel" maxlength="32" required autocomplete="off" value="+7" placeholder="+7"></label>
 <label class="contact">Город<input id="deliveryCity" maxlength="100" required autocomplete="off"></label>
 <label class="contact">Адрес пункта выдачи СДЭК<input id="deliveryPickup" maxlength="250" required autocomplete="off"></label>
-<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> · <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input id="deliveryConsent" type="checkbox" required aria-describedby="deliveryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#delivery">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="deliveryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
 <button type="submit" class="action" id="deliverySubmit">Подтвердить данные доставки</button><p class="checkout-note" id="deliverySaved" role="status"></p></form></section>
 <section id="deliveryReceipt" hidden><h1>Данные доставки сохранены</h1><p id="deliveryReceiptOrder"></p><p>Менеджер получит уведомление, а заказ будет отправлен после подготовки.</p><div class="delivery-contact"><p>Остались вопросы?</p><a id="deliveryManagerLink" class="faq-contact-button" href="https://t.me/othawords" target="_blank" rel="noopener">Написать в Telegram</a> <a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a></div></section>
 <p role="status" aria-live="polite" id="status">Загружаем цвета…</p>

@@ -32,6 +32,7 @@ function syncBuilder(){
   if(show===!!document.body.dataset.building)return;
   if(show)document.body.dataset.building="1";
   else{delete document.body.dataset.building;builder?.pause();}
+  window.startBackground?.();
 }
 function display(panel) {
   if(panel!=="shop")rememberView();
@@ -580,7 +581,7 @@ function prices() {
   const raw = subtotal*pct/100;
   const discount = raw % 1 === 0.5 && Math.floor(raw)%2===0 ? Math.floor(raw):Math.round(raw);
   $("total").textContent = money(subtotal-discount);
-  $("toDelivery").textContent="К доставке · "+$("total").textContent;
+  actionAmount($("toDelivery"),"К доставке",$("total").textContent);
   $("priceBasis").textContent=priceBasis(qty,$("label").checked,$("sleeve").checked);
   $("discount").textContent = pct ? (promoWins ? "Промокод "+activePromo.code : "Скидка за тираж")+" "+pct+"% · −"+money(discount):"";
   if (activePromo) $("promoMessage").textContent = promoWins
@@ -656,8 +657,8 @@ async function load() {
   if (catalog.channel) { $("channel").href = catalog.channel; $("channel").hidden = false; }
   if (!$("contact").value) $("contact").value = catalog.contact;
   $("sleevePrice").textContent = "+"+money(catalog.sleeve)+" за экземпляр";
-  $("labelPrice").textContent = "Две стороны · +"+money(catalog.label)+" за экземпляр";
-  $("rushPrice").textContent = "+"+catalog.rush+"% · приоритет в очереди";
+  $("labelPrice").textContent = "За обе стороны +"+money(catalog.label)+" за экземпляр";
+  $("rushPrice").textContent = "+"+catalog.rush+"% за приоритет в очереди";
   const available = catalog.colors.filter(c=>c.stock>0);
   $("colors").replaceChildren();
   function makeTile(c, isAvailable) {
@@ -673,18 +674,19 @@ async function load() {
       pic.addEventListener("error",()=>{
         if (!pic.dataset.fallback) {
           pic.dataset.fallback="true";
+          pic.classList.remove("normalized");
           pic.src="/assets/supplier/"+filename;
         }
       });
-      pic.className="vinyl-photo";
-      pic.alt=c.name;
+      pic.className="vinyl-photo normalized";
+      pic.alt="";
       pic.loading="lazy";
       pic.decoding="async";
       pic.width=800;
       pic.height=800;
     } else if (c.photo) {
       pic=document.createElement("img");
-      pic.src=c.photo;pic.alt=c.name;pic.loading="lazy";pic.className="vinyl-photo";
+      pic.src=c.photo;pic.alt="";pic.loading="lazy";pic.className="vinyl-photo";
     } else {
       pic=document.createElement("span");
       pic.className="stock-empty";
@@ -695,12 +697,7 @@ async function load() {
     media.className="tile-media";
     if (pic.tagName === "IMG") media.classList.add("has-vinyl-photo");
     media.append(pic);
-    if (!isAvailable) {
-      const flag=document.createElement("span");
-      flag.className="stock-overlay";
-      flag.textContent=c.incoming ? "Скоро в наличии" : "Под заказ";
-      media.append(flag);
-    }
+
     const caption=document.createElement("span");
     const title=document.createElement("strong");
     const info=document.createElement("small");
@@ -708,10 +705,10 @@ async function load() {
     const priceLine=document.createElement("span");
     priceLine.className="caption-price";
     priceLine.textContent="от "+money(c.price);
-    info.textContent=isAvailable
-      ? "Доступно: "+c.stock+" шт."
-      : (c.incoming ? "Скоро в наличии" : "Под заказ");
-    info.append(priceLine);
+    const availability=document.createElement("span");
+    availability.textContent=isAvailable ? c.stock+" шт." : (c.incoming ? "Скоро в наличии" : "Под заказ");
+    if(isAvailable)availability.setAttribute("aria-label","В наличии "+c.stock+" шт.");
+    info.append(priceLine,availability);
     caption.append(title,info);tile.append(media,caption);
     return tile;
   }
@@ -1025,7 +1022,7 @@ const orderGuide=(()=>{
     step=Math.min(step,list.length-1);
     const [target,title,body]=list[step],building=$("checkoutStep").hidden;
     const set=(id,value)=>{if($(id).textContent.replaceAll("\u00a0"," ")!==value)$(id).textContent=value;};
-    set("guideCount",(building?"Пластинка":"Заказ")+" · "+(step+1)+" из "+list.length);
+    set("guideCount",(building?"Пластинка":"Заказ")+", "+(step+1)+" из "+list.length);
     set("guideTitle",title);set("guideText",body);
     $("guidePrev").hidden=!step;
     set("guideNext",step<list.length-1?"Далее":building?"К доставке":"Понятно");
@@ -1267,7 +1264,7 @@ function showReview(design){
   const section=document.createElement("section"),pair=document.createElement("figure");
   const heading=document.createElement("strong"),audio=document.createElement("small");
   heading.textContent="Сторона "+face;
-  audio.textContent=duration?(design.info.audio_link?"В макете · ":"Музыка · ")+duration:design.info.audio_link?"По ссылке":"Без музыки";
+  audio.textContent=duration?(design.info.audio_link?"В макете ":"Музыка ")+duration:design.info.audio_link?"По ссылке":"Без музыки";
   try{
    builder.reviewFace(k).forEach((canvas,i)=>{
     canvas.setAttribute("role","img");
@@ -1297,10 +1294,14 @@ function showReview(design){
   area.append(section)
  }
 }
+function actionAmount(button,label,amount){
+ button.textContent=label;
+ if(amount && amount!=="—")part(button,"span",amount);
+}
 function mirrorTotal(){
  const amount=$("total").textContent;
  $("reviewAmount").textContent=amount;
- if(!busy)$("submit").textContent="Оформить заказ"+(amount&&amount!=="—"?" · "+amount:"");
+ if(!busy)actionAmount($("submit"),"Оформить заказ",amount);
  refreshCheckout();
 }
 new MutationObserver(mirrorTotal).observe($("total"),{childList:true,subtree:true,characterData:true});
@@ -1359,10 +1360,10 @@ $("toDelivery").onclick=async()=>{
     prepared=design;requestId=null;$("orderStatus").textContent="";showReview(design);
     const music=Object.keys(design.tracks).length;
     $("orderRecap").textContent=[
-      lines().map(x=>catalog.colors.find(c=>c.id===x.color).name+" × "+x.quantity).join(", ")+" · "+(design.speed===45?"45":"33⅓")+" RPM",
-      Object.keys(design.files).map(k=>ARTWORK_NAMES[k]).join(" · "),
+      lines().map(x=>catalog.colors.find(c=>c.id===x.color).name+" × "+x.quantity).join(", ")+", "+(design.speed===45?"45":"33⅓")+" RPM",
+      Object.keys(design.files).map(k=>ARTWORK_NAMES[k]).join(", "),
       !design.files.sleeve_front&&!design.files.sleeve_back?(design.black?"Чёрный":"Белый")+" конверт с окном":"",
-      design.info.audio_link?"Музыка по ссылке":music?"Треков прикреплено · "+music:""
+      design.info.audio_link?"Музыка по ссылке":music?"Прикреплено треков: "+music:""
     ].filter(Boolean).join("\n");
     setStep(true);restoreView();
     if(!shopScroll.checkout&&(!website||catalog.email_verified))growFrom($("orderReview").querySelector("canvas"),from);
@@ -1612,7 +1613,7 @@ async function openStudio(order,quickPrint=null){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=103";
+    studioFrame.src="/assets/studio/index.html?v=104";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -1719,6 +1720,7 @@ function printFiles(o){
 
 $("rpmFaqLink").onclick=()=>{
   display("faq");
+  $("faqSpeed").querySelector("details").open=true;
   requestAnimationFrame(()=>$("faqSpeed").scrollIntoView({block:"start",behavior:"auto"}));
 };
 for(const opener of document.querySelectorAll(".support-open")){

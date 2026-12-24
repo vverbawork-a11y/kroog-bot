@@ -4,7 +4,7 @@
 body{
   margin:0;min-height:100vh;position:relative;isolation:isolate;
   padding-bottom:env(safe-area-inset-bottom);
-  background:var(--kroog-cream);color:var(--kroog-burgundy);
+  background:white;color:var(--kroog-burgundy);
   font:400 17px/1.42 var(--kroog-font),sans-serif;
   transition:background-color .5s ease;
 }
@@ -17,7 +17,7 @@ header,main{
 header{
   display:flex;align-items:center;justify-content:space-between;gap:var(--kroog-space-3);
   padding-top:var(--kroog-space-4);padding-bottom:var(--kroog-space-4);
-  background:var(--kroog-cream);border-bottom:1px solid #4a15132b;
+  background:transparent;
 }
 header img{height:auto}
 nav{display:flex;align-items:center;gap:var(--kroog-space-1)}
@@ -33,9 +33,17 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{
   outline:3px solid var(--kroog-orange);outline-offset:2px;
 }
 nav button{border:0;font-size:14px;padding:var(--kroog-space-2) var(--kroog-space-3)}
-nav button[aria-current=true]{background:var(--kroog-lilac)}
+header nav button{min-height:44px;border-radius:0;position:relative}
+header nav button[aria-current=true]{font-weight:500}
+header nav button[aria-current=true]::after{
+  content:"";position:absolute;bottom:4px;left:0;right:0;height:2px;background:var(--kroog-orange)
+}
+@media(hover:hover){
+  header nav button:hover,header .support-open:hover,.tile:hover strong{text-decoration:underline;text-underline-offset:4px}
+  header nav button[aria-current=true]:hover{text-decoration:none}
+}
 h1{
-  font-size:clamp(40px,8vw,64px);line-height:1;letter-spacing:-.055em;
+  font-size:clamp(40px,8vw,64px);line-height:1;letter-spacing:-.04em;
   font-weight:500;margin:0 0 var(--kroog-space-6);
 }
 h2,.total{font-size:23px;font-weight:500;letter-spacing:-.025em}
@@ -53,8 +61,15 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--kroog-space-3)}
 
 /* A small native disclosure keeps the catalogue focused on the records. */
-.stock-intro .help{margin-bottom:var(--kroog-space-2)}
-.stock-intro .package-details{margin-bottom:var(--kroog-space-6)}
+.catalog-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 12px}
+#colorHeading{margin:0;gap:.25em;justify-content:start}
+#resumeBuild:not([hidden]){width:auto;min-height:44px;padding:8px 0;margin:0;border-radius:0;background:none;color:inherit;font-size:14px;text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--kroog-orange)}
+.stock-intro .package-details{margin:0 0 12px;max-width:60ch}
+.stock-intro ul{margin:4px 0 24px}
+#shop .package-details summary{display:flex;align-items:center;gap:10px;min-height:44px;list-style:none}
+#shop .package-details summary:after,.faq-item summary:after{content:"+";font-size:20px;font-weight:400;line-height:1}
+#shop .package-details[open] summary:after,.faq-item details[open] summary:after{content:"−"}
+#shop .package-details summary::-webkit-details-marker,.faq-item summary::-webkit-details-marker{display:none}
 .package-details{font-size:14px;line-height:1.45;margin:0 0 var(--kroog-space-6)}
 .package-details summary{cursor:pointer;font-weight:500;width:fit-content;padding-block:var(--kroog-space-1)}
 .package-details summary:focus-visible{outline:3px solid var(--kroog-orange);outline-offset:2px;border-radius:var(--kroog-radius)}
@@ -92,47 +107,36 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:360px){#promoAdminForm{grid-template-columns:1fr}}
 
-/* Product cards keep photographs and captions together; no nested panels. */
+/* Catalogue. Only normalized previews have a fixed 40% disc radius.
+   Keep the supplier fallback uncropped if a preview cannot be loaded. */
+#colors{gap:26px clamp(14px,4vw,24px)}
 .tile{
-  min-width:0;align-self:stretch;display:flex;flex-direction:column;align-items:stretch;
-  justify-content:flex-start;padding:0;text-align:left;overflow:hidden;
-  background:#fff;border:1px solid transparent;border-radius:var(--kroog-radius);
+  min-width:0;display:flex;flex-direction:column;align-items:stretch;
+  padding:0;text-align:left;background:transparent;border:0;border-radius:0
 }
-.tile[aria-pressed=true]{border-color:var(--kroog-burgundy);background:var(--kroog-lilac)}
-.tile-media{
-  position:relative;display:block;flex:none;width:100%;height:auto;aspect-ratio:1/1;
-  margin:0;padding:0;overflow:hidden;line-height:0;
-  background:#f8f7f5;isolation:isolate;border-radius:var(--kroog-radius);
+.tile-media{display:grid;place-items:center;position:relative;aspect-ratio:1;width:100%;overflow:hidden}
+#colors .tile-media.has-vinyl-photo{background-image:none!important}
+.tile-media .vinyl-photo{width:100%;height:100%;object-fit:contain;border-radius:0;transform:none!important}
+#colors .vinyl-photo.normalized{
+  position:absolute;inset:-10%;width:120%;height:120%;max-width:none;clip-path:circle(40.6%)
 }
-.tile-media img{width:100%;height:100%;object-fit:cover;object-position:center}
-#colors .tile-media.has-vinyl-photo{background:#f8f7f5!important;background-image:none!important}
-/* Pre-generated previews already have a centered disc and 10% clear margin.
-   Preserve the original image geometry in desktop and Telegram WebViews. */
-#colors .tile-media.has-vinyl-photo .vinyl-photo{
-  position:absolute!important;inset:0!important;
-  display:block!important;width:100%!important;height:100%!important;
-  max-width:none!important;max-height:none!important;aspect-ratio:auto!important;
-  object-fit:fill!important;object-position:50% 50%!important;
-  background:transparent!important;transform:none!important;clip-path:none!important;
-  margin:0!important;padding:0!important;border:0!important;
-}
-.caption{padding:var(--kroog-space-3);display:block}
-.caption strong,.caption small{display:block}
-.caption strong{font-weight:500}
-.caption small{opacity:.9;line-height:1.4;margin-top:var(--kroog-space-1)}
+.caption{display:flex;flex:1;flex-direction:column;margin:10px 2% 0;gap:5px}
+.caption strong{font-weight:500;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
+#colors .caption small{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-variant-numeric:tabular-nums;line-height:1.35}
 .caption-price{display:block}
-.stock-empty,.no-photo{display:grid;place-items:center;width:100%;height:100%;aspect-ratio:1;background:#f4e6e0;font-size:50px;border-radius:var(--kroog-radius)}
-.tile-unavailable,.tile-incoming{background:var(--kroog-cream);border-color:#4a151326}
-.tile-unavailable .tile-media::after,.tile-incoming .tile-media::after{
-  content:"";position:absolute;inset:0;z-index:1;pointer-events:none;
-  background:linear-gradient(180deg,rgba(34,8,32,.12),rgba(34,8,32,.23) 41%,rgba(34,8,32,.87));
+.caption small span:last-child{font-size:13px;color:#766262}
+.caption-price{white-space:nowrap}
+.stock-empty,.no-photo{display:grid;place-items:center;width:100%;aspect-ratio:1;background:#eeeafc;font-size:50px;border-radius:50%}
+.tile-unavailable .tile-media{opacity:.45}
+.tile-incoming .tile-media{opacity:.64}
+@media(max-width:359px){
+  .caption strong{font-size:15px}
+  #colors .caption small{font-size:13px}
 }
-.tile-unavailable .tile-media::after{background:linear-gradient(180deg,rgba(28,17,26,.27),rgba(28,17,26,.36) 38%,rgba(28,17,26,.90))}
-.stock-overlay{
-  position:absolute;bottom:var(--kroog-space-3);left:var(--kroog-space-3);right:var(--kroog-space-3);
-  z-index:2;color:white;font-size:14px;line-height:1.4;font-weight:500;text-shadow:0 1px 5px #000a;
+@media(min-width:800px){
+  body[data-website] .caption strong{font-size:18px}
+  body[data-website] #colors .caption small{font-size:15px}
 }
-
 /* Checkout uses the page grid, rather than another inset card. */
 form{margin:var(--kroog-space-6) 0 0}
 #form{margin:0;scroll-margin-top:var(--kroog-space-6)}
@@ -201,15 +205,8 @@ input[type=number]{padding:var(--kroog-space-2);min-width:0}
 .track-sides small{font-size:12px;opacity:.8}
 
 /* Preserve the supplied white-violet artwork and its autoplay fallback. */
-body[data-panel="about"]{background:#f2effe}
-body[data-panel="works"]{background:#f9f1f1}
-body[data-panel="inventory"]{background:#f5f2f5}
-body[data-panel="inquiry"],body[data-panel="receipt"]{background:#f4eff9}
-#ambientBg{position:fixed;inset:0;width:100%;height:100%;z-index:0;overflow:hidden;pointer-events:none;opacity:.43;transition:opacity .55s ease,filter .8s ease}
-body[data-panel="about"] #ambientBg{opacity:.61;filter:hue-rotate(18deg) saturate(1.16)}
-body[data-panel="works"] #ambientBg{opacity:.58;filter:hue-rotate(-28deg) saturate(1.3)}
-body[data-panel="inventory"] #ambientBg{opacity:.25;filter:saturate(.8)}
-body[data-panel="inquiry"] #ambientBg,body[data-panel="receipt"] #ambientBg{opacity:.4}
+#ambientBg{display:none;position:fixed;inset:0;width:100%;height:100%;z-index:0;overflow:hidden;pointer-events:none;opacity:.43}
+body[data-building] #ambientBg{display:block}
 #ambientBg .ambient-still,#ambientVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #ambientBg .ambient-still{animation:ambient-drift 16s ease-in-out infinite alternate}
 #ambientVideo{pointer-events:none;opacity:0}
@@ -228,13 +225,17 @@ body[data-panel="inquiry"] #ambientBg,body[data-panel="receipt"] #ambientBg{opac
 
 /* FAQ uses the same page gutter and editorial typography as the About section,
    without nesting the answers in decorative rounded rectangles. */
-body[data-panel="faq"]{background:#f5f1ff}
-body[data-panel="faq"] #ambientBg{opacity:.48;filter:hue-rotate(12deg) saturate(1.07)}
+
 #faq{padding:0 0 var(--kroog-space-6)}
 #faq h1{margin:0 0 var(--kroog-space-6)}
 .faq-list{margin:0;padding:0}
-.faq-item{border-top:1px solid rgba(74,21,19,.24);padding:var(--kroog-space-6) 0}
-.faq-item h2{margin:0 0 var(--kroog-space-3);font-size:clamp(20px,4.5vw,24px);line-height:1.25;font-weight:500}
+.faq-item{border-top:1px solid #4a15132e}
+.faq-item summary{display:flex;align-items:center;justify-content:space-between;gap:20px;list-style:none;cursor:pointer;padding:17px 0}
+.faq-item summary:after{flex:none;width:20px;text-align:center}
+.faq-item summary:focus-visible{outline:2px solid var(--kroog-orange);outline-offset:2px}
+#faq .faq-item h2{margin:0;font-size:clamp(17px,4.6vw,21px);line-height:1.25;font-weight:500;text-wrap:balance}
+.faq-item details[open]{padding-bottom:22px}
+
 .faq-item p{margin:0 0 var(--kroog-space-4);max-width:600px;font-size:16px;line-height:1.5}
 .faq-item p:last-child{margin-bottom:0}
 .faq-contact{border-top:1px solid rgba(74,21,19,.24);padding-top:var(--kroog-space-8);margin-top:0}
@@ -306,7 +307,7 @@ h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-
 #deliveryManager{margin:24px 0}
 #orderStatus:empty{display:none}
 #orderStatus{font-weight:500;overflow-wrap:anywhere}
-.legal-dialog{position:fixed;inset:0;width:100%;max-width:680px;height:100%;max-height:100%;padding:0;border:0;margin:auto;background:var(--kroog-cream);color:var(--kroog-burgundy);overflow:hidden}
+.legal-dialog{position:fixed;inset:0;width:100%;max-width:680px;height:100%;max-height:100%;padding:0;border:0;margin:auto;background:white;color:var(--kroog-burgundy);overflow:hidden}
 .legal-dialog[open]{display:flex;flex-direction:column;z-index:20}
 .legal-dialog::backdrop{background:#0007}
 .legal-toolbar{display:flex;align-items:center;gap:16px;padding:12px 16px;border-bottom:1px solid #4a151334;font-weight:500}
@@ -323,7 +324,7 @@ h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-
 #deliveryReceiptOrder{margin-bottom:16px}
 .delivery-contact{border-top:1px solid #4a151334;margin-top:24px;padding-top:24px}
 .delivery-contact p{font-size:22px;font-weight:500;text-align:center;margin:0 0 16px}
-body[data-panel="deliveryReceipt"]{background:#f4eff9}
+
 
 /* Single spacing owner for every order action. No per-button offsets. */
 #receipt .order-actions{display:flex;flex-direction:column;gap:12px;margin:24px 0 0}
@@ -333,7 +334,7 @@ body[data-panel="deliveryReceipt"]{background:#f4eff9}
 #receipt .order-actions details button{display:block;width:100%;margin:8px 0 0;min-height:44px;white-space:normal}
 #receiptText{white-space:pre-line}
 #receipt .delivery-manager{margin-bottom:0}
-input[type=checkbox]{-webkit-appearance:none;appearance:none;display:inline-grid;place-items:center;flex:none;width:23px;height:23px;margin:0;padding:0;border:0;border-radius:50%;background:#fff;cursor:pointer;vertical-align:middle}
+input[type=checkbox]{-webkit-appearance:none;appearance:none;display:inline-grid;place-items:center;flex:none;width:23px;height:23px;margin:0;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:inset 0 0 0 1px #805e5d;cursor:pointer;vertical-align:middle}
 input[type=checkbox]:checked{background:var(--kroog-burgundy);box-shadow:inset 0 0 0 3px #fff,0 0 0 1px var(--kroog-burgundy)}
 input[type=checkbox]:disabled{cursor:default;opacity:.5}
 input[type=checkbox]:focus-visible{outline:2px solid var(--kroog-orange);outline-offset:3px}
@@ -344,12 +345,17 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--kroog-orange);outline
 @keyframes consent-pulse{50%{box-shadow:0 0 0 5px #a32d2033}}
 @media(prefers-reduced-motion:reduce){.consent-block.needs-consent .consent-row input{animation:none}}
 /* Keep paragraph ragged edges natural on narrow screens; NBSP controls short words. */
-@media(min-width:540px){.about-copy>p:not(.about-intro),.faq-item p:not(:has(>a:only-child)){text-align:justify;text-justify:inter-word}}
+.about-copy p,.faq-item p{text-align:left;text-wrap:pretty}
+#about .about-photo,#about .about-photo img{border-radius:0}
+@media(min-width:960px){
+  body[data-website] main:has(#about:not([hidden])){max-width:1160px}
+  body[data-website] #about{display:grid;grid-template-columns:1.12fr 1fr;column-gap:clamp(32px,5vw,80px)}
+  #about h1{grid-column:1/-1}
+  #about .about-photo{align-self:start}
+}
 
-#reviewForm,.reviewCard{display:grid;gap:16px;min-width:0;margin:16px 0;padding:18px;border-radius:18px;color:#4a1513;background:#fffbf6;overflow-wrap:anywhere}
-#reviewForm{background:linear-gradient(120deg,#fffaf3,#efeaff,#fffaf3);background-size:220% 100%;animation:reviewGlow 9s ease-in-out infinite alternate}
-@keyframes reviewGlow{to{background-position:100% 50%}}
-@media(prefers-reduced-motion:reduce){#reviewForm{animation:none}}
+#reviewForm,.reviewCard{display:grid;gap:16px;min-width:0;margin:16px 0;padding:16px 0;color:#4a1513;overflow-wrap:anywhere}
+.reviewCard+.reviewCard{border-top:1px solid #4a15132b}
 #reviewForm label{display:grid;gap:8px;min-width:0}
 #reviewForm input:not([type=radio],[type=checkbox]),#reviewBody{box-sizing:border-box;width:100%;min-width:0;background:#fffaf5;color:inherit;border:1px solid #4a151333;border-radius:12px;padding:12px;font:inherit}
 #reviewForm .reviewCheck{display:flex;align-items:flex-start;font-size:14px}
@@ -372,14 +378,21 @@ input[type=checkbox]:focus-visible{outline:2px solid var(--kroog-orange);outline
 .reviewUpload:focus-within{outline:2px solid #4a1513}
 #reviewFiles{position:absolute;inset:0;opacity:0;height:100%;cursor:pointer}
 
-header{flex-wrap:wrap}
+header{flex-wrap:wrap;row-gap:4px;padding-block:14px 0}
 header nav{width:100%;justify-content:space-between}
+header nav button{font-size:clamp(14px,3.7vw,16px);padding:6px 0;flex:none;white-space:nowrap}
+@media(min-width:800px){
+  body[data-website] header{flex-wrap:nowrap;gap:22px;padding-block:22px 12px}
+  body[data-website] header nav{width:auto;order:1;gap:clamp(18px,2.8vw,40px);margin-inline-start:24px}
+  body[data-website] header .support-open{order:2}
+  body[data-website] #profileNav{order:3}
+}
 #profileNav{width:42px;height:42px;padding:0;border-radius:50%;overflow:hidden;margin-left:auto;background:#e2ddfe}
 #avatar{display:block;width:100%;height:100%;object-fit:cover}
 
 #profile h2{margin:28px 0 12px}
 #profileSummary{white-space:pre-line}
-#profile article{margin:12px 0;padding:16px;border-radius:18px;background:#fffbf5ed;overflow-wrap:anywhere}
+#profile article{margin:12px 0;padding:16px 0;border-top:1px solid #4a15132b;overflow-wrap:anywhere}
 #profile article img{float:right;width:60px;height:60px;margin-left:10px;border-radius:50%}
 #profile article strong,#profile small{display:block}
 #profile small{font-size:14px;line-height:1.35;margin:6px 0}
@@ -397,7 +410,7 @@ header nav{width:100%;justify-content:space-between}
 #savedProfile:empty{display:none}
 #profile h2{margin:24px 0 10px}
 #myCodes,#myOrders,#pastOrders{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;line-height:1.4}
-#profile article{margin:0;padding:16px;line-height:1.35}
+#profile article{margin:0;line-height:1.35}
 #profile article small{margin:0 0 6px}
 #profile article p{margin:6px 0}
 #profile article summary{padding-top:4px}
@@ -423,7 +436,7 @@ header nav{width:100%;justify-content:space-between}
 
 @media(min-width:800px){
   body[data-website] header,body[data-website] main:has(#colors:not([hidden])):has(#shop:not([hidden])){max-width:1160px}
-  body[data-website] #colors{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+  body[data-website] #colors{grid-template-columns:repeat(3,minmax(0,1fr));gap:40px 32px}
   body[data-website] #form{max-width:680px;margin-inline:auto}
 }
 @media(min-width:1080px){
@@ -456,7 +469,7 @@ header nav{width:100%;justify-content:space-between}
 #profile #profileLogin,#profile #profileLogout{justify-self:start;margin:0;min-height:44px}
 #profile #profileLogout{background:transparent;font-size:14px}
 #logoutStatus:empty,#mailDialog #mailStatus:empty{display:none}
-#mailDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:var(--kroog-space-6);border:none;border-radius:var(--kroog-radius);color:#4a1513;background:#fffbf5}
+#mailDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:var(--kroog-space-6);border:none;border-radius:var(--kroog-radius);color:#4a1513;background:#fff}
 #restock{width:min(91vw,388px);max-height:92dvh;overflow:auto;overscroll-behavior:contain;padding:0 20px 20px;border:0;border-radius:22px;background:#f8f7f5;color:#281c30;line-height:1.35;text-align:center}
 #restock::backdrop{background:#21162e73}
 #restockPhoto{width:min(100%,clamp(124px,calc(92dvh - 260px),350px));aspect-ratio:1;margin:0 auto}
@@ -675,7 +688,8 @@ body[data-building]>main{z-index:auto}
 body[data-building]>header{z-index:2}
 #builderStep>#studioHost~*:not(.orderDock){position:relative}
 #form .orderDock{position:sticky;bottom:0;z-index:4;margin:8px auto 0;max-width:510px;display:grid;gap:6px;padding:8px 0 max(10px,env(safe-area-inset-bottom));isolation:isolate}
-.orderDock:before{content:"";position:absolute;inset:0 -12px;z-index:-1;background:var(--kroog-cream);border-radius:18px 18px 0 0;box-shadow:0 -6px 16px #281c300a}
+.orderDock:before{content:"";position:absolute;inset:0 -6px;z-index:-1;background:white}
+body[data-building] .orderDock:before{background:#f6f5fc}
 #form .orderDock .action,#form .orderDock #submit{margin:0;min-height:52px;padding:13px 10px;font-size:16px}
 #form .orderDock p{margin:0;line-height:1.35;text-align:center;overflow-wrap:anywhere;max-height:19svh;overflow:auto}
 #checkoutFix{min-height:44px;font-size:14px;line-height:1.25;color:var(--kroog-burgundy);background:none;border:0;padding:4px 0;text-decoration:underline;text-underline-offset:3px}
@@ -705,7 +719,11 @@ body[data-building]>header{z-index:2}
 #builderStep .package-details[open]{width:100%}
 #builderStep .package-details summary{cursor:pointer}
 #builderStep #addColor{background:rgba(255,255,255,.54);color:var(--kroog-burgundy);box-shadow:inset 0 0 0 1px #4a151358}
-#rpmTime i{font-style:italic}
+#form .orderDock :is(#toDelivery,#submit){display:flex;align-items:center;justify-content:space-between;gap:8px;padding-inline:18px;border-radius:6px}
+.orderDock button span{font-variant-numeric:tabular-nums;white-space:nowrap}
+.consent-links a+a{margin-inline-start:12px}
+#shop #form :is(input:not([type=checkbox],[type=radio]),textarea,.action){border-radius:6px}
+#shop #form input[type=checkbox]:not(:checked){box-shadow:inset 0 0 0 1px #805e5d}
 #priceBasis{font-size:14px;line-height:1.35;color:#584f61;margin:8px auto 0;text-align:center;text-wrap:balance;max-width:38ch}
 #priceBasis:empty{display:none}
 #buildStatus:empty{display:none}
@@ -716,10 +734,7 @@ body[data-building]>header{z-index:2}
 /* The highlight is transparent to taps. The tip is the only interactive overlay. */
 #checkoutNav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 #checkoutNav #toBuilder{margin:0}
-@media(prefers-reduced-motion:no-preference){#checkoutGuide{animation:guideGlow 3.2s ease-in-out infinite}}
-@keyframes guideGlow{50%{background-color:#ffc5ad;box-shadow:0 0 0 5px #fc3e0917,inset 0 0 0 1px #ff7849}}
-#checkoutGuide{border:0;border-radius:24px;padding:0 12px;min-height:44px;background:#ffded1;color:#722906;box-shadow:inset 0 0 0 1px #ff602d44;font-size:14px;font-weight:500;line-height:1.15}
-#resumeBuild:not([hidden]){display:block;width:100%;margin:12px auto 16px}
+#checkoutGuide{border:0;min-height:44px;padding:0 2px;font-size:14px;font-weight:500;text-decoration:underline;text-decoration-color:var(--kroog-orange);text-underline-offset:4px}
 #orderReview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0 8px;text-align:center}
 #orderReview figure{display:flex;margin:0 0 7px;background:transparent}
 #orderReview canvas{display:block;width:50%;height:auto;aspect-ratio:1;background:transparent}
@@ -757,9 +772,9 @@ body[data-building]>header{z-index:2}
 
 /* Customer support and optional order details */
 .support-open,#mailDialog .support-open{background:transparent;color:inherit;width:fit-content;display:block;margin:8px auto 0;min-height:40px;padding:8px 10px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
-header .support-open{margin:0 0 0 auto;padding:6px 12px;border:1px solid #4a151332;border-radius:22px;text-decoration:none}
+header .support-open{margin:0 0 0 auto;padding:4px;min-height:44px;border:0;text-decoration:none}
 header .support-open + #profileNav{margin-left:0}
-#supportDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:18px;color:#4a1513;background:#fffbf5}
+#supportDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:18px;color:#4a1513;background:#fff}
 #supportDialog::backdrop{background:#25173777}
 #supportDialog h2{margin:0;font-size:22px}
 #supportDialog p{margin:14px 0 20px;line-height:1.45}

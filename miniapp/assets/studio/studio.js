@@ -78,7 +78,7 @@ function renderCrop(){
  else{const flaps=artFace!==Number($('#panel').value),w=n*(flaps?312.7468:312.525)/320.1417,h=n*(flaps?313.7917:311.0484)/320.1417;g.rect((n-w)/2,(n-h)/2,w,h)}
  g.fillStyle='#211827ad';g.fill('evenodd');
  const q=ppi(s,editing);
- $('#ppi').textContent=q+' ppi · '+(q<200?'могут быть видны пиксели':q<300?'ниже 300 ppi':'для печати');
+ $('#ppi').textContent=q+' ppi — '+(q<200?'могут быть видны пиксели':q<300?'ниже 300 ppi':'для печати');
  $('#ppi').className=q<200?'warn':''
 }
 async function previewArt(s){
@@ -89,7 +89,7 @@ async function previewArt(s){
 }
 function openCrop(s){
  $('#changeNote').textContent='';edit={...s};$('#scale').value=s.zoom;
- $('#cropTitle').textContent=editing?('Обложка · '+artNames[editing][artFace].toLowerCase()):'Яблоко '+(artFace?'B':'A');
+ $('#cropTitle').textContent=editing?('Обложка — '+artNames[editing][artFace].toLowerCase()):'Яблоко '+(artFace?'B':'A');
  $('#cropActions').hidden=!art[editing][artFace];
  renderCrop();
  if(!crop.open){
@@ -133,7 +133,7 @@ $('#clear').onclick=()=>{
  if(!previous)return;
  artRequest++;crop.close();setArtwork(k,null);
  $('#photoNote').textContent='';
- offerUndo($('#artUndo'),artNames[kind][k]+' · изображение удалено',()=>{
+ offerUndo($('#artUndo'),artNames[kind][k]+' — изображение удалено',()=>{
   if(kind!==editing||art[kind][k])return 'На этой стороне уже есть изображение';
   setArtwork(k,previous)
  })
@@ -185,7 +185,7 @@ $('#apply').onclick=async()=>{
   const pic=await previewArt(edit);
   if(crop.open&&request===artRequest){
    crop.close();setArtwork(k,pic);
-   $('#photoNote').textContent=artNames[editing][k]+' · изображение добавлено';
+   $('#photoNote').textContent=artNames[editing][k]+' — изображение добавлено';
    markSuccess(all('.facePick i')[k])
   }
  }catch{if(crop.open&&request===artRequest)alert('Не хватило памяти для изображения. Попробуй файл поменьше.')}
@@ -236,12 +236,12 @@ function musicBadge(){
  all('[data-music-side]').forEach(b=>{
   const k=Number(b.dataset.musicSide),has=queues[k].length>0;
   const status=readingSide===k?'Проверяем треки…':linked?'По ссылке':
-   trackIssues[k].length?'Не добавлено · '+trackIssues[k].length:timeLeft(k);
+   trackIssues[k].length?'Не добавлено — '+trackIssues[k].length:timeLeft(k);
   b.classList.toggle('filled',has);
   b.querySelector('small').textContent=status;
   b.setAttribute('aria-label',(has||linked?'Музыка на стороне ':'Добавить музыку на сторону ')+faceName(k)+'. '+status)
  });
- $('#hint').textContent=learned?'':'Свайп — переворот · Два пальца — зум'
+ $('#hint').textContent=learned?'':'Смахните, чтобы перевернуть. Разведите пальцы для увеличения.'
 }
 async function playTrack(){
  cue();const key=++ticket;
@@ -277,7 +277,7 @@ function moveTrack(q,from,to,current){
  return q.indexOf(current)
 }
 function dragHandle(row,list,q,j){
- const handle=trackButton(row,'≡',()=>{},'Переместить трек '+(j+1)+' · стрелками вверх или вниз');
+ const handle=trackButton(row,'≡',()=>{},'Переместить трек '+(j+1)+' стрелками вверх или вниз');
  handle.className='moveTrack';
  function commit(to){
   if(to===j||queues[side]!==q||!row.isConnected)return;
@@ -342,7 +342,7 @@ function showIssues(){
   const row=document.createElement('div'),text=document.createElement('span');
   const drop=()=>{const j=items.indexOf(issue);if(j>=0)items.splice(j,1)};
   const problem=issue.error||trackProblem(k,issue.track);
-  text.textContent=issue.name+' · '+(problem||'Теперь помещается на '+faceName(k)+'.');
+  text.textContent=issue.name+' — '+(problem||'Теперь помещается на '+faceName(k)+'.');
   row.append(text);
   if(issue.track){
    const dest=problem?1-k:k;
@@ -352,7 +352,7 @@ function showIssues(){
      if(reading||side!==k||!items.includes(issue)||trackProblem(dest,issue.track))return showIssues();
      queues[dest].push(issue.track);drop();askLink=false;saveSoon();
      if(dest===side)cue();
-     draw();showMusic();message(issue.name+' · добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
+     draw();showMusic();message(issue.name+' — добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
     }).disabled=reading
    }
   }
@@ -385,7 +385,7 @@ function showMusic(){
  $('#summary').classList.toggle('warn',sideSeconds(side)>sideLimit());
  $('#formats').hidden=!!q.length;
  $('#musicSize').hidden=!embedded;
- $('#musicSize').textContent='Музыка на A и B · '+(musicBytes()/GiB).toLocaleString('ru-RU',{maximumFractionDigits:3})+' из 2 ГБ';
+ $('#musicSize').textContent='Музыка на A и B — '+(musicBytes()/GiB).toLocaleString('ru-RU',{maximumFractionDigits:3})+' из 2 ГБ';
  $('#musicUpload').hidden=!embedded||!(needsLink()||askLink||$('#musicUrl').value.trim());
  $('#musicUpload small').textContent=needsLink()||askLink?
   'Музыка на A и B вместе больше 2 ГБ. Убери лишние треки или укажи ссылку на папку со всеми треками по сторонам. Макеты загружаются отдельно.':
@@ -480,7 +480,7 @@ $('#tracks').onchange=async e=>{
   showIssues();
   for(const [i,file] of files.entries()){
    if(q!==queues[k])return;
-   message('Проверяю '+(i+1)+' из '+files.length+' · '+file.name);
+   message('Проверяю '+(i+1)+' из '+files.length+' — '+file.name);
    let track;
    try{track=await metadata(file)}
    catch(error){
@@ -498,8 +498,8 @@ $('#tracks').onchange=async e=>{
   draw();if(count)saveSoon();
   if(side!==k){message('');return}
   const rejected=issues.length-first;
-  message((count?'Добавлено на '+faceName(k)+' · '+count+'. ':'')+
-   (rejected?'Не добавлено · '+rejected+'. ':'')+warnings.join(' '),!!rejected);
+  message((count?'Добавлено на '+faceName(k)+' — '+count+'. ':'')+
+   (rejected?'Не добавлено — '+rejected+'. ':'')+warnings.join(' '),!!rejected);
   if(count)markSuccess(info)
  }finally{
   reading=false;readingSide=null;$('#add').disabled=false;
@@ -527,8 +527,8 @@ async function draftStatus(){
  const saved=await storage('get');
  const auto=autoKey&&await storage('get',null,autoKey);
  $('#automatic').hidden=!auto;
- if(auto)$('#autoDate').textContent='Автосохранение · '+new Date(auto.date).toLocaleString('ru-RU');
- $('#saved').textContent=saved?(names[saved.idx]||'Цвет недоступен')+' · '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
+ if(auto)$('#autoDate').textContent='Автосохранение — '+new Date(auto.date).toLocaleString('ru-RU');
+ $('#saved').textContent=saved?(names[saved.idx]||'Цвет недоступен')+' — '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
  $('#restore').hidden=$('#forget').hidden=!saved;
  $('#save').textContent=saved?'Обновить черновик':'Сохранить черновик'
 }
