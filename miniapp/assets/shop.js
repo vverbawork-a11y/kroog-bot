@@ -28,10 +28,11 @@ function restoreView(view=shopView()){
   if(document.body.dataset.panel==="shop"&&view===shopView())window.scrollTo(0,shopScroll[view]);
 }
 function syncBuilder(){
-  const show=document.body.dataset.panel==="shop"&&!$("form").hidden&&!$("builderStep").hidden;
-  if(show===!!document.body.dataset.building)return;
+  const inShop=document.body.dataset.panel==="shop";
+  const show=inShop&&!$("form").hidden&&!$("builderStep").hidden;
+  document.body.toggleAttribute("data-catalog",inShop&&!$("colors").hidden);
   if(show)document.body.dataset.building="1";
-  else{delete document.body.dataset.building;builder?.pause();}
+  else if(document.body.dataset.building){delete document.body.dataset.building;builder?.pause();}
   window.startBackground?.();
 }
 function display(panel) {
@@ -705,10 +706,14 @@ async function load() {
     const priceLine=document.createElement("span");
     priceLine.className="caption-price";
     priceLine.textContent="от "+money(c.price);
-    const availability=document.createElement("span");
-    availability.textContent=isAvailable ? c.stock+" шт." : (c.incoming ? "Скоро в наличии" : "Под заказ");
-    if(isAvailable)availability.setAttribute("aria-label","В наличии "+c.stock+" шт.");
-    info.append(priceLine,availability);
+    info.append(priceLine);
+    if(isAvailable){
+      const count=part(info,"span",c.stock+" шт.");
+      count.setAttribute("aria-label","В наличии "+c.stock+" шт.");
+    }else{
+      const status=part(media,"span",c.incoming ? "Скоро в наличии" : "Под заказ");
+      status.className="stock-overlay";
+    }
     caption.append(title,info);tile.append(media,caption);
     return tile;
   }

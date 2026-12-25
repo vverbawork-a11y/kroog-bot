@@ -140,7 +140,10 @@ class KROOGStorefrontTests(unittest.TestCase):
     def test_preorder_and_custom_print_labels(self):
         self.assertNotIn('"Нет в наличии"', JS)
         self.assertEqual(JS.count('c.incoming ? "Скоро в наличии" : "Под заказ"'), 2)
-        self.assertNotIn("stock-overlay", JS + CSS)
+        self.assertIn('status.className="stock-overlay"', JS)
+        self.assertIn('.stock-overlay{', CSS)
+        self.assertIn('.tile-unavailable .tile-media::after', CSS)
+        self.assertIn('.tile-incoming .tile-media::after', CSS)
         self.assertIn("Цветная печать конверта с вашим дизайном", HTML)
         self.assertIn("Цветная печать яблока с вашим дизайном", HTML)
         self.assertIn("Яблоком называют центральную этикетку пластинки.", HTML)
@@ -148,7 +151,7 @@ class KROOGStorefrontTests(unittest.TestCase):
     def test_catalog_price_has_its_own_line(self):
         self.assertIn('priceLine.className="caption-price"', JS)
         self.assertIn('priceLine.textContent="от "+money(c.price)', JS)
-        self.assertIn('info.append(priceLine,availability)', JS)
+        self.assertIn('info.append(priceLine)', JS)
         self.assertIn('.caption-price{display:block}', CSS)
         self.assertNotIn('шт. · от ', JS)
 
@@ -180,7 +183,10 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn("Храните пластинку вертикально", HTML)
         self.assertNotIn("современные заготовки из специального износостойкого", HTML)
         self.assertNotIn("Для наилучшего результата рекомендуем", HTML)
-        self.assertIn("Есть вопрос? Напишите менеджеру.", HTML)
+        self.assertIn("Есть вопрос — напишите менеджеру", faq)
+        self.assertEqual(faq.count('class="faq-contact-button"'), 2)
+        self.assertIn('href="mailto:info@kroogvinyl.ru"', faq)
+        self.assertIn('.faq-actions a{', CSS)
         self.assertIn('["faqNav","faq"]', JS)
         self.assertIn('managerLink.href = catalog.manager_url', JS)
         self.assertIn('.faq-contact-button', CSS)
@@ -201,6 +207,8 @@ class KROOGStorefrontTests(unittest.TestCase):
 
     def test_requested_white_violet_background_and_no_black_line_assets(self):
         self.assertIn('id="ambientBg"', HTML)
+        self.assertIn('body[data-catalog] #ambientBg', CSS)
+        self.assertIn('[data-catalog]', (ASSETS / 'ambient.js').read_text())
         self.assertIn('white-violet-lines-hq.mp4', HTML)
         self.assertIn('white-violet-bg.png', HTML)
         self.assertTrue((ASSETS / "white-violet-lines-hq.mp4").is_file())

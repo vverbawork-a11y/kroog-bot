@@ -204,12 +204,24 @@ window.addEventListener('load',async()=>{
   const tiles=[...document.querySelectorAll('#colors .tile-media')].map(t=>t.getBoundingClientRect());
   check(tiles.length>=2&&tiles[0].width>0&&Math.abs(tiles[0].width-tiles[0].height)<2,'disc proportions');
   check(fits()&&Math.abs(tiles[0].top-tiles[1].top)<2,'catalogue width');
+  check(el('ambientBg').getBoundingClientRect().width>0,'catalogue background');
+  check(!document.querySelector('.tile[data-id="1"] .stock-overlay'),'available disc');
+  for(const [kind,label] of [['unavailable','Под заказ'],['incoming','Скоро в наличии']]){
+   const badge=document.querySelector('.tile-'+kind+' .tile-media .stock-overlay');
+   check(badge?.offsetHeight>0&&badge.textContent.replace(/\s+/g,' ')===label,kind);
+   badge.closest('button').click();
+   check(!el('inquiry').hidden&&el('inquiryColor').textContent.replace(/\s+/g,' ').includes(label),kind+' inquiry');
+   el('shopNav').click();
+  }
   el('faqNav').click();
+  const [telegram,email]=[...document.querySelectorAll('.faq-actions a')].map(a=>a.getBoundingClientRect());
+  check(telegram.height>=44&&telegram.top===email.top&&telegram.height===email.height&&Math.abs(telegram.width-email.width)<1,'FAQ contact actions');
   const questions=el('faq').querySelectorAll('details');
   check(questions.length===9&&!questions[0].open,'questions');
   questions[0].querySelector('summary').click();
   check(questions[0].open&&fits(),'answer width');
   el('shopNav').click();
+  check(el('ambientBg').getBoundingClientRect().width>0,'catalogue background after FAQ');
   document.querySelector('.tile[data-id="1"]').click();
   await until(()=>!el('toDelivery').disabled);
   el('rpmFaqLink').click();
@@ -217,7 +229,7 @@ window.addEventListener('load',async()=>{
   result('ok')
  }catch(e){result(String(e))}
 });
-""", width=350, second_color=True)
+""", width=350, second_color=True, stock_states=True)
 
     def test_desktop_checkout_navigation(self):
         self.run_shop(r"""
@@ -549,7 +561,7 @@ window.addEventListener("load",async()=>{
 });
 """, embedded=True)
 
-    def run_shop(self, script, owner=False, embedded=False, width=390, website=False, second_color=False):
+    def run_shop(self, script, owner=False, embedded=False, width=390, website=False, second_color=False, stock_states=False):
         results = queue.Queue()
         html = (shop.APP / 'index.html').read_text(encoding="utf-8")
         start = html.index('<script>window.addEventListener("load",()=>{const s=')
@@ -581,6 +593,12 @@ window.addEventListener("load",async()=>{
                 "quote": dict(total=13000, reserve_hours=24)}
         if second_color:
             data["catalog"]["colors"].append(dict(id=2, atlas=1, name="Белый", stock=5, price=5500))
+        if stock_states:
+            data["catalog"]["manager_url"] = "https://t.me/example"
+            data["catalog"]["colors"].extend([
+                dict(id=3, atlas=3, name="Бирюзовый", stock=0, price=5700),
+                dict(id=4, atlas=9, name="Жёлтый", stock=0, price=5700, incoming=True),
+            ])
         if owner:
             data.update(orders={"orders":[],"active":0,"count":0},promos={"promos":[]},inquiries={"inquiries":[]})
         for path, obj in data.items():

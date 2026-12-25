@@ -12,7 +12,7 @@ function startBackground() {
   const fallback = () => backdrop.classList.remove("is-playing");
   let pending = false;
   const play = () => {
-    if (!document.body.dataset.building || motion?.matches || navigator.connection?.saveData || document.hidden) {
+    if (!document.body.matches("[data-catalog],[data-building]") || motion?.matches || navigator.connection?.saveData || document.hidden) {
       video.pause(); fallback(); return;
     }
     if (pending || !video.paused) return;

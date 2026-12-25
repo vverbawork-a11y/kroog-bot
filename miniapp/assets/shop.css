@@ -122,13 +122,24 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 }
 .caption{display:flex;flex:1;flex-direction:column;margin:10px 2% 0;gap:5px}
 .caption strong{font-weight:500;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
-#colors .caption small{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-variant-numeric:tabular-nums;line-height:1.35}
+#colors .caption small{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-variant-numeric:tabular-nums;line-height:1.35;margin-top:auto}
 .caption-price{display:block}
-.caption small span:last-child{font-size:13px;color:#766262}
+.caption-price+span{font-size:13px;color:#674e4e}
 .caption-price{white-space:nowrap}
 .stock-empty,.no-photo{display:grid;place-items:center;width:100%;aspect-ratio:1;background:#eeeafc;font-size:50px;border-radius:50%}
-.tile-unavailable .tile-media{opacity:.45}
-.tile-incoming .tile-media{opacity:.64}
+/* Darken only the disc. Keep the status at full contrast even on clear vinyl. */
+.tile-unavailable .tile-media::after,.tile-incoming .tile-media::after{
+  content:"";position:absolute;inset:1.28%;border-radius:50%;pointer-events:none;
+  background:linear-gradient(180deg,#1c111a45,#1c111aba 58%,#1c111ae6)
+}
+.tile-incoming .tile-media::after{
+  background:linear-gradient(180deg,#2208201f,#220820a8 58%,#220820de)
+}
+.stock-overlay{
+  position:absolute;z-index:1;inset-inline:9%;top:65%;transform:translateY(-50%);
+  color:#fff;text-align:center;text-wrap:balance;font-weight:500;
+  font-size:clamp(14px,3.7vw,18px);line-height:1.2;pointer-events:none
+}
 @media(max-width:359px){
   .caption strong{font-size:15px}
   #colors .caption small{font-size:13px}
@@ -206,7 +217,8 @@ input[type=number]{padding:var(--kroog-space-2);min-width:0}
 
 /* Preserve the supplied white-violet artwork and its autoplay fallback. */
 #ambientBg{display:none;position:fixed;inset:0;width:100%;height:100%;z-index:0;overflow:hidden;pointer-events:none;opacity:.43}
-body[data-building] #ambientBg{display:block}
+body[data-catalog]{background-color:var(--kroog-cream)}
+body[data-catalog] #ambientBg,body[data-building] #ambientBg{display:block}
 #ambientBg .ambient-still,#ambientVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #ambientBg .ambient-still{animation:ambient-drift 16s ease-in-out infinite alternate}
 #ambientVideo{pointer-events:none;opacity:0}
@@ -238,9 +250,17 @@ body[data-building] #ambientBg{display:block}
 
 .faq-item p{margin:0 0 var(--kroog-space-4);max-width:600px;font-size:16px;line-height:1.5}
 .faq-item p:last-child{margin-bottom:0}
-.faq-contact{border-top:1px solid rgba(74,21,19,.24);padding-top:var(--kroog-space-8);margin-top:0}
-.faq-contact p{margin:0 0 var(--kroog-space-4);font-size:22px;font-weight:500;line-height:1.2}
-.faq-contact-button{display:flex;align-items:center;justify-content:center;width:max-content;min-width:160px;min-height:48px;margin-inline:auto;
+.faq-contact{border-top:1px solid #4a15132e;padding-top:var(--kroog-space-8);text-align:center}
+#faq .faq-contact p{margin:0 0 var(--kroog-space-4);font-size:clamp(17px,4.6vw,21px);font-weight:500;line-height:1.25;text-wrap:balance}
+.faq-actions{display:flex;justify-content:center;gap:12px;max-width:400px;margin-inline:auto}
+.faq-actions a{
+  display:flex;align-items:center;justify-content:center;flex:1;min-height:48px;max-width:220px;
+  background:var(--kroog-lilac);color:var(--kroog-burgundy);padding:12px 6px;
+  border-radius:6px;font-size:16px;line-height:1.25;font-weight:500;text-decoration:none
+}
+@media(hover:hover){.faq-actions a:hover{background:#c9bfff}}
+.faq-actions a:active{background:#bfb3ff}
+.delivery-contact .faq-contact-button{display:flex;align-items:center;justify-content:center;width:max-content;min-width:160px;min-height:48px;margin-inline:auto;
   padding:var(--kroog-space-3) var(--kroog-space-6);background:var(--kroog-burgundy);color:var(--kroog-cream);
   font-weight:500;text-decoration:none;border:0;border-radius:var(--kroog-radius)}
 .faq-contact-button:focus-visible{outline:3px solid var(--kroog-orange);outline-offset:3px}
@@ -294,7 +314,7 @@ body[data-building] #ambientBg{display:block}
 /* Unified storefront scale: title, section title, body, supporting text. */
 body{font-size:16px}
 h1,#delivery h1{font-size:40px;line-height:1.08}
-h2,.total,#selectedName,.faq-item h2,.faq-contact p,.delivery-manager h2,.audio-setup legend,.rpm-switch strong,.track-sides strong,.works-text{font-size:22px;line-height:1.25}
+h2,.total,#selectedName,.faq-item h2,.delivery-manager h2,.audio-setup legend,.rpm-switch strong,.track-sides strong,.works-text{font-size:22px;line-height:1.25}
 .help,small,.caption small,.package-details,.line .option-note,.promo-terms,.line small,.rpm-switch small,.rpm-time,.production-time-note,.checkout-note,.consent-row,.consent-links,#form .production-time-note,#form .checkout-note,#form .consent-row,#form .consent-links,#form .promo-entry .help,#inquiryForm .consent-row,#inquiryForm .consent-links,#delivery .consent-row,#delivery .consent-links,.journal-order small,.journal-row small,#deliverySummary{font-size:14px;line-height:1.45}
 #form .promo-entry summary,#form #submit,#inquirySubmit,#deliverySubmit,#delivery .contact,.faq-item p{font-size:16px}
 #form .total{font-size:22px}
@@ -780,7 +800,7 @@ header .support-open + #profileNav{margin-left:0}
 #supportDialog p{margin:14px 0 20px;line-height:1.45}
 #supportDialog a{display:block;color:inherit;text-decoration:none;text-align:center;border-radius:12px;padding:14px 8px;background:#dad3ff;overflow-wrap:anywhere;user-select:text}
 #supportDialog #supportTelegram{margin-top:8px;background:transparent;border:1px solid #4a151338}
-.delivery-contact a[href^="mailto"],.faq-contact a[href^="mailto"]{display:block;margin:12px 0;color:inherit;overflow-wrap:anywhere}
+.delivery-contact a[href^="mailto"]{display:block;margin:12px 0;color:inherit;overflow-wrap:anywhere}
 #form .optional-contact{gap:7px;line-height:1.4;margin:20px 0;font-size:16px}
 #form .optional-contact small{color:#714643;font-weight:400;font-size:13px}
 #form .optional-contact>span{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px}
