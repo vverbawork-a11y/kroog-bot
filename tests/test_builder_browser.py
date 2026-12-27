@@ -208,13 +208,19 @@ window.addEventListener('load',async()=>{
   check(!document.querySelector('.tile[data-id="1"] .stock-overlay'),'available disc');
   await until(()=>document.querySelector('.tile[data-id="1"] img.normalized')?.naturalWidth&&
                   document.querySelector('.tile[data-id="3"] img[data-fallback]')?.naturalWidth);
+  for(const img of document.querySelectorAll('#colors img'))img.loading='eager';
+  await until(()=>[...document.querySelectorAll('#colors img')].every(img=>img.naturalWidth&&img.currentSrc));
+  // Maximum clean radius as a percentage of the JPG, including fallback photos.
+  const cleanRadius={'03.jpg':32,'10.jpg':21.5,'12.jpg':29,'23.jpg':29};
   for(const media of document.querySelectorAll('#colors .tile-media')){
    const img=media.querySelector('img'),disc=media.getBoundingClientRect(),photo=img.getBoundingClientRect();
    const mask=getComputedStyle(media).clipPath.match(/^circle\(([\d.]+)%/);
    check(mask&&Number(mask[1])>=48&&Number(mask[1])<=50,'shared circular edge');
    check(Math.abs(photo.width-photo.height)<1&&Math.abs(photo.left+photo.width/2-disc.left-disc.width/2)<1&&
          Math.abs(photo.top+photo.height/2-disc.top-disc.height/2)<1,'centered photo');
-   check(disc.width*Number(mask[1])/photo.width<=37.6,'supplier margin visible');
+   const filename=new URL(img.currentSrc).pathname.split('/').pop();
+   const radius=disc.width*Number(mask[1])/photo.width;
+   check(radius<=(cleanRadius[filename]??37.6),'margin, stand or ruler visible on '+filename);
    check((getComputedStyle(img).filter!=='none')===!!media.querySelector('.stock-overlay'),'mute only out of stock');
   }
   for(const [kind,label] of [['unavailable','Под заказ'],['incoming','Скоро в наличии']]){
@@ -612,11 +618,17 @@ window.addEventListener("load",async()=>{
         if stock_states:
             # Exercise the preview and the supplier fallback in the same grid.
             assets['/assets/previews/31.jpg'] = assets['/assets/supplier/31.jpg']
-            assets['/assets/supplier/03.jpg'] = ((shop.APP/'assets/supplier/03.jpg').read_bytes(), 'image/jpeg')
+            for index in (1, 3, 4, 10, 12, 23):
+                name = f'{index:02}.jpg'
+                folder = 'supplier' if index in (3, 23) else 'previews'
+                assets[f'/assets/{folder}/{name}'] = ((shop.APP/'assets/supplier'/name).read_bytes(), 'image/jpeg')
             data["catalog"]["manager_url"] = "https://t.me/example"
             data["catalog"]["colors"].extend([
-                dict(id=3, atlas=3, name="Бирюзовый", stock=0, price=5700),
-                dict(id=4, atlas=9, name="Жёлтый", stock=0, price=5700, incoming=True),
+                dict(id=5, atlas=4, name="Голубой марбл", stock=9, price=6000),
+                dict(id=4, atlas=10, name="Жёлтый прозрачный", stock=0, price=6000, incoming=True),
+                dict(id=3, atlas=3, name="Бирюзовый прозрачный", stock=0, price=5700),
+                dict(id=6, atlas=12, name="Зелёный прозрачный", stock=0, price=6000),
+                dict(id=7, atlas=23, name="Оранжевый пастельный", stock=0, price=6400),
             ])
         if owner:
             data.update(orders={"orders":[],"active":0,"count":0},promos={"promos":[]},inquiries={"inquiries":[]})

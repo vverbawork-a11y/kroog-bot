@@ -680,6 +680,10 @@ async function load() {
         }
       });
       pic.className="vinyl-photo normalized";
+      // Framing follows the supplier photo, never the changing stock ID or grid position.
+      if ([10,15,24].includes(c.atlas)) pic.classList.add("crop-ruler");
+      else if ([5,7,12,23,30].includes(c.atlas)) pic.classList.add("crop-shelf");
+      else if ([3,6,13,14,16,17,18,21,22,26,27,28,29].includes(c.atlas)) pic.classList.add("crop-stand");
       pic.alt="";
       pic.loading="lazy";
       pic.decoding="async";
