@@ -107,18 +107,22 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 .visually-hidden{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:360px){#promoAdminForm{grid-template-columns:1fr}}
 
-/* Catalogue. Only normalized previews have a fixed 40% disc radius.
-   Keep the supplier fallback uncropped if a preview cannot be loaded. */
+/* Use one circular edge for the photo and the stock shading. A 48.75%
+   radius at 130% zoom samples only the inner 37.5% radius of each JPG,
+   clear of the uneven light margin on the photographed discs. */
 #colors{gap:26px clamp(14px,4vw,24px)}
 .tile{
   min-width:0;display:flex;flex-direction:column;align-items:stretch;
   padding:0;text-align:left;background:transparent;border:0;border-radius:0
 }
-.tile-media{display:grid;place-items:center;position:relative;aspect-ratio:1;width:100%;overflow:hidden}
+.tile-media{
+  display:grid;place-items:center;position:relative;aspect-ratio:1;width:100%;
+  overflow:hidden;clip-path:circle(48.75%)
+}
 #colors .tile-media.has-vinyl-photo{background-image:none!important}
 .tile-media .vinyl-photo{width:100%;height:100%;object-fit:contain;border-radius:0;transform:none!important}
-#colors .vinyl-photo.normalized{
-  position:absolute;inset:-10%;width:120%;height:120%;max-width:none;clip-path:circle(40.6%)
+#colors .vinyl-photo.normalized,#colors .vinyl-photo[data-fallback]{
+  position:absolute;inset:-15%;width:130%;height:130%;max-width:none
 }
 .caption{display:flex;flex:1;flex-direction:column;margin:10px 2% 0;gap:5px}
 .caption strong{font-weight:500;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
@@ -127,16 +131,14 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 .caption-price+span{font-size:13px;color:#674e4e}
 .caption-price{white-space:nowrap}
 .stock-empty,.no-photo{display:grid;place-items:center;width:100%;aspect-ratio:1;background:#eeeafc;font-size:50px;border-radius:50%}
-/* Darken only the disc. Keep the status at full contrast even on clear vinyl. */
+/* Mute only unavailable vinyl. Keep the status and the captions crisp. */
+.tile-unavailable .vinyl-photo,.tile-incoming .vinyl-photo{filter:saturate(.6)}
 .tile-unavailable .tile-media::after,.tile-incoming .tile-media::after{
-  content:"";position:absolute;inset:1.28%;border-radius:50%;pointer-events:none;
-  background:linear-gradient(180deg,#1c111a45,#1c111aba 58%,#1c111ae6)
-}
-.tile-incoming .tile-media::after{
-  background:linear-gradient(180deg,#2208201f,#220820a8 58%,#220820de)
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(180deg,#1c111a59,#1c111a99 40%,#1c111ab3)
 }
 .stock-overlay{
-  position:absolute;z-index:1;inset-inline:9%;top:65%;transform:translateY(-50%);
+  position:absolute;z-index:1;inset:0 9%;display:grid;place-items:center;
   color:#fff;text-align:center;text-wrap:balance;font-weight:500;
   font-size:clamp(14px,3.7vw,18px);line-height:1.2;pointer-events:none
 }

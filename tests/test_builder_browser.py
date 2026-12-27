@@ -206,9 +206,25 @@ window.addEventListener('load',async()=>{
   check(fits()&&Math.abs(tiles[0].top-tiles[1].top)<2,'catalogue width');
   check(el('ambientBg').getBoundingClientRect().width>0,'catalogue background');
   check(!document.querySelector('.tile[data-id="1"] .stock-overlay'),'available disc');
+  await until(()=>document.querySelector('.tile[data-id="1"] img.normalized')?.naturalWidth&&
+                  document.querySelector('.tile[data-id="3"] img[data-fallback]')?.naturalWidth);
+  for(const media of document.querySelectorAll('#colors .tile-media')){
+   const img=media.querySelector('img'),disc=media.getBoundingClientRect(),photo=img.getBoundingClientRect();
+   const mask=getComputedStyle(media).clipPath.match(/^circle\(([\d.]+)%/);
+   check(mask&&Number(mask[1])>=48&&Number(mask[1])<=50,'shared circular edge');
+   check(Math.abs(photo.width-photo.height)<1&&Math.abs(photo.left+photo.width/2-disc.left-disc.width/2)<1&&
+         Math.abs(photo.top+photo.height/2-disc.top-disc.height/2)<1,'centered photo');
+   check(disc.width*Number(mask[1])/photo.width<=37.6,'supplier margin visible');
+   check((getComputedStyle(img).filter!=='none')===!!media.querySelector('.stock-overlay'),'mute only out of stock');
+  }
   for(const [kind,label] of [['unavailable','Под заказ'],['incoming','Скоро в наличии']]){
    const badge=document.querySelector('.tile-'+kind+' .tile-media .stock-overlay');
    check(badge?.offsetHeight>0&&badge.textContent.replace(/\s+/g,' ')===label,kind);
+   const range=document.createRange();
+   range.selectNodeContents(badge);
+   const text=range.getBoundingClientRect(),disc=badge.parentElement.getBoundingClientRect();
+   check(Math.abs(text.left+text.width/2-disc.left-disc.width/2)<2&&
+         Math.abs(text.top+text.height/2-disc.top-disc.height/2)<2,kind+' centered text');
    badge.closest('button').click();
    check(!el('inquiry').hidden&&el('inquiryColor').textContent.replace(/\s+/g,' ').includes(label),kind+' inquiry');
    el('shopNav').click();
@@ -594,6 +610,9 @@ window.addEventListener("load",async()=>{
         if second_color:
             data["catalog"]["colors"].append(dict(id=2, atlas=1, name="Белый", stock=5, price=5500))
         if stock_states:
+            # Exercise the preview and the supplier fallback in the same grid.
+            assets['/assets/previews/31.jpg'] = assets['/assets/supplier/31.jpg']
+            assets['/assets/supplier/03.jpg'] = ((shop.APP/'assets/supplier/03.jpg').read_bytes(), 'image/jpeg')
             data["catalog"]["manager_url"] = "https://t.me/example"
             data["catalog"]["colors"].extend([
                 dict(id=3, atlas=3, name="Бирюзовый", stock=0, price=5700),
