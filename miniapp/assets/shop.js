@@ -980,6 +980,19 @@ $("removePromo").onclick=()=>{
   prices();$("promoMessage").textContent="Промокод снят с этого заказа.";
 };
 $("applyPromo").onclick=applyPromo;
+$("promoEntry").addEventListener("toggle",async()=>{
+  if(!$("promoEntry").open||$("checkoutStep").hidden||busy||!catalog)return;
+  const epoch=promoEpoch,previous=catalog.codes;
+  const result=await api("promo-codes").catch(()=>null);
+  if(!result?.codes||epoch!==promoEpoch||busy||$("checkoutStep").hidden||catalog.codes!==previous)return;
+  const selected=activePromo;
+  offers(result.codes);
+  const qty=lines().reduce((n,x)=>n+x.quantity,0);
+  updatePromoChoice(catalog.discounts.find(([min])=>qty>=min)?.[1]||0);
+  if(selected?.code!==activePromo?.code||selected?.percent!==activePromo?.percent){
+    requestId=null;prices();
+  }
+});
 $("promoCode").addEventListener("keydown",event=>{
   if(event.key==="Enter") {event.preventDefault();applyPromo();}
 });
@@ -1002,6 +1015,7 @@ function renderPromos(promos) {
       "Использований: "+promo.used+(promo.max_uses ? " из "+promo.max_uses : "")];
     if(promo.expires_at) conditions.push("До "+new Date(promo.expires_at*1000).toLocaleString("ru-RU"));
     if(promo.user_id) conditions.push("Получатель · "+(promo.recipient_label||(promo.user_id<0?"Сайт":"Telegram ID "+promo.user_id)));
+    if(promo.pending&&promo.active&&!expired)conditions.push(promo.pending==="phone"?"Ожидает подтверждения номера":"Ожидает входа в Telegram");
     if(promo.returning_only) conditions.push("Для повторного заказа");
     note.textContent=conditions.join(" · ");info.append(title,note);
     const actions=document.createElement("div");
@@ -1035,7 +1049,8 @@ function renderPromos(promos) {
 let recipientTimer,recipientEpoch=0,recipientMatch=null;
 function describePromo(){
   const personal=!!$("newPromoUser").value;
-  $("createPromo").textContent=!personal?"Создать код без привязки":recipientMatch?.telegram?"Создать и отправить в Telegram":"Создать личный код";
+  $("createPromo").textContent=!personal?"Создать код без привязки":recipientMatch?.pending==="phone"?"Создать код по телефону":
+    recipientMatch?.pending==="username"?"Создать код по имени в Telegram":recipientMatch?.telegram?"Создать и отправить в Telegram":"Создать личный код";
   $("recipientHelp").textContent=!personal?"Код без привязки увидят все покупатели. Применить его можно вручную.":
     !$("newPromoExpiry").value?"Личный код будет действовать 90 дней.":"";
 }
@@ -1054,9 +1069,9 @@ function previewRecipient(){
     try{
       const match=await api("promos/recipient",{recipient:value});
       if(epoch!==recipientEpoch||value!==field.value.trim())return;
-      recipientMatch={value,key:match.key,telegram:match.telegram};
+      recipientMatch={value,key:match.key,telegram:match.telegram,pending:match.pending};
       describePromo();
-      output.textContent=match.label+(/^9[0-9]{9}$/.test(value)?" Для поиска по телефону добавьте +7.":"");
+      output.textContent=match.label+(/^9[0-9]{9}$/.test(value)?" Если это Telegram ID, добавьте «ID » перед цифрами.":"");
       $("createPromo").disabled=false;
     }catch(error){
       if(epoch!==recipientEpoch)return;
@@ -1081,7 +1096,9 @@ $("promoAdminForm").onsubmit=async event=>{
       returning_only:$("newPromoReturning").checked
     });
     renderPromos(result.promos);$("promoAdminForm").reset();previewRecipient();
-    $("promoAdminStatus").textContent=result.telegram_sent===true?"Промокод закреплён за профилем и отправлен в Telegram.":
+    $("promoAdminStatus").textContent=match?.pending==="phone"?"Код создан. Получателю нужно открыть профиль в Mini App и нажать «Получить промокод по телефону».":
+      match?.pending==="username"?"Код создан. Получатель увидит его при следующем входе в Mini App или запуске бота.":
+      result.telegram_sent===true?"Промокод закреплён за профилем и отправлен в Telegram.":
       result.telegram_sent===false?"Код закреплён за профилем. Отправку в Telegram подтвердить не удалось.":
       match?"Личный код создан. Он появится при входе на сайт с указанной почтой.":"Код без привязки доступен всем покупателям.";
   }catch(error){
@@ -1112,7 +1129,7 @@ const orderGuide=(()=>{
     const guest=website&&!catalog.email_verified;
     return [
       [guest?$("orderLogin"):$("contact"),"Контакты",guest?"Подтверди почту кодом из письма.":website?"Проверь почту для связи и счёта.":"Проверь свой @username в Telegram, чтобы мы могли связаться с тобой."],
-      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Самый выгодный промокод применится автоматически. Здесь можно выбрать другой, ввести свой или снять скидку."],
+      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Самый выгодный личный код применится автоматически. Общий код можно выбрать вручную. Здесь же можно снять скидку."],
       [guest?$("orderLogin"):$("receiptMethods"),"Получение заказа",guest?"Подтверди почту, чтобы выбрать способ получения.":"Выбери пункт на карте или самовывоз по договорённости. Стоимость доставки войдёт в итог заказа."],
       ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
       [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К конструктору»."],
@@ -2714,7 +2731,13 @@ async function showProfile(promptLogin=true){
     $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
-    for(const code of page.codes){
+    $("claimByPhone").hidden=website;
+    renderProfileCodes(page.codes);
+  }catch(e){$("profileSummary").textContent=e.message;}
+};
+function renderProfileCodes(codes){
+    $("myCodes").replaceChildren();
+    for(const code of codes){
       const card=part($("myCodes"),"article","");
       part(card,"strong",(code.personal?"Личный":"Общий")+" · скидка "+code.percent+"%");
       part(card,"p",code.code);
@@ -2728,8 +2751,35 @@ async function showProfile(promptLogin=true){
         $("status").textContent=ok?"Промокод выбран. Выберите цвет пластинки.":$("promoMessage").textContent;
       }));
     }
-    if(!page.codes.length)$("myCodes").textContent="Действующих промокодов пока нет.";
-  }catch(e){$("profileSummary").textContent=e.message;}
+    if(!codes.length)$("myCodes").textContent="Действующих промокодов пока нет.";
+}
+$("claimByPhone").onclick=()=>{
+  if(website)return;
+  const btn=$("claimByPhone"),status=$("claimStatus");
+  btn.disabled=true;status.hidden=false;
+  status.textContent="Подтвердите свой номер в Telegram.";
+  try{
+    window.Telegram.WebApp.requestContact(async sent=>{
+      try{
+        if(!sent){status.textContent="Номер не передан.";return;}
+        status.textContent="Проверяем промокоды…";
+        const old=$("myCodes").textContent;
+        for(const ms of [350,950,2200]){
+          await new Promise(resolve=>setTimeout(resolve,ms));
+          if(document.body.dataset.panel!=="profile"){status.hidden=true;return;}
+          const {codes}=await api("promo-codes");
+          renderProfileCodes(codes);
+          if($("myCodes").textContent!==old){
+            status.textContent="Список промокодов обновлён.";return;
+          }
+        }
+        status.textContent="Новых доступных кодов пока нет. Если код выдан недавно, откройте профиль ещё раз.";
+      }catch(e){status.textContent=e.message;}
+      finally{btn.disabled=false;}
+    });
+  }catch{
+    btn.disabled=false;status.textContent="Для подтверждения номера обновите Telegram и откройте Mini App заново.";
+  }
 };
 $("profileNav").onclick=()=>showProfile();
 async function discardRecovery(){

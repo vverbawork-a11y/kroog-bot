@@ -415,8 +415,11 @@ window.addEventListener("load",async()=>{
   await until(()=>!el("toDelivery").disabled);
   el("toDelivery").click();await until(()=>!el("checkoutStep").hidden&&lastQuote);
   check(orderPayload().promo_code==="EARLY"&&lastQuote.total===4000,"best on entry");
+  wallet.push({code:"NEWPUBLIC",percent:60,personal:false});
   el("promoEntry").open=true;
   const option=name=>el("promoEntry").querySelector('[data-code="'+name+'"]');
+  await until(()=>option("NEWPUBLIC"));
+  check(orderPayload().promo_code==="EARLY"&&lastQuote.total===4000,"new public did not override personal");
   check(option("EARLY").getAttribute("aria-pressed")==="true","marked applied");
   check(option("PUBLIC").textContent.includes("Общий"),"public visible");
   option("PUBLIC").click();await until(()=>lastQuote?.total===2500);

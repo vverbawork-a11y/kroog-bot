@@ -49,7 +49,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-111"
+RELEASE = "2026-12-28-112"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -296,7 +296,8 @@ def sweep_privacy(now=None):
         targets = db.execute("SELECT id,user_id FROM promotions WHERE user_id IS NOT NULL AND "
                              "(deleted_at IS NOT NULL OR expires_at<=?)", (now,)).fetchall()
         for row in targets:
-            db.execute("UPDATE promotions SET active=0,user_id=NULL,recipient_label=NULL WHERE id=?",(row["id"],))
+            db.execute("""UPDATE promotions SET active=0,user_id=NULL,recipient_label=NULL,
+                          recipient_claim=NULL,notice_pending=0 WHERE id=?""",(row["id"],))
             privacy_event(db,now,"promotion",row["id"],row["user_id"],"recipient_identity","promotion_ended")
         db.execute("DELETE FROM privacy_events WHERE happened_at < ?", (cutoff,))
 
@@ -491,8 +492,7 @@ async def catalog(request):
         ))
     colours.display_order(products)
     with closing(database.get_connection()) as db, db:
-        if "telegram_signed_at" in request:
-            promo_recipients.remember(db, user["id"], user.get("username"), request["telegram_signed_at"])
+        promo_recipients.remember_launch(db,request,user)
         codes = profiles.active_codes(db, user["id"])
         finance_access = finance.permitted(request,db)
         rk_test=False
@@ -556,7 +556,8 @@ async def quote_order(request):
 
 async def available_promos(request):
     user = identity(request)
-    with closing(database.get_connection()) as db:
+    with closing(database.get_connection()) as db, db:
+        promo_recipients.remember_launch(db,request,user)
         return web.json_response({"codes": profiles.active_codes(db, user["id"])},
                                  headers={"Cache-Control": "private, no-store"})
 
@@ -589,7 +590,7 @@ async def manage_promos(request):
                         recipient = await promo_recipients.resolve(db, request, data.get("recipient"))
                         if request.path == "/api/promos/recipient":
                             return web.json_response(recipient.public(), headers={"Cache-Control": "private, no-store"})
-                        if data.get("recipient_key") != str(recipient.user_id):
+                        if data.get("recipient_key") != recipient.key:
                             raise web.HTTPConflict(text="Получатель изменился. Проверьте его ещё раз.")
                     created = promotions.create(db, data, recipient=recipient)
                 except promotions.PromoError as error:
@@ -601,6 +602,8 @@ async def manage_promos(request):
             FROM promotions p WHERE p.deleted_at IS NULL ORDER BY p.id DESC""").fetchall()
         result = [dict(row) for row in rows]
         for promo in result:
+            promo.pop("notice_pending")
+            promo["pending"] = (promo.pop("recipient_claim") or "").split(":")[0]
             if (promo["user_id"] or 0) < 0:
                 promo["user_id"] = str(promo["user_id"])
     response = {"promos": result}
@@ -1451,6 +1454,7 @@ async def my_profile(request):
             if set(data) != {"updates"}:
                 raise web.HTTPBadRequest(text="Доступно только изменение уведомлений.")
             profiles.save(db,user["id"],data)
+        promo_recipients.remember_launch(db,request,user)
         page=profiles.read(db,user,int(before))
         for o in page["orders"]:
             if o.get("oz_fee"):
@@ -1722,6 +1726,7 @@ async def notify_orders(bot):
             await notify_once(bot)
             await review_notifications(bot)
             await profiles.notify(bot)
+            await promo_recipients.notify_claimed(bot)
             await robopay.notify(bot)
             await notify_arrivals(bot)
         except Exception as exc:

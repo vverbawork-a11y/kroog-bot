@@ -52,6 +52,13 @@ async def start_handler(message: Message) -> None:
     await message.answer(texts.WELCOME)
 
 
+@dp.message(F.contact)
+async def promo_contact(message: Message) -> None:
+    if MINIAPP_URL:
+        with closing(database.get_connection()) as db, db:
+            promo_recipients.accept_contact(db, message)
+
+
 @dp.callback_query(F.data == "menu_main")
 async def back_to_main_handler(callback: CallbackQuery) -> None:
     """Кнопка «В меню» — возвращаемся в главное меню."""

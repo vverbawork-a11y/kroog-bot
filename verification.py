@@ -269,8 +269,11 @@ async def challenge(request, secret, session, ip):
             response=captcha(db,secret,session,data,now)
             if response is not None:
                 return response
+        reservations=[]
         for limit in limits:
             shop.take_limit(db, *limit, now)
+            started=db.execute("SELECT started FROM api_limits WHERE user_id=? AND bucket=?",limit[:2]).fetchone()[0]
+            reservations.append((*limit[:2],started))
         code=f"{secrets.randbelow(1000000):06d}"
         setup(db)
         # Charge before SMTP, including failures. No network I/O under the lock.
@@ -278,6 +281,14 @@ async def challenge(request, secret, session, ip):
         db.execute("INSERT OR REPLACE INTO web_challenges VALUES(?,?,?,?,0)",(session,key,proof(code),now+600))
     try:
         await asyncio.to_thread(send,email,code)
+    except smtplib.SMTPAuthenticationError:
+        # A rejected sender login cannot have delivered the code. Keep the
+        # IP and global abuse limits, but allow this buyer to retry immediately.
+        with closing(database.get_connection()) as db,db:
+            db.execute("DELETE FROM web_challenges WHERE session=? AND proof=?",(session,proof(code)))
+            db.executemany("""UPDATE api_limits SET count=count-1
+                              WHERE user_id=? AND bucket=? AND started=? AND count>0""",reservations)
+        raise web.HTTPServiceUnavailable(text="Сейчас не удалось отправить код. Попробуйте позже.") from None
     except (OSError,KeyError,ValueError,smtplib.SMTPException):
         raise web.HTTPServiceUnavailable(text="Сейчас не удалось отправить код. Попробуйте позже.")
     return web.json_response({"ok":True})

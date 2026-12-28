@@ -14,6 +14,7 @@ import uuid
 from aiohttp.test_utils import TestClient, TestServer
 import config
 import database
+import promo_recipients
 import shop
 
 
@@ -82,16 +83,16 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(match["key"],"43")
         for value in ("buyerone","https://t.me/BuyerOne","ID 43","43"):
             self.assertEqual((await self.lookup(value))["key"],"43")
-        for value in ("@Buyer", "0", "", None, "  ", "user@"):
+        for value in ("@!", "0", "", None, "  ", "user@", "+7 999 123-45"):
             await self.lookup(value,400)
         for data,status in (({"recipient":"@buyerone"},409),({"recipient":"@buyerone","recipient_key":"44"},409),
-                            ({"recipient_key":"43"},400),({"recipient":"@nonehere"},400)):
+                            ({"recipient_key":"43"},400),({"recipient":"@nonehere"},409)):
             r=await self.client.post('/api/promos',headers=self.headers(42),
                                      json=dict(code="FRIENDS_TEST",percent=15)|data)
             self.assertEqual(r.status,status)
         await self.create(recipient="@buyerone",recipient_key=match["key"])
         await self.client.get('/api/catalog',headers=self.headers(43,username="NewName"))
-        await self.lookup("@buyerone",400)
+        self.assertEqual((await self.lookup("@buyerone"))["pending"],"username")
         await self.client.get('/api/catalog',headers=self.headers(44,username="BuyerOne"))
         self.assertEqual((await self.lookup("buyerone"))["key"],"44")
         for user,expected in ((43,["FRIENDS_TEST"]),(44,[])):
@@ -103,10 +104,10 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await codes.json())["codes"],[])
 
     async def test_recipient_phone_never_falls_back_to_telegram_id(self):
-        await self.lookup("89991234567",400)
+        self.assertEqual((await self.lookup("89991234567"))["pending"],"phone")
         await self.place(43,promo_code="",extra_contact="+7 (999) 123-45-67",contact="@editable")
-        await self.lookup("@editable",400)
-        for phone in ("+7 999 123 45 67","8 (999) 123-45-67","999 123 45 67"):
+        self.assertEqual((await self.lookup("@editable"))["pending"],"username")
+        for phone in ("+7 999 123 45 67","8 (999) 123-45-67","999 123 45 67","9991234567","+7 999 123‑45‑67"):
             hit=await self.lookup(phone)
             self.assertEqual(hit["key"],"43")
             self.assertIn("заказ №1",hit["label"])
@@ -127,10 +128,67 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         async with TestClient(TestServer(shop.application(bot))) as app:
             async def find():
                 return await app.post("/api/promos/recipient",headers=self.headers(42),json={"recipient":"@oldBuyer"})
-            self.assertEqual((await find()).status,400)
+            self.assertEqual((await (await find()).json())["pending"],"username")
             bot.get_chat.return_value.username="OldBuyer"
             self.assertEqual((await (await find()).json())["key"],"43")
             bot.get_chat.assert_called_with(chat_id=43)
+
+    async def test_future_username_is_private_and_claimed_once_on_signed_login(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        match=await self.lookup("https://t.me/FutureUser/")
+        self.assertEqual(match["pending"],"username")
+        self.assertEqual((await self.lookup("@futureuser"))["key"],match["key"])
+        r=await self.client.post('/api/promos',headers=self.headers(42),
+            json=dict(code="MISMATCH",percent=15,recipient="@otheruser",recipient_key=match["key"]))
+        self.assertEqual(r.status,409)
+        code=await self.create(recipient="@futureuser",recipient_key=match["key"])
+        self.assertEqual(code["pending"],"username")
+        self.assertNotIn("recipient_claim",code)
+        self.assertIsNotNone(code["expires_at"])
+        self.assertEqual((await self.quote()).status,400)
+        async def wallet(uid,name,path="promo-codes"):
+            r=await self.client.get('/api/'+path,headers=self.headers(uid,username=name))
+            return [x["code"] for x in (await r.json())["codes"]]
+        self.assertEqual(await wallet(43,"future"),[])
+        self.assertEqual(await wallet(44,"FUTUREUSER","profile"),["FRIENDS_TEST"])
+        self.assertEqual(await wallet(43,"futureuser","catalog"),[])
+        self.assertEqual(await wallet(44,"renamed"),["FRIENDS_TEST"])
+        bot=SimpleNamespace(send_message=AsyncMock())
+        await promo_recipients.notify_claimed(bot)
+        await promo_recipients.notify_claimed(bot)
+        bot.send_message.assert_awaited_once()
+        self.assertEqual(bot.send_message.await_args.args[0],44)
+        self.assertEqual((await self.place(44)).status,201)
+
+    async def test_contact_claim_requires_matching_private_telegram_owner(self):
+        from types import SimpleNamespace as Obj
+        from datetime import datetime,timezone
+        hit=await self.lookup("9991234567")
+        self.assertEqual(hit["pending"],"phone")
+        self.assertEqual((await self.lookup("ID 9991234567"))["key"],"9991234567")
+        await self.create(recipient="+79991234567",recipient_key=hit["key"])
+        msg=Obj(from_user=Obj(id=43),chat=Obj(id=43,type="private"),date=datetime.now(timezone.utc),
+                contact=Obj(user_id=44,phone_number="79991234567"),forward_origin=None)
+        self.assertEqual((await self.quote()).status,400)
+        with closing(database.get_connection()) as db,db:
+            self.assertNotIn("9991234567",str(dict(db.execute("SELECT * FROM promotions").fetchone())))
+            check=lambda:promo_recipients.accept_contact(db,msg)
+            self.assertEqual(check(),0)
+            msg.contact.user_id=43
+            msg.forward_origin=True
+            self.assertEqual(check(),0)
+            msg.forward_origin=None
+            msg.chat.type="group"
+            self.assertEqual(check(),0)
+            msg.chat.type="private"
+            msg.contact.phone_number="79991234568"
+            self.assertEqual(check(),0)
+            msg.contact.phone_number="79991234567"
+            self.assertEqual(check(),1)
+            self.assertEqual(check(),0)
+        self.assertEqual((await self.quote()).status,200)
+        self.assertEqual((await self.place(44)).status,400)
 
     async def test_personal_telegram_delivery_only_after_creation(self):
         from unittest.mock import AsyncMock

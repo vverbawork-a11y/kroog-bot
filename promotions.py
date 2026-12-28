@@ -29,6 +29,13 @@ def setup(db):
         db.execute("ALTER TABLE promotions ADD COLUMN deleted_at INTEGER")
     if "recipient_label" not in cols:
         db.execute("ALTER TABLE promotions ADD COLUMN recipient_label TEXT")
+    if "recipient_claim" not in cols:
+        db.execute("ALTER TABLE promotions ADD COLUMN recipient_claim TEXT")
+    if "notice_pending" not in cols:
+        db.execute("ALTER TABLE promotions ADD COLUMN notice_pending INTEGER NOT NULL DEFAULT 0")
+    db.execute("""CREATE INDEX IF NOT EXISTS promo_claim ON promotions(recipient_claim)
+                  WHERE recipient_claim IS NOT NULL""")
+    db.execute("CREATE INDEX IF NOT EXISTS promo_notice ON promotions(id) WHERE notice_pending=1")
     db.execute("""CREATE TABLE IF NOT EXISTS promotion_uses (
         id INTEGER PRIMARY KEY, promo_id INTEGER NOT NULL, order_id INTEGER NOT NULL UNIQUE,
         user_id INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0)""")
@@ -62,9 +69,10 @@ def create(db, data, now=None, *, recipient=None):
     if type(returning) is not bool:
         raise PromoError("Проверьте условие повторного заказа.")
     cursor = db.execute("""INSERT INTO promotions
-        (code,percent,max_uses,expires_at,user_id,recipient_label,returning_only,created_at)
-        VALUES (?,?,?,?,?,?,?,?)""", (code, percent, data.get("max_uses"), expires,
-                                      user_id, label, int(returning), now))
+        (code,percent,max_uses,expires_at,user_id,recipient_label,recipient_claim,returning_only,created_at)
+        VALUES (?,?,?,?,?,?,?,?,?)""", (code, percent, data.get("max_uses"), expires,
+                                        user_id, label, recipient.claim if recipient else None,
+                                        int(returning), now))
     return cursor.lastrowid
 
 
@@ -82,7 +90,7 @@ def delete(db, promo_id, now=None):
         return False
     now = int(time.time()) if now is None else now
     db.execute(
-        "UPDATE promotions SET active=0, recipient_label=NULL, deleted_at=?, code=? WHERE id=?",
+        "UPDATE promotions SET active=0, recipient_label=NULL, recipient_claim=NULL, notice_pending=0, deleted_at=?, code=? WHERE id=?",
         (now, "~deleted:" + str(promo_id) + ":" + row["code"], promo_id)
     )
     return True
@@ -95,7 +103,7 @@ def validate(db, value, user_id, now=None):
         raise PromoError("Промокод не найден или отключён.")
     if row["expires_at"] is not None and row["expires_at"] <= now:
         raise PromoError("Срок действия промокода истёк.")
-    if row["user_id"] is not None and row["user_id"] != user_id:
+    if row["recipient_claim"] is not None or (row["user_id"] is not None and row["user_id"] != user_id):
         raise PromoError("Этот промокод предназначен другому получателю.")
     if row["returning_only"] and not db.execute(
             "SELECT 1 FROM live_orders WHERE user_id=? AND cancelled=0 LIMIT 1", (user_id,)).fetchone():

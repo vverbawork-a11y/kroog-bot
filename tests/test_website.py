@@ -74,6 +74,20 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             connection.login.assert_called_with("test@example.org","new-mail-value")
             connection.send_message.assert_called_once()
 
+    async def test_rejected_smtp_login_allows_immediate_retry_after_fix(self):
+        import smtplib
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        email="customer@example.org"
+        with patch("verification.send",side_effect=smtplib.SMTPAuthenticationError(535,b"denied")) as send:
+            r=await server.post("/api/email/send",headers=h,json={"contact":email})
+            self.assertEqual(r.status,503)
+            r=await server.post("/api/email/check",headers=h,json={"contact":email,"code":send.call_args.args[1]})
+            self.assertEqual(r.status,400)
+        await self.verify(server,h,email)
+        r=await server.post("/api/email/send",headers=h,json={"contact":email})
+        self.assertEqual(r.status,429)
+
     async def test_logout_and_sign_in_again(self):
         server, h = await self.open_shop()
         email = "profile@example.ru"
