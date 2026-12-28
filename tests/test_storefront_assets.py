@@ -211,8 +211,9 @@ class KROOGStorefrontTests(unittest.TestCase):
 
     def test_requested_white_violet_background_and_no_black_line_assets(self):
         self.assertIn('id="ambientBg"', HTML)
-        self.assertIn('body[data-catalog] #ambientBg', CSS)
-        self.assertIn('[data-catalog]', (ASSETS / 'ambient.js').read_text())
+        self.assertIn('#ambientBg{position:fixed', CSS)
+        self.assertNotIn('[data-catalog]', (ASSETS / 'ambient.js').read_text())
+        self.assertIn('scaleX(-1)', CSS)
         self.assertIn('white-violet-lines-hq.mp4', HTML)
         self.assertIn('white-violet-bg.png', HTML)
         self.assertTrue((ASSETS / "white-violet-lines-hq.mp4").is_file())

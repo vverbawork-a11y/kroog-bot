@@ -390,6 +390,27 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
+    def test_background_on_every_panel_and_owner_mail(self):
+        self.run_shop(r"""
+window.addEventListener("load",async()=>{
+ const report=t=>fetch("/result",{method:"POST",body:t});
+ try{
+  for(let i=0;i<120&&document.getElementById("boot");i++)await new Promise(r=>setTimeout(r,50));
+  const bg=document.getElementById("ambientBg");
+  for(const name of panels){
+    display(name);
+    const rect=bg.getBoundingClientRect();
+    if(rect.width<document.documentElement.clientWidth-1||rect.height<innerHeight-1||
+       getComputedStyle(bg).visibility!=="visible"||Number(getComputedStyle(bg).opacity)<=0)
+      throw Error("missing backdrop on "+name);
+  }
+  display("inventory");
+  if(document.getElementById("outgoingMail").hidden)throw Error("missing owner mail");
+  report("ok");
+ }catch(e){report(String(e))}
+});
+""",owner=True,width=1280)
+
     def test_personal_code_autopick_and_manual_choice(self):
         self.run_shop(r"""
 const rawFetch=window.fetch;
@@ -414,6 +435,7 @@ window.addEventListener("load",async()=>{
   document.querySelector('.tile[data-id="1"]').click();
   await until(()=>!el("toDelivery").disabled);
   el("toDelivery").click();await until(()=>!el("checkoutStep").hidden&&lastQuote);
+  check(el("ambientBg").getBoundingClientRect().width>0,"checkout backdrop");
   check(orderPayload().promo_code==="EARLY"&&lastQuote.total===4000,"best on entry");
   wallet.push({code:"NEWPUBLIC",percent:60,personal:false});
   el("promoEntry").open=true;

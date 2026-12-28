@@ -230,9 +230,25 @@ input[type=number]{padding:var(--kroog-space-2);min-width:0}
 .track-sides small{font-size:12px;opacity:.8}
 
 /* Preserve the supplied white-violet artwork and its autoplay fallback. */
-#ambientBg{display:none;position:fixed;inset:0;width:100%;height:100%;z-index:0;overflow:hidden;pointer-events:none;opacity:.43}
-body[data-catalog]{background-color:var(--kroog-cream)}
-body[data-catalog] #ambientBg,body[data-building] #ambientBg{display:block}
+body[data-panel="shop"]:not([data-building]){background-color:var(--kroog-cream)}
+body[data-panel="about"]{background:#f2effe}
+body[data-panel="works"]{background:#f9f1f1}
+body[data-panel="inventory"]{background:#f5f2f5}
+body[data-panel="inquiry"],body[data-panel="receipt"]{background:#f4eff9}
+#ambientBg{position:fixed;inset:0;width:100%;height:100%;z-index:0;overflow:hidden;pointer-events:none;opacity:.43;transition:opacity .55s ease,filter .8s ease}
+body[data-panel="about"] #ambientBg{opacity:.61;filter:hue-rotate(18deg) saturate(1.16)}
+body[data-panel="works"] #ambientBg{opacity:.58;filter:hue-rotate(-28deg) saturate(1.3)}
+body[data-panel="inventory"] #ambientBg{opacity:.25;filter:saturate(.8)}
+body[data-panel="inquiry"] #ambientBg,body[data-panel="receipt"] #ambientBg{opacity:.4}
+body[data-panel="faq"]{background:#f5f1ff}
+body[data-panel="faq"] #ambientBg{opacity:.48;filter:hue-rotate(12deg) saturate(1.07)}
+body[data-panel="deliveryReceipt"]{background:#f4eff9}
+body:is([data-panel="profile"],[data-panel="delivery"]){background:#f4eff9}
+body:is([data-panel="profile"],[data-panel="delivery"]) #ambientBg{filter:hue-rotate(-12deg)}
+body[data-panel="review"]{background:#f9f1f1}
+body[data-panel="review"] #ambientBg{filter:hue-rotate(-28deg) saturate(1.3)}
+/* Mirror the moving artwork and its still fallback together. */
+body:is([data-panel="about"],[data-panel="faq"],[data-panel="profile"],[data-panel="receipt"],[data-panel="deliveryReceipt"]) #ambientBg{transform:scaleX(-1)}
 #ambientBg .ambient-still,#ambientVideo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 #ambientBg .ambient-still{animation:ambient-drift 16s ease-in-out infinite alternate}
 #ambientVideo{pointer-events:none;opacity:0}
@@ -745,7 +761,7 @@ body[data-building]>main{z-index:auto}
 body[data-building]>header{z-index:2}
 #builderStep>#studioHost~*:not(.orderDock){position:relative}
 #form .orderDock{position:sticky;bottom:0;z-index:4;margin:8px auto 0;max-width:510px;display:grid;gap:6px;padding:8px 0 max(10px,env(safe-area-inset-bottom));isolation:isolate}
-.orderDock:before{content:"";position:absolute;inset:0 -6px;z-index:-1;background:white}
+.orderDock:before{content:"";position:absolute;inset:0 -6px;z-index:-1;background:#fcfaf5e8;border-radius:var(--kroog-radius)}
 body[data-building] .orderDock:before{background:#f6f5fc}
 #form .orderDock .action,#form .orderDock #submit{margin:0;min-height:52px;padding:13px 10px;font-size:16px}
 #form .orderDock p{margin:0;line-height:1.35;text-align:center;overflow-wrap:anywhere;max-height:19svh;overflow:auto}
