@@ -32,6 +32,8 @@ function syncBuilder(){
   const inShop=document.body.dataset.panel==="shop";
   const show=inShop&&!$("form").hidden&&!$("builderStep").hidden;
   document.body.toggleAttribute("data-catalog",inShop&&!$("colors").hidden);
+  if(!$("sitePromoText").textContent.trim()||$("colors").hidden)$("sitePromo").hidden=true;
+  else $("sitePromo").hidden=false;
   if(show)document.body.dataset.building="1";
   else if(document.body.dataset.building){delete document.body.dataset.building;builder?.pause();}
   window.startBackground?.();
@@ -953,14 +955,43 @@ function orderPayload() {
     sleeve:$("sleeve").checked,label:$("label").checked,rush:$("rush").checked,
     promo_code:activePromo?.code || ""};
 }
+const siteToken=raw=>raw.trim().match(/^(?:https:\/\/kroogvinyl\.ru\/#promo=)?([1-9]\d{0,17}\.[a-f0-9]{24})$/i)?.[1];
+let incomingPromo=website&&location.hash.startsWith("#promo=")?siteToken(location.hash.slice(7)):null;
+if(incomingPromo)history.replaceState(null,"",location.pathname+location.search);
+async function addSitePromo(token){
+  const result=await api("promo-codes/add",{token});
+  offers(result.codes);
+  return result.code;
+}
+async function acceptIncomingPromo(){
+  if(!incomingPromo||$("sitePromoAdd").disabled)return;
+  if(!catalog.email_verified){openMail();return;}
+  $("sitePromoAdd").disabled=true;
+  try{
+    const code=await addSitePromo(incomingPromo);
+    incomingPromo=null;
+    $("sitePromoText").textContent="Личный промокод "+code+" добавлен. При оформлении выберем самую выгодную личную скидку.";
+    $("sitePromoAdd").hidden=$("sitePromoLogin").hidden=true;
+    requestId=null;prices();
+  }catch(e){$("sitePromoText").textContent=e.message;}
+  finally{$("sitePromoAdd").disabled=false;}
+}
+$("sitePromoAdd").onclick=acceptIncomingPromo;
+$("sitePromoLogin").onclick=openMail;
 async function applyPromo() {
-  const code=$("promoCode").value.trim().toUpperCase();
+  let code=$("promoCode").value.trim().toUpperCase();
   if(!code){$("promoMessage").textContent="Введите промокод.";return false;}
   const epoch=++promoEpoch;
   autoPromo=false;requestId=null;
   activePromo=null;prices();
   $("applyPromo").disabled=true;$("promoMessage").textContent="Проверяем промокод…";
   try {
+    const token=website&&siteToken(code);
+    if(token){
+      code=await addSitePromo(token);
+      if(epoch!==promoEpoch)return false;
+      $("promoCode").value=code;
+    }
     const result=await api("quote",{...orderPayload(),promo_code:code});
     if (epoch!==promoEpoch) return false;
     activePromo={code:result.promo_code,percent:result.promo_percent};
@@ -2742,6 +2773,16 @@ function renderProfileCodes(codes){
       part(card,"strong",(code.personal?"Личный":"Общий")+" · скидка "+code.percent+"%");
       part(card,"p",code.code);
       card.append(copyButton(code.code));
+      if(!website&&code.site_pass){
+        const url="https://kroogvinyl.ru/#promo="+code.site_pass;
+        card.append(button("Применить на сайте",()=>{
+          if(tg?.openLink)tg.openLink(url);
+          else window.open(url,"_blank","noopener,noreferrer");
+        }));
+        const copy=button("Скопировать код для сайта",()=>copyCode(copy,code.site_pass));
+        card.append(copy);
+        part(card,"small","На другом устройстве вставьте код для сайта в поле промокода. Не пересылайте его другим людям.");
+      }
       if(code.expires_at)part(card,"small","До "+new Date(code.expires_at*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК");
       card.append(button("Применить",async()=>{
         await openShop();
@@ -2890,6 +2931,7 @@ function syncLogin(){
 }
 function openMail(){
   if(!website || $("mailDialog").open)return;
+  $("mailIntro").textContent=incomingPromo?"Подтвердите почту, чтобы добавить личный промокод из Telegram в профиль на сайте.":"Введите почту, чтобы оформить заказ или открыть профиль.";
   if(!$("loginEmail").value)$("loginEmail").value=$("contact").value;
   $("mailDialog").showModal();
   ($("checkCode").hidden?$("loginEmail"):$("mailCode")).focus();
@@ -2993,6 +3035,7 @@ $("verifyCode").onclick=async()=>{
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     lastMailSent="";$("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
+    if(incomingPromo)await acceptIncomingPromo();
     if(restockBusy)return;
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
@@ -3016,6 +3059,16 @@ async function start(){
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
     await load();
+    if(incomingPromo){
+      $("sitePromo").hidden=false;
+      $("sitePromoText").textContent="Личный промокод из Telegram можно добавить только в один профиль сайта.";
+      if(!catalog.email_verified){
+        $("sitePromoLogin").hidden=true;
+        $("sitePromoAdd").textContent="Войти и получить скидку";
+        openMail();
+      }
+      return;
+    }
     if(website && params.get("profile")==="orders"){await showProfile(true);return;}
     if(website && params.get("profile")==="guest"){
       history.replaceState(null,"","/");

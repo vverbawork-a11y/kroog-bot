@@ -111,6 +111,47 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         profile = await server.get("/api/profile", headers=guest)
         self.assertEqual((await profile.json())["count"], 2)
 
+    async def test_telegram_offer_one_email_one_use_and_cancellation(self):
+        from contextlib import closing
+        import promotions
+        server,h=await self.open_shop()
+        with closing(database.get_connection()) as db,db:
+            promotions.create(db,dict(code="OLDTG",user_id=43,percent=30))
+        async def profile(uid):
+            return (await (await self.client.get("/api/profile",headers=self.headers(uid))).json())["codes"]
+        token=(await profile(43))[0]["site_pass"]
+        self.assertEqual(await profile(44),[])
+        async def add(headers,t=token):
+            return await server.post("/api/promo-codes/add",headers=headers,json={"token":t})
+        self.assertEqual((await add(h)).status,403)
+        email="customer@example.org"
+        await self.verify(server,h,email)
+        params=self.params()|dict(contact=email,promo_code="OLDTG")
+        self.assertEqual((await server.post("/api/quote",headers=h,json=params)).status,400)
+        self.assertEqual((await add(h,token[:-1]+("1" if token[-1]!="1" else "0"))).status,400)
+        r=await add(h)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertNotIn(token,await r.text())
+        self.assertNotIn("site_pass",(await profile(43))[0])
+        self.assertTrue((await r.json())["codes"][0]["personal"])
+        other={"Origin":h["Origin"],"Cookie":(await server.get("/")).cookies[website.COOKIE].OutputString(attrs=[])}
+        await self.verify(server,other,"customer+other@example.org")
+        self.assertEqual((await add(other)).status,400)
+        self.assertEqual((await server.post("/api/quote",headers=other,json=params)).status,400)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM buyer_links").fetchone()[0],0)
+        r=await server.post("/api/orders",headers=h,json=params)
+        self.assertEqual(r.status,201,await r.text())
+        order=await r.json()
+        with closing(database.get_connection()) as db:
+            self.assertEqual(db.execute("SELECT json_extract(details,'$.promo_code') FROM shop_orders WHERE id=?",(order["id"],)).fetchone()[0],"OLDTG")
+        self.assertEqual(await profile(43),[])
+        tg=self.params()|dict(promo_code="OLDTG")
+        self.assertEqual((await self.client.post("/api/quote",headers=self.headers(43),json=tg)).status,400)
+        self.assertEqual((await server.post(f"/api/orders/{order['id']}/withdraw",headers=h,json={})).status,200)
+        self.assertEqual((await self.client.post("/api/orders",headers=self.headers(43),json=tg)).status,201)
+        self.assertEqual((await server.post("/api/quote",headers=h,json=params)).status,400)
+
     async def test_linked_limit(self):
         database.set_stock(1,20)
         server,h=await self.open_shop()

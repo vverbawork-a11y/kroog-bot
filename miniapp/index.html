@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-28-114">
+<meta name="kroog-release" content="2026-12-28-115">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,13 +49,13 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=114">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=115">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=114"></script>
-<script async src="/assets/ambient.js?v=114" onload="if(window.kroogStarted)startBackground()"></script>
+<script defer src="/assets/shop.js?v=115"></script>
+<script async src="/assets/ambient.js?v=115" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
@@ -65,6 +65,11 @@ window.kroogTimer=setTimeout(()=>{
 <main>
 <button type="button" class="action" id="refreshShop" hidden>Обновить магазин</button>
 <section id="shop">
+<div id="sitePromo" hidden>
+<p id="sitePromoText" role="status"></p>
+<button id="sitePromoAdd" type="button" class="action">Добавить промокод в этот профиль</button>
+<button id="sitePromoLogin" type="button" class="text-back">Войти с другой почтой</button>
+</div>
 <div class="catalog-heading"><h1 class="rule" id="colorHeading"><span>Заказ</span><span>12″</span></h1><button id="resumeBuild" class="action" type="button" hidden>Продолжить черновик</button></div><div id="stockHint" class="stock-intro">
 <details class="package-details">
 <summary>Что входит в цену пластинки</summary>
@@ -120,7 +125,7 @@ window.kroogTimer=setTimeout(()=>{
 <summary>У меня есть промокод<span id="promoSummary"></span></summary>
 <div id="personalOffers" hidden></div>
 <label for="promoCode" id="promoInputLabel">Промокод</label>
-<div class="promo-input"><input id="promoCode" maxlength="32" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Введите код"><button type="button" id="applyPromo">Применить</button></div>
+<div class="promo-input"><input id="promoCode" maxlength="96" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Введите код"><button type="button" id="applyPromo">Применить</button></div>
 <p id="promoMessage" class="help" role="status" aria-live="polite"></p>
 <button id="removePromo" type="button" class="text-back" hidden>Не использовать промокод</button>
 <p class="help promo-terms">Один промокод на заказ. Со скидкой за тираж применяется большая из двух скидок.</p>
@@ -538,7 +543,7 @@ window.kroogTimer=setTimeout(()=>{
 <dialog id="mailDialog" aria-labelledby="mailTitle">
 <div class="mailHeader"><h2 id="mailTitle">Вход по почте</h2>
 <button type="button" id="closeMail" aria-label="Закрыть">×</button></div>
-<p>Введите почту, чтобы оформить заказ или открыть профиль.</p>
+<p id="mailIntro">Введите почту, чтобы оформить заказ или открыть профиль.</p>
 <label>Электронная почта<input id="loginEmail" type="email" aria-describedby="mailPrivacy" required maxlength="254" autocomplete="email" placeholder="mail@example.ru" autocapitalize="none"></label>
 <small id="mailPrivacy">Код входа и счёт по заказу. Без рекламы и спама.</small>
 <div id="verification" hidden>

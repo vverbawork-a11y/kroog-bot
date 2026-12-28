@@ -87,8 +87,8 @@ def save(db, uid, data):
 
 def active_codes(db, uid):
     codes = []
-    for p in db.execute("""SELECT * FROM promotions WHERE (user_id=? OR user_id IS NULL)
-                         AND active=1 AND deleted_at IS NULL ORDER BY id DESC""",(uid,)):
+    for p in db.execute("""SELECT * FROM promotions WHERE (user_id=? OR web_recipient=? OR user_id IS NULL)
+                         AND active=1 AND deleted_at IS NULL ORDER BY id DESC""",(uid,uid)):
         try:
             promotions.validate(db,p["code"],uid)
         except promotions.PromoError:
@@ -105,6 +105,12 @@ def read(db, user, before):
     count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
         FROM live_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
     codes = active_codes(db, uid)
+    if uid>0:
+        for item in codes:
+            if item["personal"]:
+                promo=db.execute("SELECT * FROM promotions WHERE code=? AND user_id=?",(item["code"],uid)).fetchone()
+                if promo and (token:=promotions.site_pass(promo)):
+                    item["site_pass"]=token
     orders = []
     rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM live_orders o
         LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id=? AND o.id<?

@@ -49,7 +49,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-114"
+RELEASE = "2026-12-28-115"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -297,7 +297,7 @@ def sweep_privacy(now=None):
                              "(deleted_at IS NOT NULL OR expires_at<=?)", (now,)).fetchall()
         for row in targets:
             db.execute("""UPDATE promotions SET active=0,user_id=NULL,recipient_label=NULL,
-                          recipient_claim=NULL,notice_pending=0 WHERE id=?""",(row["id"],))
+                          recipient_claim=NULL,web_recipient=NULL,notice_pending=0 WHERE id=?""",(row["id"],))
             privacy_event(db,now,"promotion",row["id"],row["user_id"],"recipient_identity","promotion_ended")
         db.execute("DELETE FROM privacy_events WHERE happened_at < ?", (cutoff,))
 
@@ -562,6 +562,22 @@ async def available_promos(request):
                                  headers={"Cache-Control": "private, no-store"})
 
 
+async def add_site_promo(request):
+    if "web_guest" not in request or "limit_owner" not in request:
+        raise web.HTTPForbidden(text="Для получения промокода войдите по почте.")
+    uid=identity(request)["id"]
+    limit_requests(uid,"site-promo",12,600)
+    data=await payload(request)
+    try:
+        with closing(database.get_connection()) as db,db:
+            db.execute("BEGIN IMMEDIATE")
+            promo=promotions.accept_site_pass(db,data.get("token"),uid)
+            return web.json_response({"code":promo["code"],"codes":profiles.active_codes(db,uid)},
+                                     headers={"Cache-Control":"private, no-store"})
+    except promotions.PromoError as error:
+        raise web.HTTPBadRequest(text=str(error))
+
+
 async def manage_promos(request):
     admin(request)
     created = None
@@ -602,6 +618,7 @@ async def manage_promos(request):
             FROM promotions p WHERE p.deleted_at IS NULL ORDER BY p.id DESC""").fetchall()
         result = [dict(row) for row in rows]
         for promo in result:
+            promo.pop("web_recipient")
             promo.pop("notice_pending")
             promo["pending"] = (promo.pop("recipient_claim") or "").split(":")[0]
             if (promo["user_id"] or 0) < 0:
@@ -1944,6 +1961,8 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/quote", quote_order)
     app.router.add_get("/api/promos", manage_promos)
     app.router.add_get("/api/promo-codes", available_promos)
+    if website:
+        app.router.add_post("/api/promo-codes/add", add_site_promo)
     app.router.add_post("/api/promos", manage_promos)
     app.router.add_post("/api/promos/recipient", manage_promos)
     app.router.add_post(r"/api/promos/{id:\d+}", manage_promos)

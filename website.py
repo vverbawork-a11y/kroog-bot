@@ -15,7 +15,7 @@ LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
     "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|promo-codes|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
+    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|promo-codes/add|logout|pair)"),
 }
 
 

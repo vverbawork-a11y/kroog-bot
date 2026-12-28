@@ -11,7 +11,7 @@ from aiohttp import web
 import config
 import database
 import verification
-from promotions import PromoError
+from promotions import PromoError, site_pass
 
 
 BOT = web.AppKey("promo_bot", object)
@@ -229,9 +229,13 @@ async def notify(bot, promo):
         end = time.strftime("%d.%m.%Y в %H:%M",time.gmtime(promo["expires_at"]+3*3600))
         message += f"Срок действия истекает {end} МСК. "
     message += "\nПри оформлении применится самый выгодный личный промокод. Другой можно выбрать в разделе «У меня есть промокод»."
+    options={}
+    if token:=site_pass(promo):
+        message+="\n\nНа сайте войдите по почте. Не пересылайте личную ссылку. Для другого устройства вставьте в поле промокода код для сайта:\n"+token
+        options["reply_markup"]={"inline_keyboard":[[{"text":"Применить на сайте","url":"https://kroogvinyl.ru/#promo="+token}]]}
     try:
         async with asyncio.timeout(7):
-            await bot.send_message(promo["user_id"], message, parse_mode=None)
+            await bot.send_message(promo["user_id"], message, parse_mode=None, **options)
     except Exception:
         return False
     return True

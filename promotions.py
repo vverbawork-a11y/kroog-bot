@@ -1,6 +1,8 @@
 """Server-authoritative, single-code discounts with transactional redemption."""
+import hmac
 import re
 import time
+import config
 
 
 class PromoError(ValueError):
@@ -33,6 +35,8 @@ def setup(db):
         db.execute("ALTER TABLE promotions ADD COLUMN recipient_claim TEXT")
     if "notice_pending" not in cols:
         db.execute("ALTER TABLE promotions ADD COLUMN notice_pending INTEGER NOT NULL DEFAULT 0")
+    if "web_recipient" not in cols:
+        db.execute("ALTER TABLE promotions ADD COLUMN web_recipient INTEGER")
     db.execute("""CREATE INDEX IF NOT EXISTS promo_claim ON promotions(recipient_claim)
                   WHERE recipient_claim IS NOT NULL""")
     db.execute("CREATE INDEX IF NOT EXISTS promo_notice ON promotions(id) WHERE notice_pending=1")
@@ -90,10 +94,32 @@ def delete(db, promo_id, now=None):
         return False
     now = int(time.time()) if now is None else now
     db.execute(
-        "UPDATE promotions SET active=0, recipient_label=NULL, recipient_claim=NULL, notice_pending=0, deleted_at=?, code=? WHERE id=?",
+        "UPDATE promotions SET active=0, recipient_label=NULL, recipient_claim=NULL, web_recipient=NULL, notice_pending=0, deleted_at=?, code=? WHERE id=?",
         (now, "~deleted:" + str(promo_id) + ":" + row["code"], promo_id)
     )
     return True
+
+def site_pass(row):
+    """A private bearer pass for one promotion. It cannot log in or link profiles."""
+    if not config.BOT_TOKEN or (row["user_id"] or 0)<=0 or row["web_recipient"] is not None:
+        return None
+    data=f"kroog:site-promo:v1:{row['id']}:{row['user_id']}:{row['created_at']}:{row['code']}"
+    tag=hmac.digest(config.BOT_TOKEN.encode(),data.encode(),"sha256").hex()[:24].upper()
+    return f"{row['id']}.{tag}"
+
+
+def accept_site_pass(db, token, uid):
+    # Caller holds BEGIN IMMEDIATE and verified the exact email session.
+    error=PromoError("Ссылка недействительна или промокод уже добавлен. Проверьте раздел «Мои промокоды».")
+    if (uid>-(1<<61) or not isinstance(token,str)
+            or not re.fullmatch(r"[1-9][0-9]{0,17}\.[A-Fa-f0-9]{24}",token)):
+        raise error
+    row=db.execute("SELECT * FROM promotions WHERE id=?",(int(token.split(".")[0]),)).fetchone()
+    if not row or not hmac.compare_digest(site_pass(row) or "",token.upper()):
+        raise error
+    db.execute("UPDATE promotions SET web_recipient=? WHERE id=?",(uid,row["id"]))
+    return validate(db,row["code"],uid)
+
 
 def validate(db, value, user_id, now=None):
     code = normalize(value)
@@ -103,16 +129,19 @@ def validate(db, value, user_id, now=None):
         raise PromoError("Промокод не найден или отключён.")
     if row["expires_at"] is not None and row["expires_at"] <= now:
         raise PromoError("Срок действия промокода истёк.")
-    if row["recipient_claim"] is not None or (row["user_id"] is not None and row["user_id"] != user_id):
+    if row["recipient_claim"] is not None or (row["user_id"] is not None and user_id not in (row["user_id"],row["web_recipient"])):
         raise PromoError("Этот промокод предназначен другому получателю.")
     if row["returning_only"] and not db.execute(
-            "SELECT 1 FROM live_orders WHERE user_id=? AND cancelled=0 LIMIT 1", (user_id,)).fetchone():
+            "SELECT 1 FROM live_orders WHERE user_id IN (?,?,?) AND cancelled=0 LIMIT 1",
+            (user_id,row["user_id"],row["web_recipient"])).fetchone():
         raise PromoError("Этот промокод доступен после первого оформленного заказа.")
     if db.execute("SELECT 1 FROM promotion_uses WHERE promo_id=? AND user_id=? AND released=0",
                   (row["id"], user_id)).fetchone():
         raise PromoError("Вы уже использовали этот промокод.")
     count = db.execute("SELECT COUNT(*) FROM promotion_uses WHERE promo_id=? AND released=0",
                        (row["id"],)).fetchone()[0]
+    if row["user_id"] is not None and count:
+        raise PromoError("Вы уже использовали этот промокод.")
     if row["max_uses"] is not None and count >= row["max_uses"]:
         raise PromoError("Лимит использований промокода исчерпан.")
     return dict(row)
