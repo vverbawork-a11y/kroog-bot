@@ -13,33 +13,19 @@ for(const stock of embedded?.legacy||[]){
 const textured=new Set([0,4,5,9,11,14,16,18,20,21,23,28,30]);
 const art=[[null,null],[null,null]];
 let side=0,kit=0,idx=embedded?.atlas??31,paper=0,editing=0,yaw=0,frame=0,drag=null;
-const file=i=>"/assets/supplier/"+String(i).padStart(2,'0')+'.jpg';
+const hasPhoto=i=>Number.isInteger(i)&&i>=0&&i<32;
 const visibleStock=all('.stock canvas:first-child'),previousStock=all('.stock .previous'),stickers=all('.sticker'),sleeves=all('.paper');
 const N=visibleStock[0].width;
-// A permanent pair per face keeps the decoded material on the compositor.
+// The circular CSS mask and export clip own the edge. Clear the full
+// buffer between colours, including the antialiased boundary pixels.
 const boards=visibleStock;
-for(const c of boards){
- const g=c.getContext('2d');
- g.beginPath();g.arc(N/2,N/2,N/2-1,0,Math.PI*2);g.clip()
-}
-// Calibrated against the stock photos on a light background. Keep the
-// transmitted luminance separate from the dye, grooves and printed label.
-// Sample colours run from the centre through the playing area to the rim.
-const films=new Map([
- [3, {pass:.67,ink:['#19d7df','#00a6b5','#007383']}],
- [10,{pass:.53,ink:['#ffe200'],yellow:true}],
- [12,{pass:.66,ink:['#04a87e','#029770','#008363']}],
- [15,{pass:.68,ink:['#ff0500','#ff0700','#ff0a00']}],
- [24,{pass:.56,ink:['#ff9200','#ffab00','#ffb900']}],
- [29,{pass:.64,ink:['#0075ff','#0052e5','#0032bb']}]
-]);
+// The catalogue photograph carries the colour. A translucent backing lets
+// the moving page show through clear stock without drawing marks on it.
+const films=new Set([3,10,12,15,24,29]);
 const isGlass=i=>i===26||films.has(i);
 const ambientOpacity=parseFloat(getComputedStyle(embedded?.root.host||document.documentElement).getPropertyValue('--ambient-opacity'));
-// A single screen-space background passes through the dye. Keep the dye
-// separate from rotating grooves, paper and specular light.
 const filterScene=$('#filterScene'),dyeModel=$('#dye'),dyeCanvas=$('#dye canvas'),oldDye=$('#dye .previous');
 const barrel=$('.barrel');
-const gloss=i=>films.has(i)?.60:i===26?.82:1;
 // Only opaque video export samples a backdrop. The editor uses the real page.
 const lightStill=embedded?document.querySelector('#ambientBg .ambient-still'):$('#lightbox img');
 let pose=0;
@@ -52,22 +38,15 @@ function lightOffset(){
  const x=getComputedStyle(lightStill).transform;
  return x==='none'?0:new DOMMatrixReadOnly(x).m41/lightStill.offsetWidth
 }
-let glossNow=gloss(idx);
-const shineLayers=all('.shine'),bevels=all('.bevel');
-function reflect(depth){
- for(const el of shineLayers)el.style.opacity=String(glossNow*(1-depth*.72))
-}
+const bevels=all('.bevel');
 function updateLight(){
- stage.classList.toggle('glass',isGlass(idx));
- reflect(Math.abs(Math.sin(yaw*Math.PI/180)))
+ stage.classList.toggle('glass',isGlass(idx))
 }
 const images=new Map();
 const spin=$('#spin');
 const clamp=(v,l,h)=>Math.max(l,Math.min(h,v));
-// Preview only. Order duration limits are independent of this geometry.
-const cutStart=146.5,cutEnd=60,cutWidth=cutStart-cutEnd;
-const defaultCut=()=>({pitch:8.5,gap:2});
-const queues=[[],[]],positions=[0,0],settings=[defaultCut(),defaultCut()];
+const defaultSideSettings=()=>({gap:2});
+const queues=[[],[]],positions=[0,0],settings=[defaultSideSettings(),defaultSideSettings()];
 let rpm=100/3,running=false,angle=0,raf=0,viewZoom=1;
 const moving=[...all('.stock'),...stickers];
 const motor={time:0,start:0,end:0,velocity:0,goal:0,origin:0};
@@ -94,111 +73,40 @@ function drive(on){
  $('#listen').textContent=on?'Пауза':'Слушать'
 }
 function rateName(){return rpm===45?'45':'33⅓'}
-function layout(k){
- const {pitch,gap}=settings[k],tracks=queues[k];
- if(!tracks.length&&queues[1-k].length)return {blank:true,used:0,bands:[]};
- if(!tracks.length)return {demo:true,used:cutStart-71.1,bands:[[.915,cutStart/150],[.78,.909],[.638,.774],[.474,.632]],end:.474};
- const step=rpm/60/pitch,bands=[];let used=0;
- for(let j=0;j<tracks.length;j++){
-  if(j)used+=gap>0?Math.max(.7,step*gap):0;
-  let outer=(cutStart-used)/150;used+=step*tracks[j].duration;
-  let inner=Math.max(cutEnd/150,(cutStart-used)/150);
-  if(outer>inner)bands.push([inner,outer])
- }
- return {used,bands,pitch,end:Math.max(cutEnd/150,(cutStart-used)/150),demo:false}
-}
 function material(i){
- if(!images.has(i)){
-  const im=new Image();im.decoding='async';images.set(i,im);im.src=file(i);
-  if(images.size>4)images.delete(images.keys().next().value);
- }
- return images.get(i)
+ return embedded?.photo(i)||images.get(i)
 }
-const grooveCache=new Map(),surface=document.createElement("canvas");
-surface.width=surface.height=N;
+async function readyStock(i){
+ if(!hasPhoto(i)||material(i))return;
+ const img=new Image(),name=String(i).padStart(2,'0')+'.jpg';
+ img.src='/assets/previews/'+name+'?v=13';
+ try{await img.decode()}catch{
+  img.dataset.fallback='true';img.src='/assets/supplier/'+name;
+  try{await img.decode()}catch{return}
+ }
+ if(embedded?.photo(i))return;
+ // Standalone studio, a lazy tile outside the viewport or a swatch tap.
+ // Only load the selected stock. Keep the decoded cache bounded.
+ const photo=typeof vinylPhotos!=='undefined'&&vinylPhotos.render(img,i);
+ if(!photo)return;
+ images.set(i,photo);
+ if(images.size>4)images.delete(images.keys().next().value)
+}
 function draw(){
- const i=idx,glass=isGlass(i),film=films.get(i),im=textured.has(i)&&!glass?material(i):null;
-
- const ctx=surface.getContext('2d');ctx.clearRect(0,0,N,N);
- // Use a thin surface coat. Most colour comes from filtering incident light,
- // so the yellow stays saturated and the stripes retain their actual width.
- ctx.globalAlpha=i===26?.07:film?1-film.pass*1.35:1;
- const ink=film?.ink;
- scene.style.setProperty('--rim',ink?.at(-1)??base[i]);
- if(ink?.length===3){
-  const dye=ctx.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
-  dye.addColorStop(0,ink[0]);dye.addColorStop(.36,ink[0]);
-  dye.addColorStop(.69,ink[1]);dye.addColorStop(1,ink[2]);
-  ctx.fillStyle=dye
- }else ctx.fillStyle=ink?.[0]??base[i];
- {
-  // The lens is radial and identical on both sides. It follows the position
-  // of the record but never paints or copies the background image.
-  const lens=dyeCanvas.getContext('2d'),n=dyeCanvas.width;
-  lens.save();lens.scale(n/N,n/N);
-  lens.fillStyle=film?ctx.fillStyle:'#ffffff';
-  lens.fillRect(0,0,N,N);lens.restore()
- }
- ctx.fillRect(0,0,N,N);
- if(im?.naturalWidth){
-  // Sample the central material, inside the photographed rim and display stand.
-  const crop=i===30?.49:i===21?.54:.576;
-  const w=im.naturalWidth*crop;
-  ctx.drawImage(im,(im.naturalWidth-w)/2,(im.naturalHeight-w)/2,w,w,0,0,N,N)
- }
-
- for(let k=0;k<2;k++){
-  const g=boards[k].getContext('2d');
-  g.clearRect(0,0,N,N);
-  g.save();
+ const photo=material(idx),rim=base[idx];
+ scene.style.setProperty('--rim',rim);
+ const lens=dyeCanvas.getContext('2d');
+ lens.fillStyle=films.has(idx)?rim:'#fff';
+ lens.fillRect(0,0,dyeCanvas.width,dyeCanvas.height);
+ for(const [k,board] of boards.entries()){
+  const g=board.getContext('2d');
+  g.clearRect(0,0,N,N);g.save();
   if(k){g.translate(N,0);g.scale(-1,1)}
-  g.drawImage(surface,0,0);g.restore()
-  const plan=layout(k),dark=[7,11,14,21,30,31].includes(i);
-  const key=JSON.stringify([plan,dark,glass,!!film,i===10]);
-  if(!grooveCache.has(key)){
-   const layer=document.createElement('canvas');layer.width=layer.height=N;
-   paintGrooves(layer.getContext('2d'),plan,dark,glass,film,i);
-   if(grooveCache.size>=4)grooveCache.delete(grooveCache.keys().next().value);
-   grooveCache.set(key,layer)
-  }
-  g.drawImage(grooveCache.get(key),0,0)
+  g.globalAlpha=idx===26?.42:films.has(idx)?.83:1;
+  if(photo)g.drawImage(photo,0,0,N,N);
+  else{g.fillStyle=rim;g.fillRect(0,0,N,N)}
+  g.restore()
  }
-}
-function paintGrooves(g,plan,dark,glass,film,i){
-  const shade=g.createRadialGradient(N/2,N/2,0,N/2,N/2,N/2);
-  const put=(r,a)=>shade.addColorStop(clamp(r,0,1),'rgba('+(a>0?'255,255,255,':'12,6,26,')+Math.abs(a)+')');
-  put(0,0);put(.338,0);put(.39,dark?.012:-.014);
-  // Group subpixel turns into a fine texture. Vary the envelope slowly so
-  // resizing or rotating the 768 px surface does not create hard moiré rings.
-  const density=clamp((plan.pitch??8.5)*30,110,280);
-  for(const [a,b] of plan.bands){
-   const count=Math.max(1,Math.round((b-a)*density)),step=(b-a)/count;
-   put(a,0);
-   for(let n=0;n<count;n++){
-    const r=a+n*step,k=.055+.011*Math.sin(n*.49)+.006*Math.sin(n*1.78);
-    put(r+step*.18,dark?k:-k);put(r+step*.70,dark?.013:-.013)
-   }
-   put(b,0)
-  }
-  if(glass){
-   put(.978,-.014);put(.980,-.092);put(.984,.31);put(.987,-.08);put(.991,-.25);put(.995,-.45);put(1,-.48)
-  }else{
-   put(.979,0);put(.993,dark?.028:-.045);put(.996,-.11);put(1,-.12)
-  }
-  g.fillStyle=shade;g.fillRect(0,0,N,N);
-  const tone=g.createLinearGradient(0,0,N*.85,N);
-  tone.addColorStop(0,i===10?'#fff39c0b':'#ffffff14');tone.addColorStop(.52,'#ffffff00');tone.addColorStop(1,i===10?'#b748000e':'#16092312');
-  g.save();if(film&&!film.yellow)g.globalAlpha=.38;
-  g.fillStyle=tone;g.fillRect(0,0,N,N);g.restore();
-  if(!plan.blank){
-  const outer=plan.end,lock=Math.max(.367,outer-.055);
-  g.beginPath();
-  for(let j=0;j<=780;j++){
-   const t=j/780,phase=t*10*Math.PI,r=N*.5*(outer-(outer-lock)*Math.min(1,1.25*t));
-   g.lineTo(N/2+r*Math.cos(phase),N/2+r*Math.sin(phase))
-  }
-  g.strokeStyle=dark?'#ffffff30':'#19062423';g.lineWidth=1.15;g.stroke()
-  }
 }
 function updateSide(){
  all('#sides button').forEach((b,j)=>b.setAttribute('aria-pressed',j===side));
@@ -231,8 +139,7 @@ function rotate(degrees){
  barrel.style.opacity=String(Math.max(0,1-Math.abs(cos)*18));
  const edge=bevels[s];
  edge.style.transform=near<0?'scaleX(-1)':'none';
- edge.style.opacity=String(depth*.91);
- reflect(depth)
+ edge.style.opacity=String(depth*.91)
 }
 const sleeveModel=$('#cover'),discModel=$('#vinyl');
 function sizeModel(){
@@ -316,7 +223,6 @@ function snapshotStock(){
  }
 }
 function blendStock(tintChange){
- glossNow=gloss(idx);
  if(!reduced.matches){
   for(let k=0;k<2;k++){
    if(additive)boards[k].animate([{opacity:0},{opacity:1}],fadeTiming);
@@ -325,12 +231,6 @@ function blendStock(tintChange){
   if(tintChange)oldDye.animate([{opacity:1},{opacity:0}],fadeTiming)
  }
 }
-async function readyStock(i){
- const img=material(i);
- try{await img.decode()}catch{} // A missing stock image falls back to its base colour.
-}
-
-
 function ui(){
  updateLight();
  all('#views button').forEach((b,i)=>b.setAttribute('aria-pressed',i===kit));
@@ -375,7 +275,7 @@ function availability(){
   b.setAttribute('aria-label',b.hasAttribute('data-subscribed')?names[i]+' · уведомление включено':b.title)
  }
 }
-let painted=false;
+let painted=false,stockReady=Promise.resolve();
 function choose(i){
  if(!names[i]||embedded&&!embedded.available(i))return;
  const pending=++requestId;
@@ -385,17 +285,17 @@ function choose(i){
  const tintChange=isGlass(idx)||isGlass(i)||oldDye.getAnimations().length>0;
  if(animate)snapshotStock();
  idx=i;
- if(!painted||changed){
+ if(!painted||changed||material(i)){
   draw();painted=true;
   if(animate)blendStock(tintChange)
  }
  ui();
- if(textured.has(i)&&!images.get(i)?.naturalWidth){
-  readyStock(i).then(()=>{
-   if(pending!==requestId||!images.get(i)?.naturalWidth)return;
+ if(hasPhoto(i)&&!material(i)){
+  stockReady=readyStock(i).then(()=>{
+   if(pending!==requestId||!material(i))return;
    snapshotStock();draw();blendStock(false)
   })
- }
+ }else stockReady=Promise.resolve();
  const row=$('.dots'),b=row.querySelector('[aria-checked=true]');
  if(b){
   // Keep the start of the in-stock group visible whenever the selection fits.

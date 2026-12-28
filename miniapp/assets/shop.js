@@ -18,8 +18,9 @@ function studioModule(){
 }
 // Scroll positions are scoped to this open order, never persisted with personal data.
 const shopScroll={catalog:0,builder:0,checkout:0,extra:0};
+let catalogAnchor;
 function shopView(){
-  return picking?"extra":choosing?"catalog":$("checkoutStep").hidden?"builder":"checkout";
+  return picking==="main"?"catalog":picking?"extra":choosing?"catalog":$("checkoutStep").hidden?"builder":"checkout";
 }
 function rememberView(){
   if(document.body.dataset.panel==="shop")shopScroll[shopView()]=window.scrollY;
@@ -134,33 +135,73 @@ function drawExtras(){
     const step=delta=>{delta>0?input.stepUp():input.stepDown();input.dispatchEvent(new Event("input",{bubbles:true}));};
     counter.append(button("−",()=>step(-1)),input,button("+",()=>step(1)));
     const remove=button("Убрать",()=>{extras=extras.filter(x=>x!==line);requestId=null;drawExtras();prices();builder?.saveSoon();});
-    row.append(name,counter,remove);$("extraColors").append(row);
+    row.append(name,counter,mixActions(line,remove));$("extraColors").append(row);
   }
   $("addColor").hidden=!catalog.colors.some(c=>c.stock>0&&c.id!==color.id&&!extras.some(x=>x.color===c.id));
-  $("removeFirst").hidden=!extras.length;
+  $("removeFirst").parentElement.hidden=!extras.length;
 }
-function pickExtraColor(){
+// An open picker either appends a copy or replaces exactly one existing colour.
+// Keep the editor mounted so audio, artwork and the individual quantities survive.
+function mixActions(line,remove){
+  const actions=document.createElement("span");
+  actions.className="mix-actions";
+  const edit=button("Изменить цвет",()=>pickColor(line));
+  edit.className="replace-stock";
+  actions.append(edit,remove);
+  return actions;
+}
+function pickColor(target){
+  if(preparing||resuming||busy||picking)return;
   rememberView();
-  picking=true;$("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
-  syncBuilder();
+  orderGuide.stop();
+  picking=target;
+  const main=target==="main",selected=main?color.id:target==="add"?null:target.color;
+  $("returnMix").hidden=false;$("form").hidden=true;$("colors").hidden=false;
+  const used=new Set(lines().map(item=>item.color));
   for(const b of $("colors").children){
     const id=Number(b.dataset.id);
-    b.hidden=id===color.id||extras.some(x=>x.color===id)||!catalog.colors.some(x=>x.id===id&&x.stock>0);
+    b.hidden=(used.has(id)&&id!==selected)||(!main&&!catalog.colors.some(x=>x.id===id&&x.stock>0));
+    b.setAttribute("aria-pressed",String(id===selected));
   }
-  shopScroll.extra=0;
+  syncBuilder();
+  if(!main)shopScroll.extra=0;
   restoreView();
+  const tile=$("colors").querySelector('[aria-pressed="true"]');
+  (tile||$("returnMix")).focus({preventScroll:true});
+  if(tile&&main&&catalogAnchor?.id===selected){
+    // The compact return link takes less room than the catalogue heading.
+    // Anchor the actual photo, even if other items in the batch are hidden.
+    window.scrollBy(0,tile.getBoundingClientRect().top-catalogAnchor.top);
+  }else if(tile){
+    const rect=tile.getBoundingClientRect();
+    if(rect.top<0||rect.bottom>innerHeight)tile.scrollIntoView({block:"center"});
+  }
 }
 function stopPick(){
   picking=false;$("returnMix").hidden=true;
-  for(const b of $("colors").children)b.hidden=false;
+  for(const b of $("colors").children){
+    b.hidden=false;
+    b.setAttribute("aria-pressed",String(Number(b.dataset.id)===color?.id));
+  }
 }
-$("addColor").onclick=pickExtraColor;
-$("returnMix").onclick=()=>{stopPick();$("colors").hidden=true;$("form").hidden=false;syncBuilder();prices();restoreView();};
+function focusPicker(target){
+  const trigger=target==="main"?$("backToColors"):target==="add"?$("addColor"):
+    $("extraColors").children[extras.indexOf(target)]?.querySelector(".replace-stock");
+  (trigger&&!trigger.hidden?trigger:$("backToColors")).focus({preventScroll:true});
+}
+$("backToColors").onclick=()=>pickColor("main");
+$("addColor").onclick=()=>pickColor("add");
+$("returnMix").onclick=()=>{
+  const target=picking;
+  if(target==="main")catalogAnchor=null;
+  rememberView();stopPick();$("colors").hidden=true;$("form").hidden=false;
+  syncBuilder();prices();restoreView();focusPicker(target);
+};
 const removeFirst=button("Убрать",()=>{
   const next=extras.shift();$("qty").value=next.quantity;
   choose(catalog.colors.find(c=>c.id===next.color),true);
 });
-removeFirst.id="removeFirst";$("firstColor").append(removeFirst);
+removeFirst.id="removeFirst";$("firstColor").append(mixActions("main",removeFirst));
 function conditions(q){
   return q.reserved ? "Резерв на "+q.reserve_hours+(q.reserve_hours===6?" часов.":" часа.") :
     "Без резерва. Заготовки остаются в продаже до подтверждения оплаты. Срок заявки — 24 часа.";
@@ -591,15 +632,18 @@ function prices() {
 }
 function choose(c, fromClick=false) {
   if(preparing&&fromClick)return;
+  const target=fromClick&&picking;
   const entering=fromClick && choosing;
-  const tile=entering&&!resuming?$("colors").querySelector('[data-id="'+c.id+'"] .tile-media'):null;
-  const from=tile?.getBoundingClientRect();
+  const tile=(entering||target==="main")&&!resuming?$("colors").querySelector('[data-id="'+c.id+'"]'):null;
+  const from=entering?tile?.querySelector(".tile-media").getBoundingClientRect():null;
+  if(entering||target==="main")catalogAnchor=tile?{id:c.id,top:tile.getBoundingClientRect().top}:null;
   if(entering||picking)rememberView();
   if(entering){
     shopScroll.builder=shopScroll.checkout=0;
   }
   if(entering)setStep(false);
-  if(fromClick && picking){extras.push({color:c.id,quantity:1});c=color;}
+  if(target==="add"){extras.push({color:c.id,quantity:1});c=color;}
+  else if(target&&target!=="main"){target.color=c.id;c=color;}
 
   if (fromClick) {stopPick();choosing=false;requestId=null;}
 
@@ -619,6 +663,7 @@ function choose(c, fromClick=false) {
   else if(fromClick&&builder&&!resuming&&(!entering||!hasRecovery))builder.saveSoon();
   if(fromClick){
     restoreView("builder");
+    if(target)focusPicker(target);
     if(from)requestAnimationFrame(()=>{
       if(shopView()==="builder")growFrom($("studioHost").shadowRoot?.querySelector("#stage"),from);
     });
@@ -680,10 +725,16 @@ async function load() {
         }
       });
       pic.className="vinyl-photo normalized";
-      // Framing follows the supplier photo, never the changing stock ID or grid position.
-      if ([10,15,24].includes(c.atlas)) pic.classList.add("crop-ruler");
-      else if ([5,7,12,23,30].includes(c.atlas)) pic.classList.add("crop-shelf");
-      else if ([3,6,13,14,16,17,18,21,22,26,27,28,29].includes(c.atlas)) pic.classList.add("crop-stand");
+      if(typeof vinylPhotos!=="undefined"){
+        pic.style.setProperty("--photo-size",vinylPhotos.zoom(c.atlas)*100+"%");
+        pic.addEventListener("load",()=>{
+          const disc=vinylPhotos.render(pic,c.atlas);
+          if(!disc)return;
+          disc.className="vinyl-photo";
+          disc.setAttribute("aria-hidden","true");
+          pic.after(disc);
+        },{once:true});
+      }
       pic.alt="";
       pic.loading="lazy";
       pic.decoding="async";
@@ -724,6 +775,8 @@ async function load() {
   // One continuous gallery: in stock, on the way, unavailable.
   for (const c of catalog.colors) $("colors").append(makeTile(c,c.stock>0));
   if (available.length) {
+    const target=picking;
+    if(target)stopPick();
     const chosen=available.find(c=>c.id===color?.id);
     if(!choosing&&color&&!chosen){
       choosing=true;extras=[];setStep(false);
@@ -731,9 +784,10 @@ async function load() {
     }
     const existing=chosen||available[0];
     choose(existing);
+    if(target&&!choosing)pickColor(target);
   }
   else {
-    color=null;choosing=true;showResume();setStep(false);
+    stopPick();color=null;choosing=true;showResume();setStep(false);
     $("colors").hidden=false;$("colorHeading").hidden=false;$("form").hidden=true;
     $("stockHint").hidden=false;
     $("colors").hidden=false;
@@ -1325,6 +1379,7 @@ async function mountBuyer(){
       builder=createStudio(node,{atlas:stockIndex(color),autoKey:recoveryKey(),items:lines,restoreItems,resume:showResume,
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
         available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,animateProduct:growFrom,
+        photo:atlas=>$("colors").querySelector('[data-id="'+catalogStock(atlas)?.id+'"] canvas'),
         stockOrder:()=>catalog.colors.filter(c=>c.stock>0).concat(catalog.colors.filter(c=>c.stock<=0)).map(stockIndex),
         costs:[money(catalog.label),money(catalog.sleeve)]});
     }else{
@@ -1337,7 +1392,8 @@ async function mountBuyer(){
       catch{$("buildStatus").textContent="Не удалось открыть автосохранение. Попробуй ещё раз из «Черновика».";next.disabled=false;return}
       finally{node.inert=false;resuming=false;$("resumeBuild").disabled=false}
     }
-    $("buildStatus").textContent="";next.disabled=false;
+    if(!$("buildStatus").textContent.startsWith("Тираж больше"))$("buildStatus").textContent="";
+    next.disabled=false;
   }catch(error){
     resuming=false;$("resumeBuild").disabled=false;
     $("buildStatus").textContent="Не удалось загрузить конструктор. ";
@@ -1622,7 +1678,7 @@ async function openStudio(order,quickPrint=null){
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
     };
     studioFrame.inert=false;
-    studioFrame.src="/assets/studio/index.html?v=104";
+    studioFrame.src="/assets/studio/index.html?v=108";
   }catch(e){if(live())msg.textContent=e.message;}
 }
 
@@ -2557,9 +2613,9 @@ function profileOrders(page){
   }
   if(!list.children.length){
     part(list,"p","Здесь появятся ваши заказы.");
-    const resume=!choosing&&!$("form").hidden;
+    const resume=!!picking||(!choosing&&!$("form").hidden);
     const create=button(resume?"Продолжить заказ":"Создать пластинку",()=>{
-      if(!choosing&&!$("form").hidden)display("shop");else openShop();
+      if(picking||(!choosing&&!$("form").hidden))display("shop");else openShop();
     });
     create.className="action";list.append(create);
   }

@@ -48,7 +48,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-27-107"
+RELEASE = "2026-12-28-108"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -1774,7 +1774,7 @@ def application(bot=None, *, website=None):
         return page
 
     scripts = {name:(APP/"assets"/name).read_bytes() for name in
-               ("cdek.js","shop.js","shop.css","ambient.js","brand.css","typography.js")}
+               ("cdek.js","vinyl.js","shop.js","shop.css","ambient.js","brand.css","typography.js")}
 
     scripts["builder.js"] = builder_module()
 

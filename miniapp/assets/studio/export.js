@@ -13,7 +13,7 @@ function renderProduct(pixelSize,face=side,mode=kit,{transparent=true}={}){
  const direction=front?1:-1;
  const r=(both?.246:inside?.402:.423)*pixelSize,x=(.5+(both?direction*.197:0))*pixelSize,y=pixelSize*.5;
  const w=(both?.513:.84)*pixelSize,cx=(.5-(both?direction*.188:0))*pixelSize;
- const glass=isGlass(idx),reflection=gloss(idx);
+ const glass=isGlass(idx);
  // Cache the outside shadow separately. The centre must transmit the background.
  const shade=document.createElement('canvas');shade.width=shade.height=pixelSize;
  const sh=shade.getContext('2d');
@@ -40,8 +40,6 @@ function renderProduct(pixelSize,face=side,mode=kit,{transparent=true}={}){
   }
   g.drawImage(ambient,0,0,pixelSize,pixelSize)
  }
- const shine=g.createConicGradient(-Math.PI*.75,x,y);
- for(const [a,t] of [[0,0],[25,.067],[34,.169],[42,.067],[62,0],[116,0],[144,.078],[170,0],[193,0],[203,.067],[214,.169],[222,.067],[246,0],[296,0],[324,.094],[346,0],[360,0]])shine.addColorStop(a/360,'rgba(255,255,255,'+t+')');
  const texture=boards[face],apple=art[0][face],cover=art[1][face];
  const boardColor=plain&&paper?'#1b191e':'#fffeff';
  const sleeve=document.createElement('canvas');sleeve.width=sleeve.height=pixelSize;
@@ -72,8 +70,7 @@ function renderProduct(pixelSize,face=side,mode=kit,{transparent=true}={}){
    g.drawImage(dyeCanvas,x-r,y-r,2*r,2*r);g.restore()
   }
   const turnRad=turn*Math.PI/180;
-  g.save();g.translate(x,y);g.rotate(turnRad);const size=r*1.009;g.drawImage(texture,-size,-size,size*2,size*2);g.restore();
-  g.globalAlpha=reflection;g.fillStyle=shine;g.fillRect(x-r,y-r,r*2,r*2);g.globalAlpha=1;
+  g.save();g.translate(x,y);g.rotate(turnRad);const size=r;g.drawImage(texture,-size,-size,size*2,size*2);g.restore();
   const radius=r*101/300;g.beginPath();circlePath(g,x,y,radius);g.fillStyle='white';g.fill();g.clip();
   g.save();g.translate(x,y);g.rotate(turnRad);rectangleImage(g,apple,0,0,radius*2,104/101);
   g.fillStyle=g.createPattern(paperGrain,'repeat');g.fillRect(-radius,-radius,2*radius,2*radius);g.restore();
@@ -120,7 +117,7 @@ deliver.onclose=()=>{
 $('#png').onclick=async()=>{
  const key=begin();
  try{
-  if(textured.has(idx))await material(idx).decode();
+  await stockReady;
   const {paint,work}=renderProduct(2160);paint(angle);
   const blob=await new Promise(ok=>work.toBlob(ok,'image/png'));finish(key,blob,'KROOG_'+(side?'B':'A')+'.png')
  }catch{fail(key,'Проверь, что изображение загрузилось.')}
@@ -234,14 +231,12 @@ function recordMovie(withSound){
    ac.createMediaElementSource(el).connect(audioDest);
    ready.push(ac.resume(),el.play())
   }
-  if(textured.has(stock)&&!material(stock).naturalWidth){
-   ready.push(material(stock).decode().then(()=>{if(!stopped)draw()},()=>{throw Error('texture')}))
-  }
+  ready.push(stockReady);
   watch(5000,()=>problem(useAudio?soundError:'Изображение ещё не загрузилось. Повтори запись.'));
   Promise.all(ready).then(()=>{
    if(stopped)return;
    try{capture()}catch{problem(fileError)}
-  },e=>problem(e?.message==='texture'?'Не загрузилась текстура пластинки. Повтори запись.':soundError))
+  },()=>problem(soundError))
  }catch{problem(useAudio?soundError:fileError)}
 }
 $('#movie').onclick=()=>recordMovie($('#sound').checked);

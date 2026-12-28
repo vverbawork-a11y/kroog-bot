@@ -94,6 +94,7 @@ const studioAPI=(()=>{
   }
   if(low.length&&!confirm('Для печати желательно 300 ppi. '+low.join(', ')+'. Оставить эти макеты?'))return;
   if(Object.keys(crops).length)info.artwork_crops=crops;
+  await stockReady;
   return {files,tracks,info,black:paper===1,speed:rpm===45?45:33,atlas:idx};
  }
  function reviewFace(k){
@@ -105,7 +106,7 @@ const studioAPI=(()=>{
  function reset(){
   clearEditingState();clearAuto();
   stopPlayback();stopTurn();resetZoom();edit=null;
-  for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultCut()}
+  for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultSideSettings()}
   askLink=false;$('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
  }
  function reviewTracks(k){

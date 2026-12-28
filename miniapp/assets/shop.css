@@ -124,10 +124,7 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
   position:absolute;inset:calc(50% - var(--photo-size) / 2);
   width:var(--photo-size);height:var(--photo-size);max-width:none
 }
-/* The clear vinyl can show the stand and measuring scale through its edge. */
-#colors .crop-stand{--photo-size:154%}
-#colors .crop-shelf{--photo-size:174%}
-#colors .crop-ruler{--photo-size:236%}
+#colors canvas.vinyl-photo{position:absolute;inset:1.25%;width:97.5%;height:97.5%;pointer-events:none}
 .caption{display:flex;flex:1;flex-direction:column;margin:10px 2% 0;gap:5px}
 .caption strong{font-weight:500;line-height:1.2;letter-spacing:-.02em;overflow-wrap:anywhere;text-wrap:balance}
 #colors .caption small{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:2px 6px;font-variant-numeric:tabular-nums;line-height:1.35;margin-top:auto}
@@ -473,7 +470,11 @@ header nav button{font-size:clamp(14px,3.7vw,16px);padding:6px 0;flex:none;white
 .edition p{margin:6px 0 0}
 .mixRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:16px 0;border-top:1px solid #4a151333}
 .mixRow strong{width:100%}
-#returnMix{margin:12px 0;min-height:38px}
+#returnMix{margin:0 0 12px;min-height:44px}
+#form #backToColors{margin:0 0 8px}
+#form .mixRow .replace-stock{border:0;padding-inline:0;text-align:left;font-size:15px;text-decoration:underline;text-underline-offset:4px}
+.mixRow .mix-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+@media(max-width:410px){.mixRow .mix-actions{width:100%;justify-content:space-between}}
 #verification,#checkCode{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 #verification input,#pairCode{max-width:100%;width:12em}
 #firstColor:not(.single) label{width:100%;font-weight:500}

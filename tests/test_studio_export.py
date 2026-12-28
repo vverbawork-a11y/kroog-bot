@@ -175,28 +175,20 @@ assert.deepEqual(q,['b','a','c','d']);
 assert.equal(move(q,2,2,'a'),1);
 """)
 
-    def test_preview_geometry(self):
+    def test_preview_uses_the_same_photo_on_both_faces(self):
         self.run_js("""
-const src = read('preview.js');
-const section = (a,b) => src.slice(src.indexOf(a),src.indexOf(b,src.indexOf(a)));
-const layoutFor = new Function(section('const cutStart','let rpm=') + 'let rpm=100/3;' +
-    section('function layout(k)','function material') +
-    'return {layout,settings,queues,speed:value=>rpm=value}');
-const {layout,settings,queues,speed} = layoutFor();
-assert.equal(layout(0).bands[0][1]*150,146.5);
-queues[0]=[{duration:180},{duration:140}];
-assert(layout(1).blank);
-assert.equal(layout(0).bands.length,2);
-assert.equal(layout(0).bands[0][1]*150,146.5);
-assert.equal(settings[0].pitch,8.5);
-const used=layout(0).used;
-settings[0].pitch=7;
-assert(layout(0).used>used);
-settings[0].pitch=8.5;
-speed(45);
-assert(layout(0).used>used);
-queues[0]=[{duration:3000}];
-assert.equal(layout(0).end,.4);
+const src=read('preview.js'),photo={},ctxs=[];
+const boards=[0,1].map(()=>{
+ const draws=[],g={clearRect(){},save(){},restore(){},translate(){},scale(){},
+  drawImage(...args){draws.push(args)}};
+ ctxs.push(draws);
+ return {getContext(){return g}}
+});
+const idx=14,base=[],films=new Set(),N=768,material=i=>{assert.equal(i,idx);return photo};
+const scene={style:{setProperty(){}}},dyeCanvas={getContext:()=>({fillRect(){}})};
+eval(src.slice(src.indexOf('function draw(){'),src.indexOf('function updateSide()'))+'draw()');
+for(const calls of ctxs)assert.deepEqual(calls,[[photo,0,0,N,N]]);
+assert(!src.includes('paintGrooves'));
 """)
 
     def test_remaining_time_and_format_checks(self):
@@ -238,7 +230,7 @@ const src=read('export.js');
 const elements={}, $=id=>elements[id]??={};
 let timeout,recorder,active=false,taskId=0,cancelMovie,saved=0,failed=0;
 const document={addEventListener(){},removeEventListener(){}};
-const deliver={open:true},meter={},audio={},angle=0,rpm=45,side=0,kit=0,idx=31,textured=new Set();
+const deliver={open:true},meter={},audio={},angle=0,rpm=45,side=0,kit=0,idx=31,stockReady=Promise.resolve();
 const begin=()=>++taskId, selected=()=>({file:{}}), stopPlayback=()=>{};
 const URL={createObjectURL(){return 'blob:test'},revokeObjectURL(){}};
 const setTimeout=(fn,ms)=>timeout={fn,ms},clearTimeout=()=>timeout=null;

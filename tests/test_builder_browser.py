@@ -87,6 +87,18 @@ window.addEventListener('load',async()=>{
    sel('.moveTrack').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
    check(order()==='2.wav,1.wav,3.wav','reordered '+order());
    click('#tunes [data-close]');
+   const original=sel('.stock canvas').toDataURL();
+   el('backToColors').click();
+   check(!el('colors').hidden&&el('form').hidden,'return to photo gallery');
+   document.querySelector('.tile[data-id="2"]').click();
+   check(el('colors').hidden&&sel('#name').textContent==='Белый','replace first colour');
+   check(el('qty').value==='2'&&el('qty').max==='5'&&!el('extraColors').children.length,'replace without adding');
+   check(sel('#rate').textContent==='45'&&sel('#label small').textContent==='Только B','keep speed and label');
+   check(sel('#sleeve small').textContent==='Только лицо'&&order()==='2.wav,1.wav,3.wav','keep artwork and audio');
+   el('backToColors').click();el('returnMix').click();
+   check(sel('#name').textContent==='Белый'&&el('qty').value==='2','cancel replacement');
+   el('backToColors').click();document.querySelector('.tile[data-id="1"]').click();
+   check(sel('.stock canvas').toDataURL()===original,'return to original photograph');
    await builder.flushAuto();
    check(!sel('#autosaveNote').textContent,'save failed');
    location.replace('/?resume');return
@@ -210,6 +222,7 @@ window.addEventListener('load',async()=>{
                   document.querySelector('.tile[data-id="3"] img[data-fallback]')?.naturalWidth);
   for(const img of document.querySelectorAll('#colors img'))img.loading='eager';
   await until(()=>[...document.querySelectorAll('#colors img')].every(img=>img.naturalWidth&&img.currentSrc));
+  await until(()=>[...document.querySelectorAll('#colors .tile-media')].every(media=>media.querySelector('canvas')));
   // Maximum clean radius as a percentage of the JPG, including fallback photos.
   const cleanRadius={'03.jpg':32,'10.jpg':21.5,'12.jpg':29,'23.jpg':29};
   for(const media of document.querySelectorAll('#colors .tile-media')){
@@ -246,6 +259,21 @@ window.addEventListener('load',async()=>{
   check(el('ambientBg').getBoundingClientRect().width>0,'catalogue background after FAQ');
   document.querySelector('.tile[data-id="1"]').click();
   await until(()=>!el('toDelivery').disabled);
+  const tile=id=>document.querySelector('.tile[data-id="'+id+'"]');
+  el('plus').click();
+  el('addColor').click();tile(2).click();
+  el('extraColors').querySelector('.counter button:last-child').click();
+  el('extraColors').querySelector('.replace-stock').click();
+  check(tile(1).hidden&&!tile(2).hidden&&!tile(5).hidden,'only unassigned replacements');
+  tile(5).click();
+  check(JSON.stringify(lines())===JSON.stringify([{color:1,quantity:2},{color:5,quantity:2}]),'replace one line only');
+  check(el('total').textContent.replace(/\D/g,'')==='22000'&&fits(),'mixed batch price');
+  el('backToColors').click();
+  check(tile(5).hidden,'no duplicate colours');
+  tile(3).click();el('inquiryBack').click();
+  check(!el('colors').hidden&&!el('returnMix').hidden,'inquiry returns to picker');
+  tile(2).click();
+  check(el('total').textContent.replace(/\D/g,'')==='23000'&&fits(),'replace main in mixed batch');
   el('rpmFaqLink').click();
   check(!el('faq').hidden&&el('faqSpeed').querySelector('details').open,'speed answer');
   result('ok')
@@ -604,7 +632,7 @@ window.addEventListener("load",async()=>{
             for name in ("index.html","bridge.js","print.js","export.js","studio.js","preview.js"):
                 mime = "text/html" if name.endswith(".html") else "text/javascript"
                 assets["/assets/studio/"+name] = ((shop.APP/"assets"/"studio"/name).read_bytes(),mime)
-        for name in ('shop.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
+        for name in ('shop.js', 'vinyl.js', 'typography.js', 'shop.css', 'brand.css', 'supplier/31.jpg', 'studio/lines.jpg'):
             mime = {'js':'text/javascript', 'css':'text/css', 'jpg':'image/jpeg'}[name.split('.')[-1]]
             assets['/assets/'+name] = ((shop.APP/'assets'/name).read_bytes(), mime)
         if owner:
@@ -615,6 +643,7 @@ window.addEventListener("load",async()=>{
                 "quote": dict(total=13000, reserve_hours=24)}
         if second_color:
             data["catalog"]["colors"].append(dict(id=2, atlas=1, name="Белый", stock=5, price=5500))
+            assets['/assets/supplier/01.jpg'] = ((shop.APP/'assets/supplier/01.jpg').read_bytes(), 'image/jpeg')
         if stock_states:
             # Exercise the preview and the supplier fallback in the same grid.
             assets['/assets/previews/31.jpg'] = assets['/assets/supplier/31.jpg']

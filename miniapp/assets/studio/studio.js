@@ -28,7 +28,6 @@ const speeds=all('[data-speed]');
 function refreshSpeed(){
  $('#rate').textContent=rateName();
  speeds.forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===rateName())));
- draw()
 }
 speeds.forEach((b,j)=>b.onclick=()=>{
  const next=j?45:100/3;
@@ -283,7 +282,7 @@ function dragHandle(row,list,q,j){
   if(to===j||queues[side]!==q||!row.isConnected)return;
   const top=list.scrollTop;
   positions[side]=Math.max(0,moveTrack(q,j,to,selected()));
-  draw();showMusic();list.scrollTop=top;saveSoon();
+  showMusic();list.scrollTop=top;saveSoon();
   message('Трек перемещён на позицию '+(to+1))
  }
  handle.onkeydown=e=>{
@@ -352,7 +351,7 @@ function showIssues(){
      if(reading||side!==k||!items.includes(issue)||trackProblem(dest,issue.track))return showIssues();
      queues[dest].push(issue.track);drop();askLink=false;saveSoon();
      if(dest===side)cue();
-     draw();showMusic();message(issue.name+' — добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
+     showMusic();message(issue.name+' — добавлен на '+faceName(dest));markSuccess($('#musicInfo'))
     }).disabled=reading
    }
   }
@@ -366,7 +365,7 @@ function removeTrack(k,track){
  const was=selected(),next=q[j+1];
  if(was===track)stopPlayback();
  q.splice(j,1);saveSoon();askLink=false;message('');
- positions[k]=Math.max(0,q.indexOf(was));cue();draw();showMusic();
+ positions[k]=Math.max(0,q.indexOf(was));cue();showMusic();
  offerUndo($('#trackUndo'),'Трек удалён со стороны '+faceName(k),()=>{
   if(q!==queues[k])return 'Проект изменился';
   const problem=trackProblem(k,track);
@@ -375,7 +374,7 @@ function removeTrack(k,track){
   q.splice(before<0?Math.min(j,q.length):before,0,track);
   positions[k]=Math.max(0,q.indexOf(playing));
   if(side===k)cue();
-  draw();showMusic();saveSoon();message('Трек возвращён на '+faceName(k))
+  showMusic();saveSoon();message('Трек возвращён на '+faceName(k))
  })
 }
 function showMusic(){
@@ -495,7 +494,7 @@ $('#tracks').onchange=async e=>{
   }
   if(q!==queues[k])return;
   if(side===k){cue();if(running&&current&&audio.paused)playTrack()}
-  draw();if(count)saveSoon();
+  if(count)saveSoon();
   if(side!==k){message('');return}
   const rejected=issues.length-first;
   message((count?'Добавлено на '+faceName(k)+' — '+count+'. ':'')+
