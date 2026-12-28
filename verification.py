@@ -58,6 +58,11 @@ def digest(secret, value):
     return hmac.digest(secret,value.encode(),"sha256").hex()
 
 
+def email_user_id(key):
+    """Use the exact verified login key, never the shared stock limit."""
+    return -(1<<61)-int(key[:15],16)
+
+
 def address_key(secret,email):
     local,domain=email.lower().rsplit("@",1)
     domain = {"googlemail.com":"gmail.com","ya.ru":"yandex.ru"}.get(domain,domain)
@@ -205,7 +210,7 @@ def verified(request,secret,session):
     request["email_matches"]=lambda email: digest(secret,"email:"+email.lower())==key
     request["finance_key"]=key
     request["limit_owner"]=int(user)
-    return -(1<<61)-int(key[:15],16)
+    return email_user_id(key)
 
 
 async def pair(request):

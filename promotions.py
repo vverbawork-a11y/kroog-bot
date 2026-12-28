@@ -27,6 +27,8 @@ def setup(db):
     cols = {row[1] for row in db.execute("PRAGMA table_info(promotions)")}
     if "deleted_at" not in cols:
         db.execute("ALTER TABLE promotions ADD COLUMN deleted_at INTEGER")
+    if "recipient_label" not in cols:
+        db.execute("ALTER TABLE promotions ADD COLUMN recipient_label TEXT")
     db.execute("""CREATE TABLE IF NOT EXISTS promotion_uses (
         id INTEGER PRIMARY KEY, promo_id INTEGER NOT NULL, order_id INTEGER NOT NULL UNIQUE,
         user_id INTEGER NOT NULL, released INTEGER NOT NULL DEFAULT 0)""")
@@ -34,7 +36,7 @@ def setup(db):
         ON promotion_uses(promo_id,user_id) WHERE released=0""")
 
 
-def create(db, data, now=None):
+def create(db, data, now=None, *, recipient=None):
     now = int(time.time()) if now is None else now
     code = normalize(data.get("code"))
     percent = data.get("percent")
@@ -44,19 +46,25 @@ def create(db, data, now=None):
         value = data.get(name)
         if value is not None and (type(value) is not int or not 1 <= value <= 10**15):
             raise PromoError(label + " должен быть положительным целым числом.")
+    # Only the server-side resolver can supply a website account ID.
+    user_id, label = data.get("user_id"), None
+    if recipient is not None:
+        if user_id is not None:
+            raise PromoError("Укажите одного получателя.")
+        user_id, label = recipient.user_id, recipient.label
     expires = data.get("expires_at")
     if expires is not None and (type(expires) is not int or not now < expires <= now + 10*366*86400):
         raise PromoError("Укажите будущую дату окончания, не более чем через 10 лет.")
     # Personal promotions must have a bounded purpose and lifetime.
-    if data.get("user_id") is not None and expires is None:
+    if user_id is not None and expires is None:
         expires = now + 90*86400
     returning = data.get("returning_only", False)
     if type(returning) is not bool:
         raise PromoError("Проверьте условие повторного заказа.")
     cursor = db.execute("""INSERT INTO promotions
-        (code,percent,max_uses,expires_at,user_id,returning_only,created_at)
-        VALUES (?,?,?,?,?,?,?)""", (code, percent, data.get("max_uses"), expires,
-                                      data.get("user_id"), int(returning), now))
+        (code,percent,max_uses,expires_at,user_id,recipient_label,returning_only,created_at)
+        VALUES (?,?,?,?,?,?,?,?)""", (code, percent, data.get("max_uses"), expires,
+                                      user_id, label, int(returning), now))
     return cursor.lastrowid
 
 
@@ -74,7 +82,7 @@ def delete(db, promo_id, now=None):
         return False
     now = int(time.time()) if now is None else now
     db.execute(
-        "UPDATE promotions SET active=0, deleted_at=?, code=? WHERE id=?",
+        "UPDATE promotions SET active=0, recipient_label=NULL, deleted_at=?, code=? WHERE id=?",
         (now, "~deleted:" + str(promo_id) + ":" + row["code"], promo_id)
     )
     return True

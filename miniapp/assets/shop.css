@@ -87,9 +87,20 @@ main figure{margin:0 0 var(--kroog-space-6);border-radius:var(--kroog-radius);ov
 #promoMessage,#promoAdminStatus{margin:var(--kroog-space-2) 0 0}
 #promoMessage:empty,#promoAdminStatus:empty{display:none}
 .promo-terms{font-size:12px;margin:var(--kroog-space-2) 0 0}
-#promoAdminForm{display:grid;grid-template-columns:1fr 1fr;gap:var(--kroog-space-4);margin:var(--kroog-space-4) 0}
-#promoAdminForm>label{display:grid;gap:var(--kroog-space-2);font-size:14px;min-width:0}
-#promoAdminForm input{width:100%;min-width:0}
+#promoAdminForm{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--kroog-space-4);margin:var(--kroog-space-4) 0}
+#promoAdminForm>label{display:grid;grid-template-columns:minmax(0,1fr);align-content:end;gap:var(--kroog-space-2);font-size:14px;min-width:0}
+#promoAdminForm input{width:100%;min-width:0;max-width:100%}
+#promoAdminForm input:not([type=checkbox]){height:48px;font-size:16px}
+@media(max-width:540px){
+  #promoAdminForm .promo-limit,#promoAdminForm .promo-expiry{grid-column:1/-1}
+  #newPromoExpiry{-webkit-appearance:none;appearance:none}
+}
+#promoAdminForm .promo-recipient,#recipientHelp,#recipientResult,#createPromo{grid-column:1/-1;min-width:0;overflow-wrap:anywhere}
+#recipientHelp,#recipientResult{font-size:14px;line-height:1.4;margin:-8px 0 0}
+#recipientResult{padding:10px 12px;border-radius:var(--kroog-radius);background:var(--kroog-lilac)}
+#recipientResult:empty,#recipientHelp:empty{display:none}
+#recipientResult[data-error]{background:transparent;padding:0;color:#9c2c14}
+#createPromo{min-height:48px;color:white;background:var(--kroog-burgundy)}
 #promoAdminForm .promo-returning{display:flex;align-items:center;grid-column:1/-1}
 #promoAdminForm .promo-returning input{width:23px}
 #promoAdminStatus{grid-column:1/-1}
@@ -439,7 +450,12 @@ header nav button{font-size:clamp(14px,3.7vw,16px);padding:6px 0;flex:none;white
 #profile article summary{padding-top:4px}
 #profile article details[open] summary{margin-bottom:8px}
 #archive>summary{font-size:15px;line-height:20px;padding:14px 0}
-#personalOffers button{display:block;width:100%;margin:8px 0;padding:12px;background:#e2ddfe;border-radius:12px;overflow-wrap:anywhere}
+#promoSummary:not(:empty){margin-left:8px;font-weight:600}
+#personalOffers button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;margin:8px 0;padding:12px;text-align:left;font-size:15px;overflow-wrap:anywhere}
+#personalOffers button[aria-pressed=true]{background:var(--kroog-lilac);border-color:transparent}
+#personalOffers button span:last-child{flex-shrink:0;font-size:14px}
+#removePromo{font-size:14px}
+#discount:not(:empty){margin-top:var(--kroog-space-4);overflow-wrap:anywhere}
 
 .rpm-switch span{padding-inline:4px}
 .rpm-switch small{font-size:clamp(12px,3.2vw,14px)}

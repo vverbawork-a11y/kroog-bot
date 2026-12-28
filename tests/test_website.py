@@ -13,8 +13,8 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
     headers = existing.MiniAppOrderTests.headers
     params = existing.MiniAppOrderTests.params
 
-    async def open_shop(self):
-        server = TestClient(TestServer(shop.application(website=website.storefront(secrets.token_bytes(32)))))
+    async def open_shop(self,secret=None):
+        server = TestClient(TestServer(shop.application(website=website.storefront(secret or secrets.token_bytes(32)))))
         await server.start_server()
         self.addAsyncCleanup(server.close)
         page = await server.get("/")
@@ -288,6 +288,57 @@ class OwnerWebsiteTests(unittest.IsolatedAsyncioTestCase):
     verify=BrowserTests.verify
     headers=BrowserTests.headers
     params=BrowserTests.params
+
+    async def test_issue_by_exact_email_and_order_phone(self):
+        from unittest.mock import patch
+        server,h=await self.open_shop(b"k"*32)
+        owner="shop.owner@gmail.com"
+        email="customer+blue@example.org"
+        path="/api/promos/recipient"
+        self.assertEqual((await server.post(path,headers=h,json={"recipient":email})).status,404)
+        await self.verify(server,h,owner)
+        code=await (await self.client.post('/api/pair',json={},headers=self.headers(42))).json()
+        await server.post('/api/pair',json=code,headers=h)
+        with patch.object(website,"OWNER_EMAIL",owner):
+            hit=await server.post(path,headers=h,json={"recipient":email.upper()})
+            self.assertEqual(hit.status,200,await hit.text())
+            key=(await hit.json())["key"]
+            self.assertIsInstance(key,str)
+            self.assertLess(int(key),-(1<<61))
+            r=await server.post('/api/promos',headers=h,json=dict(code="PERSONAL",percent=17,
+                              recipient=email,recipient_key=key))
+            self.assertEqual(r.status,200,await r.text())
+            promo=(await r.json())["promos"][0]
+            self.assertEqual(promo["user_id"],key)
+            self.assertNotIn(email,promo["recipient_label"])
+            self.assertIsNotNone(promo["expires_at"])
+        # A stock-limit alias, a guest, and a different Telegram account cannot use the code.
+        await server.post("/api/logout",headers=h,json={})
+        async def open_again():
+            cookie=(await server.get("/")).cookies[website.COOKIE]
+            return {"Origin":h["Origin"],"Cookie":cookie.OutputString(attrs=[])}
+        buyer=await open_again()
+        async def wallet(headers):
+            return (await (await server.get("/api/promo-codes",headers=headers)).json())["codes"]
+        self.assertEqual(await wallet(buyer),[])
+        await self.verify(server,buyer,"customer@example.org")
+        self.assertEqual(await wallet(buyer),[])
+        self.assertEqual((await server.post("/api/quote",headers=buyer,json=self.params()|dict(promo_code="PERSONAL"))).status,400)
+        buyer=await open_again()
+        await self.verify(server,buyer,email)
+        self.assertEqual([x["code"] for x in await wallet(buyer)],["PERSONAL"])
+        r=await server.post("/api/orders",headers=buyer,json=self.params()|dict(contact=email,
+                          promo_code="PERSONAL",extra_contact="+7 999 111-22-33"))
+        self.assertEqual(r.status,201,await r.text())
+        self.assertEqual(await wallet(buyer),[])
+        with patch.dict("os.environ",KROOG_WEB_SECRET="k"*32):
+            r=await self.client.post(path,headers=self.headers(42),json={"recipient":"89991112233"})
+            self.assertEqual(r.status,200,await r.text())
+            self.assertEqual((await r.json())["key"],key)
+        with patch.dict("os.environ",KROOG_WEB_SECRET="x"*32):
+            # A different signing key must not resolve the saved order by phone.
+            r=await self.client.post(path,headers=self.headers(42),json={"recipient":"89991112233"})
+            self.assertEqual(r.status,400)
 
     async def test_paired_owner(self):
         from unittest.mock import patch

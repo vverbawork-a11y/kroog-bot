@@ -14,7 +14,7 @@ COOKIE = "__Host-kroog"
 LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
-    "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|profile|reviews|review-photo/[0-9]+)"),
+    "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|promo-codes|profile|reviews|review-photo/[0-9]+)"),
     "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|logout|pair)"),
 }
 
@@ -23,7 +23,7 @@ PUBLIC = {
 OWNER_EMAIL = os.getenv("KROOG_WEB_ADMIN_EMAIL", "v.verba.work@gmail.com").strip().lower()
 MANAGER = {
     "GET": re.compile(r"/api/(orders(?:/[0-9]+(?:/delivery|/artwork/[a-z0-9_]+)?)?|promos|inquiries|privacy/journal)"),
-    "POST": re.compile(r"/api/(backups|labels|delivery-balances|cdek/setup|ozon/setup|postal/quote|postal/setup|stock|promos(?:/[0-9]+)?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|cdek|postal|ozon|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
+    "POST": re.compile(r"/api/(backups|labels|delivery-balances|cdek/setup|ozon/setup|postal/quote|postal/setup|stock|promos(?:/(?:[0-9]+|recipient))?|inquiries/[0-9]+/delete|orders/cancel-tests|orders/[0-9]+/(stage|package|cdek|postal|ozon|pickup|hide|delivery|cancel|paid|complete|privacy|invoice)|reviews/[0-9]+/moderate|robokassa/test)"),
 }
 
 
@@ -102,6 +102,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
             verified=verification.verified(request,secret,uid)
             if verified and owner_session(request):
                 request["web_manager"]=True
+                request["promo_email_key"]=lambda email: verification.digest(secret,"email:"+email.lower())
             elif protected:
                 raise web.HTTPNotFound()
             if request.path == "/api/logout":

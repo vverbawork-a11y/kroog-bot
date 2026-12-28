@@ -390,6 +390,87 @@ window.addEventListener("load",async()=>{
 });
 """, owner=True)
 
+    def test_personal_code_autopick_and_manual_choice(self):
+        self.run_shop(r"""
+const rawFetch=window.fetch;
+let wallet=[{code:"FIVE",percent:5},{code:"LATE",percent:20,expires_at:4102444800},{code:"EARLY",percent:20,expires_at:4000000000}];
+window.fetch=async(url,args)=>{
+ if(url==="/api/catalog")return Response.json({...await (await rawFetch(url,args)).json(),discounts:[[10,5]]});
+ if(url==="/api/promo-codes")return Response.json({codes:wallet});
+ if(url==="/api/quote"){
+   const order=JSON.parse(args.body),code=order.promo_code;
+   const percent=code==="MANUAL"?25:wallet.find(c=>c.code===code)?.percent||0;
+   return Response.json({total:5000*order.quantity*(100-Math.max(percent,order.quantity>=10?5:0))/100,
+                         promo_code:code,promo_percent:percent,reserve_hours:24});
+ }
+ return rawFetch(url,args);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id),report=t=>fetch("/result",{method:"POST",body:t});
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error("timeout "+fn)}
+ try{
+  await until(()=>!el("boot"));
+  document.querySelector('.tile[data-id="1"]').click();
+  await until(()=>!el("toDelivery").disabled);
+  el("toDelivery").click();await until(()=>!el("checkoutStep").hidden&&lastQuote);
+  check(orderPayload().promo_code==="EARLY"&&lastQuote.total===4000,"best on entry");
+  el("promoEntry").open=true;
+  const option=name=>el("promoEntry").querySelector('[data-code="'+name+'"]');
+  check(option("EARLY").getAttribute("aria-pressed")==="true","marked applied");
+  option("FIVE").click();await until(()=>lastQuote?.total===4750);
+  check(orderPayload().promo_code==="FIVE","one tap");
+  el("removePromo").click();check(!orderPayload().promo_code,"opt out");
+  el("toBuilder").click();el("toDelivery").click();await until(()=>!el("checkoutStep").hidden);
+  check(!orderPayload().promo_code,"opt out survived");
+  el("promoCode").value="manual";el("promoCode").dispatchEvent(new Event("input",{bubbles:true}));
+  el("applyPromo").click();await until(()=>lastQuote?.total===3750);
+  check(orderPayload().promo_code==="MANUAL","manual code");
+  resetPromo();wallet=wallet.slice(0,1);offers(wallet);el("qty").value=10;prices();
+  check(!orderPayload().promo_code&&el("discount").textContent.includes("тираж"),"volume tie");
+  el("qty").value=1;prices();check(orderPayload().promo_code==="FIVE","lower quantity");
+  report("ok");
+ }catch(e){report(String(e))}
+});
+""",width=350)
+
+    def test_promo_manager_recipient_or_public(self):
+        self.run_shop(r"""
+const rawFetch=window.fetch,saved=[];
+window.fetch=async(url,args)=>{
+ if(url==="/api/promos/recipient"){
+   const q=JSON.parse(args.body).recipient;
+   if(q==="@unknown")return new Response("Не найден",{status:400});
+   return Response.json({key:"1234567",telegram:true,label:"Telegram · @example"});
+ }
+ if(url==="/api/promos"&&args.method==="POST"){
+   saved.push(JSON.parse(args.body));return Response.json({promos:[],telegram_sent:true});
+ }
+ return rawFetch(url,args);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id),report=t=>fetch("/result",{method:"POST",body:t});
+ const input=v=>{el("newPromoUser").value=v;el("newPromoUser").dispatchEvent(new Event("input"))};
+ async function until(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error("timeout "+fn)}
+ try{
+   await until(()=>!el("boot")&&!el("inventory").hidden&&!el("promoManager").hidden);
+   el("promoManager").open=true;
+   const send=el("createPromo");
+   el("newPromoCode").value="PRIVATE";el("newPromoPercent").value=20;
+   input("@unknown");await until(()=>el("recipientResult").hasAttribute("data-error"));
+   send.click();if(!send.disabled||saved.length)throw Error("unresolved created a code");
+   input("@example");await until(()=>!send.disabled);
+   if(!send.innerText.includes("Telegram"))throw Error("missing notice");
+   send.click();await until(()=>saved.length===1&&el("newPromoUser").value==="");
+   if(saved[0].recipient_key!=="1234567"||saved[0].recipient!=="@example")throw Error("wrong recipient");
+   el("newPromoCode").value="PUBLIC";el("newPromoPercent").value=10;
+   send.click();await until(()=>saved.length===2);
+   if("recipient" in saved[1]||"recipient_key" in saved[1])throw Error("leaked previous recipient");
+   report("ok");
+ }catch(e){report(String(e))}
+});
+""",owner=True,width=430)
+
     def test_inventory_saves_all_filtered_edits_once(self):
         self.run_shop(r"""
 const originalFetch=window.fetch;

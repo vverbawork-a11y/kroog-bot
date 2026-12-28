@@ -31,8 +31,8 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         database.DB_PATH,config.BOT_TOKEN,config.ADMIN_ID=self.old
         self.tmp.cleanup()
 
-    def headers(self,user=43):
-        fields={"auth_date":str(int(time.time())),"user":json.dumps({"id":user,"first_name":"Test"})}
+    def headers(self,user=43,**profile):
+        fields={"auth_date":str(int(time.time())),"user":json.dumps({"id":user,"first_name":"Test",**profile})}
         signed="\n".join(f"{key}={fields[key]}" for key in sorted(fields))
         secret=hmac.digest(b"WebAppData",config.BOT_TOKEN.encode(),"sha256")
         fields["hash"]=hmac.new(secret,signed.encode(),"sha256").hexdigest()
@@ -64,6 +64,100 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status,403)
         response=await self.client.get('/api/promos')
         self.assertEqual(response.status,401)
+
+    async def lookup(self,value,status=200):
+        r=await self.client.post('/api/promos/recipient',json={"recipient":value},headers=self.headers(42))
+        self.assertEqual(r.status,status,await r.text())
+        self.assertIn("no-store",r.headers["Cache-Control"])
+        if status==200:
+            return await r.json()
+
+    async def test_recipient_lookup_private_exact_and_stable(self):
+        await self.client.get('/api/catalog',headers=self.headers(43,username="BuyerOne"))
+        for user,status in ((None,401),(43,403)):
+            r=await self.client.post('/api/promos/recipient',json={"recipient":"@buyerone"},
+                                     headers=self.headers(user) if user else {})
+            self.assertEqual(r.status,status)
+        match=await self.lookup(" @BUYERone ")
+        self.assertEqual(match["key"],"43")
+        for value in ("buyerone","https://t.me/BuyerOne","ID 43","43"):
+            self.assertEqual((await self.lookup(value))["key"],"43")
+        for value in ("@Buyer", "0", "", None, "  ", "user@"):
+            await self.lookup(value,400)
+        for data,status in (({"recipient":"@buyerone"},409),({"recipient":"@buyerone","recipient_key":"44"},409),
+                            ({"recipient_key":"43"},400),({"recipient":"@nonehere"},400)):
+            r=await self.client.post('/api/promos',headers=self.headers(42),
+                                     json=dict(code="FRIENDS_TEST",percent=15)|data)
+            self.assertEqual(r.status,status)
+        await self.create(recipient="@buyerone",recipient_key=match["key"])
+        await self.client.get('/api/catalog',headers=self.headers(43,username="NewName"))
+        await self.lookup("@buyerone",400)
+        await self.client.get('/api/catalog',headers=self.headers(44,username="BuyerOne"))
+        self.assertEqual((await self.lookup("buyerone"))["key"],"44")
+        for user,expected in ((43,["FRIENDS_TEST"]),(44,[])):
+            r=await self.client.get('/api/promo-codes',headers=self.headers(user))
+            self.assertEqual([x["code"] for x in (await r.json())["codes"]],expected)
+        self.assertEqual((await self.place(44)).status,400)
+        self.assertEqual((await self.place(43)).status,201)
+        codes=await self.client.get('/api/promo-codes',headers=self.headers(43))
+        self.assertEqual((await codes.json())["codes"],[])
+
+    async def test_recipient_phone_never_falls_back_to_telegram_id(self):
+        await self.lookup("89991234567",400)
+        await self.place(43,promo_code="",extra_contact="+7 (999) 123-45-67",contact="@editable")
+        await self.lookup("@editable",400)
+        for phone in ("+7 999 123 45 67","8 (999) 123-45-67","999 123 45 67"):
+            hit=await self.lookup(phone)
+            self.assertEqual(hit["key"],"43")
+            self.assertIn("заказ №1",hit["label"])
+        p=await self.create(recipient="79991234567",recipient_key=hit["key"])
+        self.assertEqual(p["user_id"],43)
+        self.assertNotIn("9991234567",json.dumps(p))
+        await self.place(44,promo_code="",extra_contact="89991234567")
+        await self.lookup("79991234567",400)
+        r=await self.client.post("/api/promos",headers=self.headers(42),
+             json=dict(code="AMBIGUOUS",percent=10,recipient="79991234567",recipient_key="43"))
+        self.assertEqual(r.status,400)
+
+    async def test_legacy_username_requires_live_telegram_confirmation(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        await self.place(43,promo_code="",contact="@oldbuyer")
+        bot=SimpleNamespace(get_chat=AsyncMock(return_value=SimpleNamespace(id=43,username="different")))
+        async with TestClient(TestServer(shop.application(bot))) as app:
+            async def find():
+                return await app.post("/api/promos/recipient",headers=self.headers(42),json={"recipient":"@oldBuyer"})
+            self.assertEqual((await find()).status,400)
+            bot.get_chat.return_value.username="OldBuyer"
+            self.assertEqual((await (await find()).json())["key"],"43")
+            bot.get_chat.assert_called_with(chat_id=43)
+
+    async def test_personal_telegram_delivery_only_after_creation(self):
+        from unittest.mock import AsyncMock
+        from types import SimpleNamespace
+        bot=SimpleNamespace(send_message=AsyncMock())
+        async with TestClient(TestServer(shop.application(bot))) as app:
+            async def post(path,body):
+                return await app.post("/api/promos"+path,headers=self.headers(42),json=body)
+            hit=await post("/recipient",{"recipient":"123456789"})
+            recipient=(await hit.json())["key"]
+            public=await post("",dict(code="PUBLIC",percent=7))
+            self.assertNotIn("telegram_sent",await public.json())
+            bot.send_message.assert_not_called()
+            body=dict(code="PERSONAL",percent=23,recipient="123456789",recipient_key=recipient)
+            result=await (await post("",body)).json()
+            self.assertTrue(result["telegram_sent"])
+            self.assertEqual(bot.send_message.await_args.args[0],123456789)
+            self.assertIn("PERSONAL",bot.send_message.await_args.args[1])
+            self.assertIn("23%",bot.send_message.await_args.args[1])
+            self.assertEqual((await post("",body)).status,409)
+            await post("/"+str(result["promos"][0]["id"]),{"active":False})
+            bot.send_message.assert_awaited_once()
+            bot.send_message.side_effect=TimeoutError()
+            failed=await post("",body|{"code":"SECOND"})
+            self.assertFalse((await failed.json())["telegram_sent"])
+            wallet=await app.get("/api/promo-codes",headers=self.headers(123456789))
+            self.assertEqual([x["code"] for x in (await wallet.json())["codes"]],["SECOND"])
 
     async def test_only_admin_can_delete_promos(self):
         promo = await self.create()

@@ -27,6 +27,7 @@ import colours
 import config
 import database
 import promotions
+import promo_recipients
 import profiles
 import reservations
 import verification
@@ -48,7 +49,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-109"
+RELEASE = "2026-12-28-110"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -145,6 +146,7 @@ def setup():
         db.execute("CREATE INDEX IF NOT EXISTS orders_expiry ON shop_orders(expires_at) "
                    "WHERE cancelled=0 AND paid_at IS NULL")
         promotions.setup(db)
+        promo_recipients.setup(db)
         db.execute("UPDATE promotions SET expires_at=? WHERE user_id IS NOT NULL AND expires_at IS NULL",
                    (int(time.time())+90*86400,))
         db.execute("""CREATE TABLE IF NOT EXISTS api_limits (
@@ -253,6 +255,7 @@ def sweep_privacy(now=None):
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
         db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
         db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
+        db.execute("DELETE FROM promo_handles WHERE seen<?", (now-promo_recipients.HANDLE_LIFETIME,))
         for table in ("web_captcha","web_challenges"):
             if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",(table,)).fetchone():
                 db.execute(f"DELETE FROM {table} WHERE expires<=?",(now,))
@@ -293,7 +296,7 @@ def sweep_privacy(now=None):
         targets = db.execute("SELECT id,user_id FROM promotions WHERE user_id IS NOT NULL AND "
                              "(deleted_at IS NOT NULL OR expires_at<=?)", (now,)).fetchall()
         for row in targets:
-            db.execute("UPDATE promotions SET active=0,user_id=NULL WHERE id=?",(row["id"],))
+            db.execute("UPDATE promotions SET active=0,user_id=NULL,recipient_label=NULL WHERE id=?",(row["id"],))
             privacy_event(db,now,"promotion",row["id"],row["user_id"],"recipient_identity","promotion_ended")
         db.execute("DELETE FROM privacy_events WHERE happened_at < ?", (cutoff,))
 
@@ -351,6 +354,7 @@ def identity(request):
         user = json.loads(fields["user"])
         if type(user["id"]) is not int or user["id"] <= 0:
             raise ValueError
+        request["telegram_signed_at"] = int(fields["auth_date"])
         return user
     except (ValueError, KeyError, TypeError):
         raise web.HTTPUnauthorized(text="Откройте приложение заново из Telegram.")
@@ -486,7 +490,9 @@ async def catalog(request):
             atlas=meta["atlas"], price=meta["price"]
         ))
     colours.display_order(products)
-    with closing(database.get_connection()) as db:
+    with closing(database.get_connection()) as db, db:
+        if "telegram_signed_at" in request:
+            promo_recipients.remember(db, user["id"], user.get("username"), request["telegram_signed_at"])
         codes = profiles.active_codes(db, user["id"])
         finance_access = finance.permitted(request,db)
         rk_test=False
@@ -548,8 +554,16 @@ async def quote_order(request):
     return web.json_response(totals, headers={"Cache-Control": "no-store"})
 
 
+async def available_promos(request):
+    user = identity(request)
+    with closing(database.get_connection()) as db:
+        return web.json_response({"codes": profiles.active_codes(db, user["id"])},
+                                 headers={"Cache-Control": "private, no-store"})
+
+
 async def manage_promos(request):
     admin(request)
+    created = None
     with closing(database.get_connection()) as db, db:
         if request.method == "POST":
             data = await payload(request)
@@ -570,7 +584,14 @@ async def manage_promos(request):
                     raise web.HTTPBadRequest(text="Укажите статус промокода или его удаление.")
             else:
                 try:
-                    promotions.create(db, data)
+                    recipient = None
+                    if request.path == "/api/promos/recipient" or "recipient" in data or "recipient_key" in data:
+                        recipient = await promo_recipients.resolve(db, request, data.get("recipient"))
+                        if request.path == "/api/promos/recipient":
+                            return web.json_response(recipient.public(), headers={"Cache-Control": "private, no-store"})
+                        if data.get("recipient_key") != str(recipient.user_id):
+                            raise web.HTTPConflict(text="Получатель изменился. Проверьте его ещё раз.")
+                    created = promotions.create(db, data, recipient=recipient)
                 except promotions.PromoError as error:
                     raise web.HTTPBadRequest(text=str(error))
                 except sqlite3.IntegrityError:
@@ -578,8 +599,16 @@ async def manage_promos(request):
         rows = db.execute("""SELECT p.*, (SELECT COUNT(*) FROM promotion_uses u
             WHERE u.promo_id=p.id AND u.released=0) AS used
             FROM promotions p WHERE p.deleted_at IS NULL ORDER BY p.id DESC""").fetchall()
-        return web.json_response({"promos": [dict(row) for row in rows]},
-                                 headers={"Cache-Control": "private, no-store"})
+        result = [dict(row) for row in rows]
+        for promo in result:
+            if (promo["user_id"] or 0) < 0:
+                promo["user_id"] = str(promo["user_id"])
+    response = {"promos": result}
+    if created:
+        promo = next(r for r in rows if r["id"] == created)
+        if (promo["user_id"] or 0) > 0:
+            response["telegram_sent"] = await promo_recipients.notify(request.app.get(promo_recipients.BOT), promo)
+    return web.json_response(response, headers={"Cache-Control": "private, no-store"})
 
 
 async def upload_part(request):
@@ -1733,6 +1762,8 @@ export function deleteDraft(key){return draftOperation(key,true)}
 
 def application(bot=None, *, website=None):
     app = web.Application(client_max_size=90 * 1024 * 1024, middlewares=[website, api_security] if website else [api_security])
+    if bot is not None:
+        app[promo_recipients.BOT] = bot
     if not website:
         browser_downloads.install(app, admin, serve_order_file)
         app.cleanup_ctx.append(reservation_worker)
@@ -1904,7 +1935,9 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:[0-9]+}/withdraw", withdraw)
     app.router.add_post("/api/quote", quote_order)
     app.router.add_get("/api/promos", manage_promos)
+    app.router.add_get("/api/promo-codes", available_promos)
     app.router.add_post("/api/promos", manage_promos)
+    app.router.add_post("/api/promos/recipient", manage_promos)
     app.router.add_post(r"/api/promos/{id:\d+}", manage_promos)
     app.router.add_get("/api/inquiries", manager_inquiries)
     app.router.add_post("/api/inquiries", inquiry)

@@ -7,11 +7,12 @@ KROOG bot — точка входа.
 import asyncio
 import logging
 import os
-from contextlib import suppress
+from contextlib import closing, suppress
 from pathlib import Path
 from aiohttp import web
 from aiogram.types import MenuButtonWebApp, WebAppInfo
 import shop
+import promo_recipients
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiogram import Bot, Dispatcher, F
@@ -44,6 +45,10 @@ async def legacy_order_disabled(callback: CallbackQuery) -> None:
 @dp.message(CommandStart())
 async def start_handler(message: Message) -> None:
     """Простое приветствие: заказ открывается через кнопку меню Telegram."""
+    if MINIAPP_URL and message.chat.type == "private" and message.from_user:
+        with closing(database.get_connection()) as db, db:
+            promo_recipients.remember(db, message.from_user.id, message.from_user.username,
+                                      int(message.date.timestamp()))
     await message.answer(texts.WELCOME)
 
 
@@ -176,7 +181,7 @@ async def main() -> None:
                     if not all(os.environ.get("KROOG_SMTP_"+k) for k in ("HOST","USER","PASSWORD")):
                         raise RuntimeError("Website requires SMTP configuration")
                     browser = website.storefront(os.environ["KROOG_WEB_SECRET"].encode())
-                    web_runner = web.AppRunner(shop.application(website=browser))
+                    web_runner = web.AppRunner(shop.application(bot, website=browser))
                     await web_runner.setup()
                     await web.TCPSite(web_runner,"127.0.0.1",8091).start()
                 except (OSError, KeyError, ValueError, RuntimeError) as error:

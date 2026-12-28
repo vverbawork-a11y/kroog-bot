@@ -10,7 +10,7 @@ const money = n => n.toLocaleString("ru-RU") + " ₽";
 const panels = ["shop","finance","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
 let catalog, color, requestId, busy = false, choosing = true;
 let interestColor = null, interestRequestId = null;
-let activePromo = null, promoEpoch = 0;
+let activePromo = null, promoEpoch = 0, autoPromo = true;
 let picker,builder,loadingStudio,preparing=false;
 const builderPath=document.currentScript.src.replace("/shop.js","/builder.js");
 function studioModule(){
@@ -586,10 +586,13 @@ function priceBasis(qty,labels,sleeve) {
   return "Цена указана за "+qty+" "+noun+(print.length?" с печатью "+print.join(" и "):"")+".";
 }
 function prices() {
+  const items=color?lines():[];
+  const qty=items.reduce((n,x)=>n+x.quantity,0);
+  const volumePct = catalog?.discounts.find(([min])=>qty >= min)?.[1] || 0;
+  updatePromoChoice(volumePct);
   invalidateRate();
   estimateCdek();
   if (!color) return;
-  const items=lines();
   clearTimeout(policyTimer);const epoch=++policyEpoch;lastQuote=null;
   $("toDelivery").textContent="К доставке";
   $("priceBasis").textContent="";
@@ -601,8 +604,6 @@ function prices() {
   if(items.some(x=>!Number.isInteger(x.quantity)||x.quantity<1)){
     $("total").textContent="—";$("reserveInfo").textContent="Проверьте количество.";return;
   }
-  const qty=items.reduce((n,x)=>n+x.quantity,0);
-
   const subtotal=items.reduce((sum,line)=>{
     const c=catalog.colors.find(x=>x.id===line.color);
     let unit=c.price+($("sleeve").checked?catalog.sleeve:0)+($("label").checked?catalog.label:0);
@@ -619,7 +620,6 @@ function prices() {
       }catch(e){if(epoch===policyEpoch)$("reserveInfo").textContent=e.message;}
     },300);
   }
-  const volumePct = catalog.discounts.find(([min])=>qty >= min)?.[1] || 0;
   const promoWins = activePromo && activePromo.percent > volumePct;
   const pct = Math.max(volumePct, activePromo?.percent || 0);
 
@@ -631,7 +631,7 @@ function prices() {
   $("priceBasis").textContent=priceBasis(qty,$("label").checked,$("sleeve").checked);
   $("discount").textContent = pct ? (promoWins ? "Промокод "+activePromo.code : "Скидка за тираж")+" "+pct+"% · −"+money(discount):"";
   if (activePromo) $("promoMessage").textContent = promoWins
-    ? "Промокод применён. Скидка "+activePromo.percent+"%."
+    ? (autoPromo?"Скидка "+activePromo.percent+"% применена автоматически.":"Промокод применён. Скидка "+activePromo.percent+"%.")
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
@@ -947,15 +947,16 @@ function orderPayload() {
 }
 async function applyPromo() {
   const code=$("promoCode").value.trim().toUpperCase();
+  if(!code){$("promoMessage").textContent="Введите промокод.";return false;}
   const epoch=++promoEpoch;
+  autoPromo=false;requestId=null;
   activePromo=null;prices();
-  if (!code) {$("promoMessage").textContent="Введите промокод.";return false;}
   $("applyPromo").disabled=true;$("promoMessage").textContent="Проверяем промокод…";
   try {
     const result=await api("quote",{...orderPayload(),promo_code:code});
     if (epoch!==promoEpoch) return false;
     activePromo={code:result.promo_code,percent:result.promo_percent};
-    $("promoCode").value=activePromo.code;
+    $("promoCode").value=catalog.codes.some(c=>c.code===activePromo.code)?"":activePromo.code;
     prices();acknowledge($("promoMessage"));return true;
   } catch(error) {
     if(epoch===promoEpoch) {$("promoMessage").textContent=error.message;prices();}
@@ -963,9 +964,13 @@ async function applyPromo() {
   } finally {$("applyPromo").disabled=false;}
 }
 function resetPromo() {
-  activePromo=null;promoEpoch++;
+  activePromo=null;promoEpoch++;autoPromo=true;
   $("promoCode").value="";$("promoMessage").textContent="";$("promoEntry").open=false;
 }
+$("removePromo").onclick=()=>{
+  resetPromo();autoPromo=false;requestId=null;$("promoEntry").open=true;
+  prices();$("promoMessage").textContent="Промокод снят с этого заказа.";
+};
 $("applyPromo").onclick=applyPromo;
 $("promoCode").addEventListener("keydown",event=>{
   if(event.key==="Enter") {event.preventDefault();applyPromo();}
@@ -988,7 +993,7 @@ function renderPromos(promos) {
     const conditions=[promo.active ? (expired ? "Истёк" : "Включён") : "Отключён",
       "Использований: "+promo.used+(promo.max_uses ? " из "+promo.max_uses : "")];
     if(promo.expires_at) conditions.push("До "+new Date(promo.expires_at*1000).toLocaleString("ru-RU"));
-    if(promo.user_id) conditions.push("Получатель: "+promo.user_id);
+    if(promo.user_id) conditions.push("Получатель · "+(promo.recipient_label||(promo.user_id<0?"Сайт":"Telegram ID "+promo.user_id)));
     if(promo.returning_only) conditions.push("Для повторного заказа");
     note.textContent=conditions.join(" · ");info.append(title,note);
     const actions=document.createElement("div");
@@ -1019,22 +1024,62 @@ function renderPromos(promos) {
     row.append(info,actions);$("promoList").append(row);
   }
 }
+let recipientTimer,recipientEpoch=0,recipientMatch=null;
+function describePromo(){
+  const personal=!!$("newPromoUser").value;
+  $("createPromo").textContent=!personal?"Создать код без привязки":recipientMatch?.telegram?"Создать и отправить в Telegram":"Создать личный код";
+  $("recipientHelp").textContent=!personal?"Оставьте поле пустым для кода без привязки.":
+    !$("newPromoExpiry").value?"Личный код будет действовать 90 дней.":"";
+}
+$("newPromoExpiry").oninput=describePromo;
+function previewRecipient(){
+  const field=$("newPromoUser"),output=$("recipientResult"),value=field.value.trim();
+  const epoch=++recipientEpoch;
+  clearTimeout(recipientTimer);recipientMatch=null;
+  describePromo();
+  $("promoAdminStatus").textContent="";
+  output.removeAttribute("data-error");
+  $("createPromo").disabled=!!field.value;
+  output.textContent=field.value?(value?"Ищем получателя…":"Очистите поле для общего кода."):"";
+  if(!value)return;
+  recipientTimer=setTimeout(async()=>{
+    try{
+      const match=await api("promos/recipient",{recipient:value});
+      if(epoch!==recipientEpoch||value!==field.value.trim())return;
+      recipientMatch={value,key:match.key,telegram:match.telegram};
+      describePromo();
+      output.textContent=match.label+(/^9[0-9]{9}$/.test(value)?" Для поиска по телефону добавьте +7.":"");
+      $("createPromo").disabled=false;
+    }catch(error){
+      if(epoch!==recipientEpoch)return;
+      output.dataset.error="";output.textContent=error.message;
+    }
+  },450);
+}
+$("newPromoUser").oninput=previewRecipient;
 $("promoAdminForm").onsubmit=async event=>{
-  event.preventDefault();$("createPromo").disabled=true;
+  event.preventDefault();
+  const field=$("newPromoUser"),match=recipientMatch;
+  if($("createPromo").disabled)return;
+  if((match?.value??"")!==field.value.trim()||(!match&&field.value)){previewRecipient();return;}
+  $("createPromo").disabled=true;field.readOnly=true;
   const expiry=$("newPromoExpiry").value;
   try {
-    const recipient=$("newPromoUser").value;
     const result=await api("promos",{
       code:$("newPromoCode").value,percent:$("newPromoPercent").valueAsNumber,
       max_uses:$("newPromoLimit").value ? $("newPromoLimit").valueAsNumber : null,
       expires_at:expiry ? Math.floor(new Date(expiry).getTime()/1000) : null,
-      user_id:$("newPromoUser").value ? $("newPromoUser").valueAsNumber : null,
+      ...(match?{recipient:match.value,recipient_key:match.key}:{}),
       returning_only:$("newPromoReturning").checked
     });
-    renderPromos(result.promos);$("promoAdminForm").reset();
-    $("promoAdminStatus").textContent=recipient?"Код закреплён за Telegram ID "+recipient+". Он появится в профиле, когда выполнены условия скидки.":"Промокод создан. Его можно передать получателям.";
-  }catch(error){$("promoAdminStatus").textContent=error.message;}
-  finally{$("createPromo").disabled=false;}
+    renderPromos(result.promos);$("promoAdminForm").reset();previewRecipient();
+    $("promoAdminStatus").textContent=result.telegram_sent===true?"Промокод закреплён за профилем и отправлен в Telegram.":
+      result.telegram_sent===false?"Код закреплён за профилем. Отправку в Telegram подтвердить не удалось.":
+      match?"Личный код создан. Он появится при входе на сайт с указанной почтой.":"Код создан без привязки. Его можно передать покупателям.";
+  }catch(error){
+    if(match)previewRecipient();
+    $("promoAdminStatus").textContent=error.message;
+  }finally{field.readOnly=false;$("createPromo").disabled=!!field.value&&!recipientMatch;}
 };
 
 const ARTWORK_NAMES={label_a:"Яблоко A",label_b:"Яблоко B",sleeve_front:"Лицо",sleeve_back:"Оборот"};
@@ -1059,7 +1104,7 @@ const orderGuide=(()=>{
     const guest=website&&!catalog.email_verified;
     return [
       [guest?$("orderLogin"):$("contact"),"Контакты",guest?"Подтверди почту кодом из письма.":website?"Проверь почту для связи и счёта.":"Проверь свой @username в Telegram, чтобы мы могли связаться с тобой."],
-      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Если есть код, введи его и нажми «Применить». Иначе иди дальше."],
+      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Лучший личный промокод применится автоматически. Здесь можно выбрать другой, ввести свой или снять скидку."],
       [guest?$("orderLogin"):$("receiptMethods"),"Получение заказа",guest?"Подтверди почту, чтобы выбрать способ получения.":"Выбери пункт на карте или самовывоз по договорённости. Стоимость доставки войдёт в итог заказа."],
       ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
       [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К конструктору»."],
@@ -1414,7 +1459,10 @@ $("toDelivery").onclick=async()=>{
   $("buildStatus").textContent="Готовим заказ…";
   try{
     builder.flushAuto();
+    const available=(!website||catalog.email_verified)?api("promo-codes").catch(()=>null):null;
     const design=await builder.apply();
+    const fresh=await available;
+    if(fresh?.codes)offers(fresh.codes);
     $("buildStatus").textContent="";
     if(!design||choosing||document.body.dataset.panel!=="shop")return;
     if(design.needsLink){
@@ -1828,7 +1876,7 @@ $("form").oninput=event=>{
   requestId=null;promoEpoch++;
   if(["contact","mailCode","orderConsent","captchaInput","extraContact","orderComment"].includes(event.target.id))return;
 
-  if(event.target.id==="promoCode") activePromo=null;
+  if(event.target.id==="promoCode"){activePromo=null;autoPromo=false;}
   if(!activePromo) $("promoMessage").textContent="";
   prices();
 };
@@ -1892,7 +1940,7 @@ $("form").onsubmit=async e=>{
   } catch(error) {
     if(website && /Подтвердите .*почту/i.test(error.message)){catalog.email_verified=false;syncLogin();openMail();}
     if(/промокод/i.test(error.message)) {
-      activePromo=null;promoEpoch++;$("promoEntry").open=true;
+      activePromo=null;autoPromo=false;promoEpoch++;$("promoEntry").open=true;
       $("promoMessage").textContent=error.message;
     }
     lastCdek=null;prices();$("orderStatus").textContent=error.message+" Если заказ уже был принят, повторная попытка с той же формой не создаст дубль.";
@@ -2740,12 +2788,35 @@ async function loadAvatar(){
   }
 }
 function offers(codes=[]){
-  const area=$("personalOffers");area.replaceChildren();area.hidden=!codes.length;
-  for(const code of codes){
-    area.append(button("Применить −"+code.percent+"% · "+code.code,async()=>{
-      resetPromo();$("promoEntry").open=true;$("promoCode").value=code.code;
-      requestId=null;await applyPromo();
-    }));
+  catalog.codes=[...codes].sort((a,b)=>b.percent-a.percent||(a.expires_at??Infinity)-(b.expires_at??Infinity));
+  const area=$("personalOffers");area.replaceChildren();area.hidden=!catalog.codes.length;
+  $("promoInputLabel").textContent=catalog.codes.length?"Другой промокод":"Промокод";
+  for(const code of catalog.codes){
+    const option=button("",async()=>{
+      if(option.getAttribute("aria-pressed")==="true"||busy)return;
+      $("promoCode").value=code.code;
+      await applyPromo();
+    });
+    option.dataset.code=code.code;
+    part(option,"span","−"+code.percent+"% · "+code.code);
+    part(option,"span","Применить");
+    area.append(option);
+  }
+}
+function updatePromoChoice(volumePct){
+  if(autoPromo){
+    const best=catalog?.codes?.find(c=>!c.expires_at||c.expires_at*1000>Date.now());
+    activePromo=best&&best.percent>volumePct?best:null;
+    $("promoCode").value="";
+    $("promoMessage").textContent=best&&!activePromo?"Скидка за тираж выгоднее или равна. Промокод сохранится.":"";
+  }
+  const wins=activePromo&&activePromo.percent>volumePct;
+  $("promoSummary").textContent=wins?"−"+activePromo.percent+"%":catalog?.codes?.length?"("+catalog.codes.length+")":"";
+  $("removePromo").hidden=!activePromo&&!$("promoCode").value;
+  for(const option of $("personalOffers").children){
+    const selected=activePromo?.code===option.dataset.code;
+    option.setAttribute("aria-pressed",String(selected));
+    option.lastElementChild.textContent=selected?(wins?"Применён":"Выбран"):"Применить";
   }
 }
 function syncLogin(){
@@ -2859,6 +2930,7 @@ $("verifyCode").onclick=async()=>{
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   try{
     await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
+    resetPromo();
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     lastMailSent="";$("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
