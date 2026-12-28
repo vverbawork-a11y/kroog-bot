@@ -40,7 +40,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         replay=await server.post("/api/email/check",headers=h,json=payload)
         self.assertEqual(replay.status,400)
 
-    async def test_smtp_setup_only_from_admin_mini_app(self):
+    async def test_smtp_setup_from_admin_mini_app(self):
         import verification
         import smtplib
         from unittest.mock import patch
@@ -336,6 +336,27 @@ class OwnerWebsiteTests(unittest.IsolatedAsyncioTestCase):
     verify=BrowserTests.verify
     headers=BrowserTests.headers
     params=BrowserTests.params
+
+    async def test_mail_setup_requires_paired_owner_and_same_origin(self):
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        owner="shop.owner@example.org"
+        await self.verify(server,h,owner)
+        path="/api/mail/setup"
+        with patch.object(website,"OWNER_EMAIL",owner),patch("verification.smtp_transaction") as smtp:
+            self.assertEqual((await server.post(path,headers=h,json={})).status,404)
+            code=await (await self.client.post("/api/pair",json={},headers=self.headers(42))).json()
+            self.assertEqual((await server.post("/api/pair",json=code,headers=h)).status,200)
+            self.assertEqual((await server.post(path,headers=h|{"Origin":"https://other.invalid"},json={})).status,403)
+            smtp.assert_not_called()
+            self.assertEqual((await server.post(path,headers=h,json={})).status,200)
+            smtp.assert_called_once_with(password=None)
+            r=await server.post(path,headers=h,json={"password":"fixture"})
+            self.assertEqual(await r.json(),{"ok":True})
+            smtp.assert_called_with(password="fixture")
+            await server.post("/api/logout",headers=h,json={})
+            self.assertEqual((await server.post(path,headers=h,json={})).status,404)
+            self.assertEqual(smtp.call_count,2)
 
     async def test_issue_by_exact_email_and_order_phone(self):
         from unittest.mock import patch

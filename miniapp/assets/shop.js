@@ -707,7 +707,7 @@ async function load() {
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
   $("backupManager").hidden = $("privacyManager").hidden = !catalog.admin;
-  $("outgoingMail").hidden=website||!catalog.admin;
+  $("outgoingMail").hidden=!catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
@@ -3048,12 +3048,13 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
     const panel=$(backups?"backupManager":"colorManager");
     panel.open=true;panel.scrollIntoView();
   }
-  if(website&&catalog?.admin&&location.hash==="#cdek"){
+  if(website&&catalog?.admin&&["#cdek","#mail"].includes(location.hash)){
+    const panel=$(location.hash==="#mail"?"outgoingMail":"cdekManager");
     history.replaceState(null,"",location.pathname);
     $("stockNav").click();
     $("stockSettings").open=true;
-    $("cdekManager").open=true;
-    $("cdekManager").scrollIntoView();
+    panel.open=true;
+    panel.scrollIntoView();
   }
   if(website&&catalog?.admin&&method){
     history.replaceState(null,"",location.pathname);
@@ -3202,7 +3203,7 @@ $("outgoingPassword").oninput=()=>{
 $("outgoingMail").ontoggle=()=>{if(!$("outgoingMail").open)clearMailPassword();};
 $("mailSetup").onsubmit=async event=>{
   event.preventDefault();
-  if(website||!catalog.admin||$("checkMail").disabled)return;
+  if(!catalog.admin||$("checkMail").disabled)return;
   const password=$("outgoingPassword").value;
   clearMailPassword();
   $("checkMail").disabled=$("outgoingPassword").disabled=true;

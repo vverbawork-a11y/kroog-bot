@@ -49,7 +49,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-112"
+RELEASE = "2026-12-28-113"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -1879,10 +1879,9 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post(r"/api/orders/{id:\d+}/cdek",cdek_shipping.manage)
     app.router.add_post("/api/cdek/setup",cdek_setup.setup)
-    if not website:
-        app.router.add_post("/api/mail/setup",verification.setup_mail)
-        if bot is not None and os.getenv("KROOG_WEB_ENABLED") == "1":
-            app.cleanup_ctx.append(verification.check_outgoing_mail)
+    app.router.add_post("/api/mail/setup",verification.setup_mail)
+    if not website and bot is not None and os.getenv("KROOG_WEB_ENABLED") == "1":
+        app.cleanup_ctx.append(verification.check_outgoing_mail)
     app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
     app.router.add_post("/api/backups",recovery.handle)
