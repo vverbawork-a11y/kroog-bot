@@ -2793,7 +2793,9 @@ async function encodeReviewPhoto(file){
 async function openReview(id){
   display("review");
   const form=$("reviewForm"), note=$("reviewNote"), stars=$("reviewStars");
-  form.reset();stars.replaceChildren();$("reviewCount").textContent="0 / 200";
+  const body=$("reviewBody");
+  const countReview=()=>{$("reviewCount").textContent=body.value.length+" / "+body.maxLength;};
+  form.reset();stars.replaceChildren();countReview();
   $("reviewFileLabel").textContent="＋ Добавить фото · до 3";form.hidden=true;note.textContent="";
   const order=await api("reviews/"+id);
   $("reviewName").value=order.default_name||"";
@@ -2815,7 +2817,7 @@ async function openReview(id){
     const n=e.target.files.length;
     $("reviewFileLabel").textContent=n?"Выбрано фото · "+n+" из 3":"＋ Добавить фото · до 3";
   };
-  $("reviewBody").oninput=e=>$("reviewCount").textContent=e.target.value.length+" / 200";
+  body.oninput=countReview;
   form.onsubmit=async e=>{
     e.preventDefault();
     const submit=$("reviewSubmit");submit.disabled=true;
@@ -2825,7 +2827,7 @@ async function openReview(id){
       note.textContent="Отправляем отзыв…";
       const photos=[];
       for(const file of files)photos.push(await encodeReviewPhoto(file));
-      const result=await api("reviews/"+id,{name:$("reviewName").value,body:$("reviewBody").value,
+      const result=await api("reviews/"+id,{name:$("reviewName").value,body:body.value,
         rating:Number(form.elements.rating.value),publish:$("reviewConsent").checked,photos});
       show(result.state);form.reset();
     }catch(error){note.textContent=error.message;}

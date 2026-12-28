@@ -51,7 +51,8 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-117"
+RELEASE = "2026-12-28-118"
+REVIEW_BODY_LIMIT = 2000
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -1604,8 +1605,8 @@ async def review_form(request):
         return web.json_response(dict(row))
     data = await payload(request)
     name, body, rating = data.get("name"), data.get("body"), data.get("rating")
-    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not isinstance(body, str) or not 1 <= len(body.strip()) <= 200:
-        raise web.HTTPBadRequest(text="Укажите имя и отзыв до 200 символов.")
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 60 or not isinstance(body, str) or not 1 <= len(body.strip()) <= REVIEW_BODY_LIMIT:
+        raise web.HTTPBadRequest(text=f"Укажите имя и напишите отзыв до {REVIEW_BODY_LIMIT} символов.")
     if type(rating) is not int or rating not in range(1, 6) or data.get("publish") is not True:
         raise web.HTTPBadRequest(text="Выберите оценку и подтвердите согласие на публикацию.")
     photos = await asyncio.to_thread(review_images, data.get("photos", []))

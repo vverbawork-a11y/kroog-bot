@@ -96,10 +96,12 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bot.send_message.call_args.args[0],111)
             with patch.object(shop,"identity",return_value={"id":222}), self.assertRaises(web.HTTPNotFound):
                 await shop.review_form(self.request())
-            data=dict(name="Тест",body="Хорошо",rating=4,publish=True,photos=[base64.b64encode(image.getvalue()).decode()])
+            data=dict(name="Тест",body="Отлично! "*222+"Да",rating=4,publish=True,photos=[base64.b64encode(image.getvalue()).decode()])
             with patch.object(shop,"identity",return_value={"id":111}):
-                with self.assertRaises(web.HTTPBadRequest):
-                    await shop.review_form(self.request("POST",dict(data,body="x"*201)))
+                self.assertEqual(len(data["body"]),2000)
+                with self.assertRaises(web.HTTPBadRequest) as error:
+                    await shop.review_form(self.request("POST",dict(data,body=data["body"]+"!")))
+                self.assertIn("2000",error.exception.text)
                 for _ in range(2):
                     await shop.review_form(self.request("POST",data))
             public=SimpleNamespace(query={})
@@ -113,6 +115,7 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(bot.send_message.call_args.args[0],111)
             item=json.loads((await shop.review_list(public)).text)["items"][0]
             self.assertNotIn("order_id",item)
+            self.assertEqual(item["body"],data["body"])
             self.assertEqual(len(item["photos"]),1)
             with closing(database.get_connection()) as db:
                 rows=db.execute("SELECT user_id,percent,max_uses,code FROM promotions").fetchall()
