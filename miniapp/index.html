@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-28-116">
+<meta name="kroog-release" content="2026-12-28-117">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,13 +49,13 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=116">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=117">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=116"></script>
-<script async src="/assets/ambient.js?v=116" onload="if(window.kroogStarted)startBackground()"></script>
+<script defer src="/assets/shop.js?v=117"></script>
+<script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
@@ -127,7 +127,7 @@ window.kroogTimer=setTimeout(()=>{
 <div id="personalOffers" hidden></div>
 <div id="checkoutLink" hidden>
 <button id="linkAtOrder" type="button">Привязать Telegram к сайту</button>
-<small>Личные промокоды будут доступны и на сайте, и в Mini App.</small>
+<small>Заказы, черновики и промокоды будут доступны на сайте и в Mini App.</small>
 </div>
 <p id="checkoutLinked" class="help" role="status" hidden>Telegram привязан. Промокоды обновлены.</p>
 <label for="promoCode" id="promoInputLabel">Промокод</label>
@@ -195,9 +195,9 @@ window.kroogTimer=setTimeout(()=>{
 <button id="profileLogin" hidden>Войти по почте</button><p id="profileSummary"></p>
 <div id="profileLink" hidden>
 <button type="button" id="linkAtProfile">Привязать Telegram к сайту</button>
-<small id="linkHint">Личные промокоды будут доступны и на сайте, и в Mini App.</small>
+<small id="linkHint">Заказы, черновики и промокоды будут доступны на сайте и в Mini App.</small>
 <details id="pairAccount" class="package-details"><summary>Привязать по одноразовому коду</summary>
-<p class="help">Получите код в профиле Mini App и введите его в профиле на сайте. Промокоды и лимит резерва станут общими. История заказов останется раздельной.</p>
+<p class="help">В личном чате с ботом отправьте /link или получите код здесь в Mini App. Введите его на сайте в своём профиле. В обоих профилях будут видны заказы, черновики с файлами и промокоды. Лимит резерва станет общим.</p>
 <input id="pairCode" hidden placeholder="Код из Mini App" maxlength="12"><button id="pairButton">Получить код</button><div id="pairResult" hidden><input readonly id="pairValue" aria-label="Одноразовый код" autocomplete="off"><button type="button" id="pairCopy">Скопировать код</button></div><p id="pairStatus" role="status"></p></details>
 </div>
 <button type="button" id="profileLogout" hidden>Выйти из аккаунта</button>
@@ -210,6 +210,10 @@ window.kroogTimer=setTimeout(()=>{
 <h2>Мои промокоды</h2><div id="myCodes"></div>
 <button id="claimByPhone" type="button" hidden>Получить промокод по телефону</button>
 <p id="claimStatus" role="status" class="help" hidden></p>
+<section id="draftSection" hidden>
+<h2>Мои черновики</h2>
+<div id="myDrafts"></div><p id="draftStatus" role="status" class="help"></p>
+</section>
 <h2>Мои заказы</h2><div id="myOrders"></div>
 <details id="archive" hidden><summary>Предыдущие заказы</summary>
 <div id="pastOrders"></div><button id="older" hidden>Показать ещё</button></details>
@@ -561,8 +565,9 @@ window.kroogTimer=setTimeout(()=>{
 <small>Если бот предложит «Запустить», нажмите эту кнопку. Сверьте номер запроса и подтвердите привязку. Затем вернитесь в эту вкладку.</small>
 </div>
 <button type="button" id="finishLink" hidden>Завершить привязку</button>
+<p class="help" id="linkOffline">Если сайт и Telegram не открываются одновременно, зайдите в профиль Mini App и подтвердите почту там.</p>
 <button type="button" id="retryLink" hidden>Начать заново</button>
-<small id="linkTerms">Промокоды и лимит резерва станут общими. История заказов останется раздельной.</small>
+<small id="linkTerms">В обоих профилях будут видны заказы, черновики с файлами и промокоды. Лимит резерва станет общим.</small>
 </dialog>
 <dialog id="mailDialog" aria-labelledby="mailTitle">
 <div class="mailHeader"><h2 id="mailTitle">Вход по почте</h2>

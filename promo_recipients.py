@@ -3,6 +3,7 @@ import asyncio
 from contextlib import closing
 from dataclasses import dataclass
 import os
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import re
 import time
 
@@ -239,6 +240,13 @@ async def notify(bot, promo):
     elif token:=site_pass(promo):
         message+="\n\nНа сайте войдите по почте. Не пересылайте личную ссылку. Для другого устройства вставьте в поле промокода код для сайта:\n"+token
         options["reply_markup"]={"inline_keyboard":[[{"text":"Применить на сайте","url":"https://kroogvinyl.ru/#promo="+token}]]}
+        if config.MINIAPP_URL.startswith("https://"):
+            url=urlsplit(config.MINIAPP_URL)
+            query=dict(parse_qsl(url.query),linkEmail="1")
+            mini=urlunsplit(url._replace(query=urlencode(query)))
+            options["reply_markup"]["inline_keyboard"].append([{"text":"Привязать Telegram к сайту",
+                    "web_app":{"url":mini}}])
+            message+="\nДля всех скидок подтвердите почту прямо в Mini App. Открывать сайт для привязки не нужно. Если Mini App недоступно, запросите код командой /link."
     try:
         async with asyncio.timeout(7):
             await bot.send_message(promo["user_id"], message, parse_mode=None, **options)

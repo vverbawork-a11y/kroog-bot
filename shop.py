@@ -21,6 +21,7 @@ from urllib.parse import parse_qsl, quote, urlsplit
 from aiohttp import web
 
 import account_links
+import drafts
 import artwork
 import browser_downloads
 import calculator as prices
@@ -50,7 +51,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-116"
+RELEASE = "2026-12-28-117"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -121,6 +122,7 @@ def setup():
         profiles.setup(db)
         reservations.setup(db)
         account_links.setup(db)
+        drafts.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS reviews (
             order_id INTEGER PRIMARY KEY, state TEXT NOT NULL, name TEXT, body TEXT,
             rating INTEGER, submitted INTEGER, promo_id INTEGER, sent INTEGER DEFAULT 0,
@@ -254,6 +256,7 @@ def sweep_privacy(now=None):
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
         artwork.expire_uploads(now)
+        drafts.cleanup(db,now)
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
         db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
         db.execute("DELETE FROM telegram_link_requests WHERE expires<=?",(now,))
@@ -416,6 +419,11 @@ async def api_security(request, handler):
                         if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                             raise web.HTTPUnsupportedMediaType()
                         limit_requests(user["id"], "print-export", 600)
+                    elif request.path in ("/api/drafts/save","/api/drafts/remove"):
+                        limit_requests(user["id"],"draft-writes",150)
+                    elif request.path == "/api/drafts/file":
+                        if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
+                            raise web.HTTPUnsupportedMediaType()
                     elif request.path == "/api/order-upload":
                         if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                             raise web.HTTPUnsupportedMediaType()
@@ -438,7 +446,9 @@ async def api_security(request, handler):
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
                         if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup"):
                             limit = 4096
-                        if request.path in ("/api/order-upload", "/api/print-export"):
+                        if request.path in ("/api/drafts/save","/api/drafts/remove"):
+                            limit = 128*1024
+                        if request.path in ("/api/order-upload", "/api/print-export","/api/drafts/file"):
                             limit = artwork.MAX_CHUNK + 1
                         if request.path == "/api/orders" and request.content_type == "application/json":
                             limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST + artwork.NOTE_BYTES
@@ -497,6 +507,7 @@ async def catalog(request):
     with closing(database.get_connection()) as db, db:
         promo_recipients.remember_launch(db,request,user)
         codes = profiles.active_codes(db, user["id"])
+        shared = bool(account_links.shared(db,user["id"]))
         linked = account_links.partner(db,user["id"]) is not None
         finance_access = finance.permitted(request,db)
         rk_test=False
@@ -504,7 +515,7 @@ async def catalog(request):
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
-        "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "linked":linked, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
+        "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "linked":linked, "shared":shared, "draft_space":drafts.space(request,user["id"]), "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -563,7 +574,7 @@ async def available_promos(request):
     with closing(database.get_connection()) as db, db:
         promo_recipients.remember_launch(db,request,user)
         return web.json_response({"codes": profiles.active_codes(db, user["id"]),
-                                  "linked":account_links.partner(db,user["id"]) is not None},
+                                  "shared":bool(account_links.shared(db,user["id"])), "linked":account_links.partner(db,user["id"]) is not None},
                                  headers={"Cache-Control": "private, no-store"})
 
 
@@ -1479,6 +1490,9 @@ async def my_profile(request):
         promo_recipients.remember_launch(db,request,user)
         page=profiles.read(db,user,int(before))
         for o in page["orders"]:
+            # The other channel can display the order, never its private billing or address forms.
+            if o["external"]:
+                continue
             if o.get("oz_fee"):
                 o["oz"]=ozon_checkout.view(db,o["id"])
             cs=cdek_shipping.view(db,o["id"])
@@ -1772,13 +1786,14 @@ def builder_module():
     req.onerror=()=>reject(req.error);
     req.onsuccess=()=>{
       const db=req.result,tx=db.transaction('projects',remove?'readwrite':'readonly');
-      const store=tx.objectStore('projects'),check=remove?store.delete(key):store.count(key);
-      tx.oncomplete=()=>resolve(check.result>0);
+      const store=tx.objectStore('projects'),check=remove==="read"?store.get(key):remove?store.delete(key):store.count(key);
+      tx.oncomplete=()=>resolve(remove==="read"?check.result:check.result>0);
       tx.onabort=()=>reject(tx.error);
       db.close()
     }
   })
 }
+export function readDraft(key){return draftOperation(key,"read")}
 export function hasDraft(key){return draftOperation(key,false)}
 export function deleteDraft(key){return draftOperation(key,true)}
 """ + "export function createStudio(host, config){\n"
@@ -1961,6 +1976,10 @@ def application(bot=None, *, website=None):
     app.router.add_get("/api/orders", manager_orders)
     app.router.add_post("/api/orders", place)
     app.router.add_post("/api/order-upload", upload_part)
+    drafts.routes(app)
+    if not website:
+        app.router.add_post("/api/link-email/send",verification.pair_email)
+        app.router.add_post("/api/link-email/check",verification.pair_email)
     app.router.add_post("/api/pair", verification.pair)
     app.router.add_post(r"/api/orders/{id:[0-9]+}/withdraw", withdraw)
     app.router.add_post("/api/quote", quote_order)

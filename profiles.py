@@ -102,10 +102,11 @@ def active_codes(db, uid):
 
 def read(db, user, before):
     uid = user["id"]
+    other=account_links.shared(db,uid)
     saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (uid,)).fetchone()
     name = saved[0] if saved and saved[0] else user.get("first_name","")[:60]
     count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
-        FROM live_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
+        FROM live_orders WHERE user_id IN (?,?) AND cancelled=0 AND personal_erased_at IS NULL""",(uid,other)).fetchone()
     codes = active_codes(db, uid)
     linked=account_links.partner(db,uid) is not None
     if uid>0 and not linked:
@@ -116,17 +117,17 @@ def read(db, user, before):
                     item["site_pass"]=token
     orders = []
     rows = db.execute("""SELECT o.*,r.state AS review,r.rating,r.body FROM live_orders o
-        LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id=? AND o.id<?
-        AND o.personal_erased_at IS NULL ORDER BY o.id DESC LIMIT 21""",(uid,before)).fetchall()
+        LEFT JOIN reviews r ON r.order_id=o.id WHERE o.user_id IN (?,?) AND o.id<?
+        AND o.personal_erased_at IS NULL ORDER BY o.id DESC LIMIT 21""",(uid,other,before)).fetchall()
     for row in rows[:20]:
         details = json.loads(row["details"])
         item = {key:row[key] for key in ("id","created_at","quantity","pickup","paid_at","completed_at",
             "cancelled_at","review","rating","body","color_id")}
-        item.update(reserved=details.get("reserved",True),expires_at=row["expires_at"])
+        item.update(external=row["user_id"]!=uid,channel="Telegram" if row["user_id"]>0 else "Сайт",reserved=details.get("reserved",True),expires_at=row["expires_at"])
         item.update({k:details.get(k) for k in ("carrier","oz_fee","cdek_fee","color","rpm","total","label","rush","sleeve",
                                                  "tracklist_a","tracklist_b","durations")})
         orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))
-    return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes, linked=linked,
+    return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes, linked=linked, shared=bool(other),
                 orders=orders, before=orders[-1]["id"] if len(rows)>20 else None)
 
 

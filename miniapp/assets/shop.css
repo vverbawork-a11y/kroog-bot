@@ -926,3 +926,9 @@ header .support-open + #profileNav{margin-left:0}
 #linkNumber{text-align:center;font-size:16px}
 #linkTelegram,#finishLink,#retryLink{display:grid;place-items:center;min-height:48px;background:var(--kroog-lilac);border-radius:var(--kroog-radius);font-size:16px;text-decoration:none}
 #linkTerms{border-top:1px solid #4a151326;padding-top:12px}
+#myDrafts{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#myDrafts article strong{margin-bottom:5px}
+#myDrafts button{margin:6px 8px 0 0;min-height:44px;font-size:15px}
+#myDrafts button:first-of-type{background:var(--kroog-lilac);border-color:transparent}
+#myDrafts small:empty,#draftStatus:empty{display:none}
+#draftStatus,#linkOffline{font-size:14px;line-height:1.42}

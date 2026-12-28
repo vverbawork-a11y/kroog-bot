@@ -644,7 +644,7 @@ function prices() {
     : "Скидка за тираж выгоднее или равна. Промокод не расходуется.";
 }
 function choose(c, fromClick=false) {
-  if(preparing&&fromClick)return;
+  if((preparing||readingResume)&&fromClick)return;
   const target=fromClick&&picking;
   const entering=fromClick && choosing;
   const tile=(entering||target==="main")&&!resuming?$("colors").querySelector('[data-id="'+c.id+'"]'):null;
@@ -683,7 +683,14 @@ function choose(c, fromClick=false) {
   }
 }
 async function load() {
+  const previousSpace=catalog?.draft_space;
   catalog = await api("catalog");
+  if(builder&&previousSpace!==catalog.draft_space){
+    currentDraft=null;
+    builder.setAccount(recoveryKey());
+    if(previousSpace){builder.reset(false);prepared={files:{},black:false};setStep(false);extras=[];choosing=true;}
+    else if(catalog.draft_space&&!choosing)builder.saveSoon();
+  }
   $("postalChoice").disabled=$("postalChoice").hidden=!catalog.postal_available;
   $("ozChoice").disabled=$("ozChoice").hidden=!catalog.ozon_available;
   $("shippingChoice").hidden=false;
@@ -1025,7 +1032,7 @@ async function refreshOffers(){
 }
 function refreshWallet(result,force=false){
   const selected=activePromo,wasLinked=catalog.linked;
-  syncLinkState(result.linked);
+  syncLinkState(result.linked,result.shared);
   if(!autoPromo&&activePromo&&catalog.codes.some(c=>c.code===activePromo.code)&&!result.codes.some(c=>c.code===activePromo.code)){
     activePromo=null;autoPromo=true;
   }
@@ -1385,10 +1392,183 @@ function changeStock(atlas,label,sleeve){
   }
   $("buildStatus").textContent="";prices();
 }
-// The last edit is local to this browser. Never persist checkout or contact fields.
+// Only the editor snapshot travels between devices. No checkout, contact or payment fields.
+let currentDraft=null,pendingProject=null,draftJobs=Promise.resolve(),draftGeneration=0;
+const draftFileIds=new WeakMap();
+function draftHeaders(space){return {"X-Draft-Space":space};}
+const draftId=()=>crypto.randomUUID().replaceAll("-","");
+function draftEntries(project){
+  return [...project.art.flat().filter(Boolean),...project.queues.flat()];
+}
+function draftFileKey(file,space){
+  const known=draftFileIds.get(file);
+  if(known?.space===space)return known;
+  const entry={id:draftId(),space,offset:0};
+  draftFileIds.set(file,entry);return entry;
+}
+async function encodeDraft(snapshot,space){
+  const data={...snapshot,art:snapshot.art.map(side=>side.map(a=>a&&{...a})),
+    queues:snapshot.queues.map(side=>side.map(t=>({...t})))};
+  delete data.cloud;
+  for(const entry of draftEntries(data)){
+    const file=entry.file,ref=draftFileKey(file,space);
+    while(ref.offset<file.size){
+      if(space!==catalog.draft_space)throw Error("Профиль изменился.");
+      const part=file.slice(ref.offset,ref.offset+768*1024,"application/octet-stream");
+      const res=await api("drafts/file",part,{...draftHeaders(space),"X-File-Id":ref.id,
+        "X-File-Offset":String(ref.offset),"X-File-Size":String(file.size)});
+      if(!(res.offset>ref.offset&&res.offset<=file.size))throw Error("Загрузка прервалась.");
+      ref.offset=res.offset;
+    }
+    entry.file={id:ref.id,size:file.size,type:file.type,name:file.name,lastModified:file.lastModified};
+  }
+  return data;
+}
+function syncDraft(snapshot,manual=false){
+  const space=catalog?.draft_space;
+  if(!space)return null;
+  const ref=(!manual&&currentDraft?.space===space)?currentDraft:{space,id:draftId(),revision:0,manual};
+  if(!manual)currentDraft=ref;
+  snapshot.cloud={...ref};
+  const serial=++draftGeneration;
+  ref.latest=serial;
+  const job=draftJobs.then(async()=>{
+    if(ref.deleted||space!==catalog.draft_space)return;
+    const project=await encodeDraft(snapshot,space);
+    if(ref.deleted||space!==catalog.draft_space||serial!==ref.latest)return;
+    const result=await api("drafts/save",{id:ref.id,revision:ref.revision,manual:ref.manual,project},draftHeaders(space));
+    ref.revision=result.revision;
+    try{localStorage.setItem("kroog.rev."+ref.id,JSON.stringify([snapshot.date,ref.revision]));}catch{}
+    if(document.body.dataset.panel==="profile")renderDrafts(false);
+    return true;
+  });
+  draftJobs=job.catch(()=>{});
+  return job;
+}
+function useDraft(snapshot){
+  const ref=snapshot.cloud;
+  currentDraft=ref?.space&&ref.space===catalog.draft_space?{...ref}:null;
+  if(currentDraft){
+    try{
+      const [date,rev]=JSON.parse(localStorage.getItem("kroog.rev."+ref.id)||"[]");
+      if(date===snapshot.date&&rev>ref.revision)currentDraft.revision=rev;
+    }catch{}
+  }
+}
+async function readSharedDraft(item,space,status){
+  const result=await api("drafts/"+item.id,null,draftHeaders(space)),data=result.project;
+  const entries=draftEntries(data),loaded=new Map();
+  let n=0;
+  for(const entry of entries){
+    const f=entry.file;
+    status.textContent="Загружаем файлы · "+(++n)+" из "+entries.length;
+    if(!loaded.has(f.id)){
+      const response=await fetch("/api/drafts/"+item.id+"/"+f.id,{cache:"no-store",
+        headers:{...draftHeaders(space),"X-Telegram-Init-Data":tg?.initData||""}});
+      if(!response.ok)throw Error("Не удалось получить файл. Откройте черновик ещё раз.");
+      const blob=await response.blob();
+      if(blob.size!==f.size)throw Error("Файл загрузился не полностью.");
+      const file=new File([blob],f.name,{type:f.type,lastModified:f.lastModified});
+      draftFileIds.set(file,{space,id:f.id,offset:file.size});loaded.set(f.id,file);
+    }
+    entry.file=loaded.get(f.id);
+  }
+  data.cloud={id:item.id,revision:result.revision,manual:result.manual,space};
+  return data;
+}
+async function removeDraft(ref){
+  const space=ref.space;
+  if(!space||space!==catalog.draft_space)return;
+  await api("drafts/remove",{id:ref.id,revision:ref.revision},draftHeaders(space));
+  try{localStorage.removeItem("kroog.rev."+ref.id);}catch{}
+}
+function closeCompletedDraft(){
+  const ref=currentDraft;currentDraft=null;
+  if(ref&&!ref.manual){
+    ref.deleted=true;
+    draftJobs=draftJobs.then(()=>{if(ref.revision)return removeDraft(ref);}).catch(()=>{});
+  }
+}
+let drawingDrafts=0,openingDraft=false;
+async function renderDrafts(flush=true){
+  if(openingDraft)return;
+  const generation=++drawingDrafts,space=catalog?.draft_space;
+  const box=$("draftSection"),list=$("myDrafts"),status=$("draftStatus");
+  box.hidden=true;list.replaceChildren();status.textContent="";
+  if(!space)return;
+  try{
+    if(flush)await builder?.flushAuto();
+    if(generation!==drawingDrafts)return;
+    const module=await studioModule();
+    const local=[];
+    for(const key of new Set([recoveryKey(),"manual:"+recoveryKey(),website?"auto:web":null,"last"])){
+      if(!key)continue;
+      const snapshot=await module.readDraft(key).catch(()=>null);
+      if(snapshot&&(!snapshot.cloud?.space||snapshot.cloud.space===space&&!localRevision(snapshot)))
+        local.push({local:key,date:snapshot.date/1000,idx:snapshot.idx,manual:!key.startsWith("auto:"),ref:snapshot.cloud?.id});
+    }
+    const result=await api("drafts",null,draftHeaders(space));
+    if(generation!==drawingDrafts||space!==catalog.draft_space)return;
+    const items=[...result.drafts,...local.filter(d=>!result.drafts.some(x=>x.id===d.ref))];
+    box.hidden=!items.length;
+    for(const item of items){
+      const card=part(list,"article",""),stock=catalogStock(item.idx);
+      if(stock&&Number.isInteger(stock.atlas)){
+        const photo=part(card,"img","");photo.alt="";photo.loading="lazy";
+        photo.src="/assets/previews/"+String(stock.atlas).padStart(2,"0")+".jpg";
+      }
+      part(card,"strong",stock?.name||"Черновик пластинки");
+      const when=new Date(item.date*1000).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+      part(card,"small",[item.local?"На этом устройстве":item.telegram?"Telegram":"Сайт",when,
+        item.manual?"Сохранён вручную":"Автосохранение"].join(" · "));
+      if(item.tracks)part(card,"small","Треков в проекте · "+item.tracks);
+      const note=part(card,"small","");note.setAttribute("role","status");
+      const open=button(item.local?"Перенести в профиль":"Продолжить",async()=>{
+        if(openingDraft||busy||resuming||preparing)return;
+        openingDraft=true;open.disabled=true;note.textContent="Открываем черновик…";
+        try{
+          await builder?.flushAuto();
+          await draftJobs;
+          const project=item.local?await module.readDraft(item.local):await readSharedDraft(item,space,note);
+          if(!project||space!==catalog.draft_space||document.body.dataset.panel!=="profile")return;
+          if(item.local){
+            if(!confirm("Сохранить этот черновик с музыкой и макетами в вашем профиле?")){note.textContent="";return;}
+            if(!await syncDraft(project,true))throw Error("Профиль изменился.");
+            project.cloud.revision=1;
+          }
+          if(!color||!catalog.colors.some(c=>c.stock>0))throw Error("Сейчас нет доступных цветов.");
+          if(item.local)await module.deleteDraft(item.local);
+          stopPick();extras=[];choosing=true;prepared={files:{},black:false};
+          pendingProject=project;resuming=true;resetPromo();display("shop");
+          choose(catalogStock(project.idx)?.stock>0?catalogStock(project.idx):catalog.colors.find(c=>c.stock>0),true);
+        }catch(e){note.textContent=e.message;}
+        finally{open.disabled=false;openingDraft=false;}
+      });
+      const forget=button("Удалить",async()=>{
+        if(openingDraft||!confirm(item.local?"Удалить черновик с этого устройства?":"Удалить черновик из профиля на всех устройствах?"))return;
+        forget.disabled=true;
+        try{
+          if(item.local)await module.deleteDraft(item.local);
+          else{
+            await removeDraft({...item,space});
+            if(currentDraft?.id===item.id){currentDraft.deleted=true;currentDraft=null;}
+            for(const k of [recoveryKey(),"manual:"+recoveryKey()]){
+              const local=await module.readDraft(k).catch(()=>null);
+              if(local?.cloud?.id===item.id)await module.deleteDraft(k);
+            }
+          }
+          await checkResume(module);renderDrafts(false);
+        }catch(e){note.textContent=e.message;forget.disabled=false;}
+      });
+      card.append(open,forget);
+    }
+    if(items.length)status.textContent="Черновики в профиле хранятся 30 дней с последнего изменения.";
+  }catch(e){if(generation===drawingDrafts){box.hidden=false;status.textContent="Не удалось обновить черновики. Откройте профиль ещё раз.";}}
+}
+
 let hasRecovery=false,resuming=false;
 function recoveryKey(){
- if(website)return "auto:web";
+ if(website)return catalog?.draft_space?"auto:web:"+catalog.draft_space:"auto:web";
  try{
   const user=tg?.initDataUnsafe?.user||JSON.parse(new URLSearchParams(tg.initData).get("user"));
   return user?.id?"auto:tg:"+user.id:null
@@ -1398,14 +1578,49 @@ function showResume(value=hasRecovery){
  hasRecovery=value;
  $("resumeBuild").hidden=!hasRecovery||!choosing||!color||!!picking;
 }
-async function checkResume(module){
- if(!recoveryKey())return;
- try{showResume(await module.hasDraft(recoveryKey()))}catch{}
+let resumeFromProfile=null,resumeGeneration=0,readingResume=false;
+function localRevision(snapshot){
+  if(!snapshot?.cloud)return 0;
+  try{
+    const [stamp,revision]=JSON.parse(localStorage.getItem("kroog.rev."+snapshot.cloud.id)||"[]");
+    if(stamp===snapshot.date)return revision;
+  }catch{}
+  return snapshot.cloud.revision||0;
 }
-$("resumeBuild").onclick=()=>{
+async function checkResume(module){
+ const key=recoveryKey(),generation=++resumeGeneration,space=catalog.draft_space;
+ if(!key)return;
+ const local=await module.readDraft(key).catch(()=>null);
+ if(generation!==resumeGeneration||key!==recoveryKey())return;
+ resumeFromProfile=null;showResume(!!local);
+ if(!space)return;
+ const list=await api("drafts",null,draftHeaders(space)).catch(()=>null);
+ if(!list||generation!==resumeGeneration||space!==catalog.draft_space||!choosing)return;
+ const newest=list.drafts[0];
+ const remote=local?.cloud&&list.drafts.find(x=>x.id===local.cloud.id);
+ if(!local||remote&&remote.revision>localRevision(local)){
+   resumeFromProfile=remote||newest;
+   showResume(!!resumeFromProfile);
+ }else if(local.cloud&&!remote&&localRevision(local)){
+   resumeFromProfile=newest;
+   showResume(!!newest);
+ }
+}
+$("resumeBuild").onclick=async()=>{
  if(!color||resuming||preparing)return;
  resuming=true;$("resumeBuild").disabled=true;
- choose(color,true)
+ try{
+   if(resumeFromProfile){
+     readingResume=true;
+     pendingProject=await readSharedDraft(resumeFromProfile,catalog.draft_space,$("status"));
+     $("status").textContent="";
+   }
+   readingResume=false;
+   if(!choosing||document.body.dataset.panel!=="shop")throw Error("Откройте черновик в профиле.");
+   choose(color,true);
+ }catch(e){
+   readingResume=false;pendingProject=null;resuming=false;$("resumeBuild").disabled=false;$("status").textContent=e.message;
+ }
 };
 function restoreItems(items,atlas){
  const wanted=catalogStock(atlas),first=wanted?.stock>0?wanted:color;
@@ -1493,7 +1708,7 @@ async function mountBuyer(){
       next.disabled=true;$("buildStatus").textContent="Загружаем конструктор…";
       const {createStudio}=await studioModule();
       if(choosing||!color||builder)return;
-      builder=createStudio(node,{atlas:stockIndex(color),autoKey:recoveryKey(),items:lines,restoreItems,resume:showResume,
+      builder=createStudio(node,{syncDraft,useDraft,cloudEnabled:()=>Boolean(catalog?.draft_space),atlas:stockIndex(color),autoKey:recoveryKey(),items:lines,restoreItems,resume:showResume,
         legacy:catalog.colors.filter(c=>c.atlas==null).map(c=>({name:c.name,index:stockIndex(c)})),
         available:availableStock,change:changeStock,stock:catalogStock,restock:askRestock,animateProduct:growFrom,
         photo:atlas=>$("colors").querySelector('[data-id="'+catalogStock(atlas)?.id+'"] canvas'),
@@ -1505,9 +1720,9 @@ async function mountBuyer(){
     orderGuide.mount(node.shadowRoot);
     if(resuming){
       next.disabled=true;node.inert=true;
-      try{await builder.resume()}
+      try{await builder.resume(pendingProject)}
       catch{$("buildStatus").textContent="Не удалось открыть автосохранение. Попробуй ещё раз из «Черновика».";next.disabled=false;return}
-      finally{node.inert=false;resuming=false;$("resumeBuild").disabled=false}
+      finally{pendingProject=null;node.inert=false;resuming=false;$("resumeBuild").disabled=false}
     }
     if(!$("buildStatus").textContent.startsWith("Тираж больше"))$("buildStatus").textContent="";
     next.disabled=false;
@@ -1530,7 +1745,7 @@ $("toDelivery").onclick=async()=>{
     const available=(!website||catalog.email_verified)?api("promo-codes").catch(()=>null):null;
     const design=await builder.apply();
     const fresh=await available;
-    if(fresh?.codes){syncLinkState(fresh.linked);offers(fresh.codes);}
+    if(fresh?.codes){syncLinkState(fresh.linked,fresh.shared);offers(fresh.codes);}
     $("buildStatus").textContent="";
     if(!design||choosing||document.body.dataset.panel!=="shop")return;
     if(design.needsLink){
@@ -1632,7 +1847,7 @@ async function artBlob(id,key){
 $("form").addEventListener("reset",()=>{
   shopScroll.builder=shopScroll.checkout=shopScroll.catalog=0;
   $("form").hidden=true;extras=[];
-  prepared={files:{},black:false};$("orderReview").replaceChildren();builder?.reset();setStep(false);
+  closeCompletedDraft();prepared={files:{},black:false};$("orderReview").replaceChildren();builder?.reset();setStep(false);
 });
 $("studioBack").onclick=()=>studioDialog.close();
 // Use the SDK loaded after startup, even if the app originally booted from initData alone.
@@ -2700,10 +2915,10 @@ function profileOrders(page){
       const img=part(card,"img","");img.alt="";img.loading="lazy";
       img.src=item.photo||"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg";
     }
-    part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at));
+    part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at)+(page.shared?" · "+order.channel:""));
     part(card,"strong",stageNames[order.stage]);
     part(card,"p",[order.color+" · всего "+order.quantity+" шт.",order.total!=null?money(order.total):""].join(" · "));
-    if(!order.paid_at&&!order.cancelled_at&&!order.completed_at){
+    if(!order.external&&!order.paid_at&&!order.cancelled_at&&!order.completed_at){
       if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
       if(order.payment_url)card.append(button("Оплатить · "+money(order.total),()=>openCheckout(order.payment_url)));
       const cancel=button("Отменить заказ",async()=>{
@@ -2725,7 +2940,12 @@ function profileOrders(page){
       ...order.history.filter(x=>x.stage!=="paid"&&x.stage!=="cancelled").map(x=>[stageNames[x.stage],x.changed]),
       ["Выполнен",order.completed_at],["Отменён",order.cancelled_at]];
     for(const [label,at] of events)if(at)part(more,"small",dateRU(at)+" · "+label);
-    if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
+    if(order.external){
+      if(!order.cancelled_at&&!order.completed_at||order.review==="invited"){
+        part(more,"small",website?"Управление заказом доступно в Mini App.":"Управление заказом доступно на сайте.");
+      }
+      if(order.body)part(more,"p",order.rating+"/5 · "+order.body);
+    }else if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
     else if(order.review && order.review!=="deleted"){
       part(card,"small","Отзыв · "+({pending:"на проверке",published:"опубликован",rejected:"отклонён"})[order.review]);
       if(order.body)part(more,"p",order.rating+"/5 · "+order.body);
@@ -2764,18 +2984,20 @@ async function showProfile(promptLogin=true){
   if(!website && !tg?.initData)return;
   display("profile");
   if(promptLogin && website && catalog && !catalog.email_verified)openMail();
+  $("draftSection").hidden=true;$("myDrafts").replaceChildren();
   $("archive").open=false;$("archive").hidden=true;$("pastOrders").replaceChildren();
   $("preferences").hidden=true;$("older").hidden=true;
   $("profileSummary").textContent="Загружаем профиль…";
   $("myOrders").replaceChildren();$("myCodes").replaceChildren();$("savedProfile").textContent="";
   try{
     const [page]=await Promise.all([api("profile"),catalog?null:load()]);
-    $("profileSummary").textContent=website&&!catalog.email_verified&&!page.count?"Войдите по почте, чтобы увидеть свои заказы.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
+    $("profileSummary").textContent=page.shared?"Сайт и Telegram · заказано пластинок "+page.count:website&&!catalog.email_verified&&!page.count?"Войдите по почте, чтобы увидеть свои заказы.":(website?"Заказы по подтверждённой почте · пластинок: ":"Заказано пластинок: ")+page.count;
     $("preferences").hidden=website;$("updates").checked=page.updates;
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
+    renderDrafts();
     $("claimByPhone").hidden=website;
-    syncLinkState(page.linked);
+    syncLinkState(page.linked,page.shared);
     renderProfileCodes(page.codes);
   }catch(e){$("profileSummary").textContent=e.message;}
 };
@@ -2935,17 +3157,23 @@ function updatePromoChoice(volumePct){
 const botUrl="https://t.me/kroog_vinyl_bot";
 const linkDialog=$("linkDialog");
 let linkAttempt=null;
-function syncLinkState(linked=catalog.linked){
+function syncLinkState(linked=catalog.linked,shared=catalog.shared){
+  catalog.shared=Boolean(shared);
   catalog.linked=Boolean(linked);
   const guest=website&&!catalog.email_verified;
   $("profileLink").hidden=guest;
-  $("pairAccount").hidden=guest||catalog.linked;
-  $("checkoutLink").hidden=!website||guest||catalog.linked;
-  $("sitePromoLink").hidden=!website||guest||catalog.linked||!!incomingPromo;
+  const full=catalog.shared;
+  $("pairAccount").hidden=guest||full;
+  $("checkoutLink").hidden=!website||guest||full;
+  $("sitePromoLink").hidden=!website||guest||full||!!incomingPromo;
   if(!catalog.linked||guest)$("checkoutLinked").hidden=true;
-  $("linkAtProfile").textContent=catalog.linked?(website?"Открыть Telegram":"Открыть сайт"):"Привязать Telegram к сайту";
-  $("linkHint").textContent=catalog.linked?"Telegram привязан. Личные промокоды доступны и на сайте, и в Mini App.":"Личные промокоды будут доступны и на сайте, и в Mini App.";
-  if(catalog.linked){
+  const label=catalog.linked?"Объединить заказы и черновики":"Привязать Telegram к сайту";
+  $("linkAtOrder").textContent=$("sitePromoLink").textContent=label;
+  $("linkAtProfile").textContent=full?(website?"Открыть Telegram":"Открыть сайт"):label;
+  $("linkHint").textContent=full?"Telegram привязан. Заказы, черновики и промокоды доступны в обоих профилях.":
+    catalog.linked?"Промокоды уже общие. Подтвердите привязку ещё раз, чтобы видеть заказы и черновики в обоих профилях.":
+    website?"Заказы, черновики и промокоды будут доступны в обоих профилях.":"Подтвердите почту прямо здесь. Открывать сайт не нужно.";
+  if(full){
     $("pairAccount").open=false;$("pairResult").hidden=true;$("pairValue").value="";
     $("pairCode").value="";$("pairStatus").textContent="";
   }
@@ -2973,7 +3201,7 @@ function linkedWallet(result){
     $("sitePromoAdd").hidden=$("sitePromoLogin").hidden=true;
     $("sitePromo").hidden=false;
   }
-  if(document.body.dataset.panel==="profile")renderProfileCodes(result.codes);
+  if(document.body.dataset.panel==="profile")showProfile(false);
 }
 function linkError(error){
   endAttempt();
@@ -3003,9 +3231,10 @@ async function checkLink(){
   try{
     const result=await linkRequest(attempt);
     if(attempt!==linkAttempt)return;
+    if(result.shared){linkedWallet(result);return;}
     if(result.approved){
       attempt.approved=true;
-      $("linkWait").hidden=true;
+      $("linkWait").hidden=$("linkOffline").hidden=true;
       $("linkStatus").textContent="Привязать "+result.label+" к вашему профилю на сайте?";
       $("finishLink").hidden=false;
       $("finishLink").focus();
@@ -3013,22 +3242,22 @@ async function checkLink(){
   }catch(e){
     if(attempt!==linkAttempt)return;
     if(e.status&&e.status<500){linkError(e);return;}
-    $("linkStatus").textContent="Ждём ответа. Проверьте подключение к интернету.";
+    $("linkStatus").textContent="Проверим привязку, когда сайт снова будет доступен.";
   }finally{
     attempt.checking=false;
     if(attempt===linkAttempt&&!attempt.approved)attempt.timer=setTimeout(checkLink,2500);
   }
 }
 async function beginLink(){
-  if(!website||!catalog.email_verified||catalog.linked||linkAttempt)return;
+  if(!website||!catalog.email_verified||catalog.shared||linkAttempt)return;
   wantsLink=false;
   const attempt=linkAttempt={};
   $("linkStatus").textContent="Готовим ссылку…";
-  $("linkWait").hidden=$("finishLink").hidden=$("retryLink").hidden=true;
+  $("linkOffline").hidden=$("linkWait").hidden=$("finishLink").hidden=$("retryLink").hidden=true;
   $("linkTerms").hidden=false;
   if(!linkDialog.open)linkDialog.showModal();
   try{
-    const result=await api("telegram-link",{action:"begin"});
+    const result=await api("telegram-link",{action:"begin",sharing:true});
     if(attempt!==linkAttempt){
       if(result.token)linkRequest(result,"cancel").catch(()=>{});
       return;
@@ -3039,6 +3268,7 @@ async function beginLink(){
     $("linkTelegram").href=url;
     $("linkNumber").textContent="Запрос № "+result.number+" · "+Math.floor(result.lifetime/60)+" минут";
     $("linkStatus").textContent="Откройте бота «Круга» и подтвердите привязку.";
+    $("linkOffline").hidden=false;
     $("linkWait").hidden=false;
     linkQR(attempt,url).catch(()=>{});
     attempt.timer=setTimeout(checkLink,2500);
@@ -3056,11 +3286,12 @@ $("finishLink").onclick=async()=>{
 };
 $("linkAtProfile").onclick=()=>{
   if(website){
-    if(catalog.linked)window.open(botUrl,"_blank","noopener,noreferrer");
+    if(catalog.shared)window.open(botUrl,"_blank","noopener,noreferrer");
     else beginLink();
     return;
   }
-  const url="https://kroogvinyl.ru/"+(catalog.linked?"":"#link-telegram");
+  if(!catalog.shared){openPairMail();return;}
+  const url="https://kroogvinyl.ru/";
   if(tg?.openLink)tg.openLink(url);
   else window.open(url,"_blank","noopener,noreferrer");
 };
@@ -3075,8 +3306,10 @@ document.addEventListener("visibilitychange",async()=>{
   if(document.body.dataset.panel==="profile"){
     const page=await api("profile").catch(()=>null);
     if(page?.codes&&document.body.dataset.panel==="profile"){
-      syncLinkState(page.linked);
+      if(page.shared!==undefined&&page.shared!==catalog.shared){await showProfile(false);return;}
+      syncLinkState(page.linked,page.shared);
       renderProfileCodes(page.codes);
+      renderDrafts();
     }
   }else if(document.body.dataset.panel==="shop"&&!$("checkoutStep").hidden)await refreshOffers();
 });
@@ -3089,6 +3322,16 @@ function syncLogin(){
   $("contact").disabled=guest;
   $("orderLogin").hidden=false;
   $("orderLogin").textContent=guest?"Войти по почте":"Подтвердить другую почту";
+}
+function openPairMail(){
+  if(website||$("mailDialog").open||catalog.shared)return;
+  $("mailDialog").returnValue="";$("verification").hidden=false;
+  $("mailTitle").textContent="Привязать Telegram к сайту";
+  $("mailIntro").textContent="Укажите почту для входа на сайт. После подтверждения заказы, черновики с файлами и промокоды будут видны в обоих профилях. Лимит резерва станет общим.";
+  $("mailPrivacy").textContent="Код придёт на почту. Введите его здесь, без перехода на сайт.";
+  $("verifyCode").textContent="Подтвердить привязку";
+  $("mailDialog").showModal();
+  ($("checkCode").hidden?$("loginEmail"):$("mailCode")).focus();
 }
 function openMail(){
   if(!website || $("mailDialog").open)return;
@@ -3151,7 +3394,7 @@ $("pairCopy").onclick=()=>copyCode($("pairCopy"),$("pairValue").value,$("pairVal
 $("pairValue").onclick=()=> $("pairValue").select();
 $("pairButton").onclick=async()=>{
   try{
-    const r=await api("pair",{code:$("pairCode").value});
+    const r=await api("pair",{code:$("pairCode").value,sharing:true});
     if(website){
       $("pairCode").value="";
       $("pairStatus").textContent="Аккаунты связаны.";
@@ -3173,7 +3416,7 @@ $("sendCode").onclick=async()=>{
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   const address=mailAddress(),answer=$("captchaInput").value.trim();
   try{
-    const result=await api("email/send",{contact:address,answer});
+    const result=await api(website?"email/send":"link-email/send",{contact:address,answer});
     $("captchaBox").hidden=!result.challenge;
     $("captchaInput").value="";
     if(result.challenge){
@@ -3193,13 +3436,21 @@ $("sendCode").onclick=async()=>{
 $("verifyCode").onclick=async()=>{
   $("loginEmail").readOnly=true;$("verifyCode").disabled=$("sendCode").disabled=true;
   try{
-    await api("email/check",{contact:$("loginEmail").value,code:$("mailCode").value.trim()});
+    const proof={contact:$("loginEmail").value,code:$("mailCode").value.trim()};
+    if(!website){
+      await api("link-email/check",proof);
+      lastMailSent="";$("loginEmail").value="";$("loginEmail").oninput();
+      $("mailDialog").close("verified");
+      linkedWallet(await api("promo-codes"));
+      return;
+    }
+    await api("email/check",proof);
     resetPromo();
     await load();
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     lastMailSent="";$("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
     if(incomingPromo)await acceptIncomingPromo();
-    if(wantsLink){wantsLink=false;if(catalog.linked)await showProfile(false);else beginLink();}
+    if(wantsLink){wantsLink=false;if(catalog.shared)await showProfile(false);else beginLink();}
     if(restockBusy)return;
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
@@ -3225,7 +3476,7 @@ async function start(){
     await load();
     if(wantsLink){
       if(!catalog.email_verified)openMail();
-      else if(catalog.linked){wantsLink=false;await showProfile(false);}
+      else if(catalog.shared){wantsLink=false;await showProfile(false);}
       else beginLink();
       return;
     }
@@ -3238,6 +3489,10 @@ async function start(){
         openMail();
       }
       return;
+    }
+    if(!website&&params.get("linkEmail")==="1"){
+      params.delete("linkEmail");history.replaceState(null,"",location.pathname+(params.size?"?"+params:"")+location.hash);
+      await showProfile(false);openPairMail();return;
     }
     if(website && params.get("profile")==="orders"){await showProfile(true);return;}
     if(website && params.get("profile")==="guest"){

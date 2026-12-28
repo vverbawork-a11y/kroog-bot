@@ -31,6 +31,20 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(approve.call_args.args[1:],(token,43,"buyer"))
             self.assertIn("Завершить привязку",msg.edit_text.call_args.args[0])
 
+    async def test_link_from_chat_only_replies_to_the_private_owner(self):
+        from types import SimpleNamespace
+        msg=SimpleNamespace(chat=SimpleNamespace(type="group",id=43),
+            from_user=SimpleNamespace(id=43),answer=AsyncMock())
+        with patch.object(main,"MINIAPP_URL","https://example.org"), \
+                patch("main.database.get_connection"), patch("main.account_links.shared",return_value=None), \
+                patch("main.verification.issue_pair_code",return_value="test-code") as issue:
+            await main.link_from_chat(msg)
+            msg.answer.assert_not_awaited()
+            msg.chat.type="private"
+            await main.link_from_chat(msg)
+            self.assertEqual(issue.call_args.args[1:],(43,True))
+            self.assertIn("test-code",msg.answer.call_args.args[0])
+
     def test_proxy_only_applies_to_telegram_session(self):
         with patch.dict("os.environ", {"TELEGRAM_PROXY": "socks5://example.com:1080"}), \
                 patch.object(main, "AiohttpSession") as session:

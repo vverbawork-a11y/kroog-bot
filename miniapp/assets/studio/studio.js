@@ -510,7 +510,8 @@ $('#tracks').onchange=async e=>{
 };
 // Keep the manual draft separate from automatic recovery.
 const local=$('#local');
-function storage(op,val,key='last'){
+function manualKey(){return autoKey?'manual:'+autoKey:'last'}
+function storage(op,val,key=manualKey()){
  return new Promise((ok,fail)=>{
   const req=indexedDB.open('KroogPreview',1);
   req.onupgradeneeded=()=>req.result.createObjectStore('projects');
@@ -529,7 +530,8 @@ async function draftStatus(){
  if(auto)$('#autoDate').textContent='Автосохранение — '+new Date(auto.date).toLocaleString('ru-RU');
  $('#saved').textContent=saved?(names[saved.idx]||'Цвет недоступен')+' — '+new Date(saved.date).toLocaleString('ru-RU'):'Нет ручного черновика';
  $('#restore').hidden=$('#forget').hidden=!saved;
- $('#save').textContent=saved?'Обновить черновик':'Сохранить черновик'
+ $('#save').textContent=embedded?.cloudEnabled?.()?'Сохранить отдельную копию':saved?'Обновить черновик':'Сохранить черновик';
+ $('#storageHint').textContent=embedded?.cloudEnabled?.()?'Черновики с музыкой и макетами хранятся в профиле 30 дней с последнего изменения. Удалить их можно в профиле.':'Черновики с музыкой и фото сохраняются в этом браузере.'
 }
 function draftTask(action){
  return async()=>{
@@ -541,11 +543,17 @@ function draftTask(action){
 $('#draft').onclick=()=>{local.showModal();draftTask(async()=>{await flushAuto();await draftStatus()})()};
 $('#save').onclick=draftTask(async()=>{
  $('#saved').textContent='Сохраняю…';
- await storage('put',project());
- await draftStatus();$('#saved').textContent='Сохранено на этом устройстве'
+ const snapshot=project(),job=embedded?.syncDraft?.(snapshot,true);
+ const localSave=storage('put',snapshot).then(()=>true,()=>false);
+ await draftStatus();
+ try{
+  if(job&&await job)$('#saved').textContent='Копия сохранена в профиле';
+  else $('#saved').textContent=await localSave?'Сохранено на этом устройстве':'Не удалось сохранить черновик'
+ }catch(e){$('#saved').textContent=(await localSave?'Сохранено только на устройстве. ':'')+e.message}
 });
-const autoKey=embedded?.autoKey;
-let autoTimer=0,autoChain=Promise.resolve(),restoring=false;
+let autoKey=embedded?.autoKey;
+$('#profileStorage').hidden=!embedded?.cloudEnabled?.();
+let autoTimer=0,autoChain=Promise.resolve(),restoring=false,guestSnapshot=0;
 function project(){
  // Snapshot mutable arrays before the next edit, including both audio sides.
  return {date:Date.now(),idx,paper,side,kit,rpm,settings:settings.map(o=>({...o})),
@@ -561,21 +569,39 @@ function saveSoon(){
 function flushAuto(){
  if(!autoTimer)return autoChain;
  clearTimeout(autoTimer);autoTimer=0;
- const data=project();
- const writing=autoChain=autoChain.then(()=>storage('put',data,autoKey)).then(()=>{
+ const data=project(),key=autoKey;
+ if(key==="auto:web")guestSnapshot=data.date;
+ const job=embedded?.syncDraft?.(data);
+ if(job)job.catch(()=>{});
+ const writing=autoChain=autoChain.then(()=>storage('put',data,key)).then(()=>{
   if(!autoTimer&&autoChain===writing){
-   $('#saveFeedback').textContent='Сохранено на этом устройстве';
+   $('#saveFeedback').textContent=job?'Сохраняю в профиле…':'Сохранено на этом устройстве';
    markSuccess($('#saveFeedback'))
   }
   $('#autosaveNote').textContent='';embedded.resume(true)
  }).catch(()=>{$('#saveFeedback').textContent='';$('#autosaveNote').textContent='Не удалось сохранить черновик. Проверь свободное место.'});
+ if(job)job.then(async saved=>{
+  await writing;
+  if(saved&&guestSnapshot&&key!=="auto:web"){
+    try{
+      const previous=await storage('get',null,'auto:web');
+      if(previous?.date===guestSnapshot)await storage('delete',null,'auto:web');
+    }catch{}
+    guestSnapshot=0
+  }
+  if(saved&&autoChain===writing&&!autoTimer){$('#saveFeedback').textContent='Сохранено в профиле';$('#autosaveNote').textContent=''}
+ },async e=>{
+  await writing;
+  if(autoChain===writing&&!autoTimer){$('#saveFeedback').textContent='';$('#autosaveNote').textContent='Не удалось обновить профиль. '+e.message}
+ });
  return autoChain
 }
 function clearAuto(){
  if(!autoKey)return;
  clearTimeout(autoTimer);autoTimer=0;
  $('#saveFeedback').textContent='';embedded.resume(false);
- autoChain=autoChain.then(()=>storage('delete',null,autoKey)).then(()=>{
+ const key=autoKey;
+ autoChain=autoChain.then(()=>storage('delete',null,key)).then(()=>{
   $('#autosaveNote').textContent='';embedded.resume(false)
  }).catch(()=>{$('#autosaveNote').textContent='Не удалось удалить автосохранение.'});
  return autoChain
@@ -585,7 +611,7 @@ async function loadProject(key){
  restoring=true;
  try{
   await flushAuto();
-  const s=await storage('get',null,key);
+  const s=typeof key==='object'?key:await storage('get',null,key);
   if(!s)throw Error('missing');
   $('#saved').textContent='Открываю…';
   const images=[];
@@ -595,6 +621,7 @@ async function loadProject(key){
    images.push(row)
   }
   const stock=embedded?.restoreItems(s.items,s.idx);
+  embedded?.useDraft?.(s);
   clearEditingState();stopPlayback();stopTurn();
   for(let k=0;k<2;k++){
    art[k]=images[k];queues[k]=s.queues[k].slice();settings[k]=s.settings[k];positions[k]=s.positions[k]
@@ -607,7 +634,7 @@ async function loadProject(key){
   if(local.open)local.close()
  }finally{restoring=false}
 }
-$('#restore').onclick=draftTask(async()=>{await loadProject('last');saveSoon()});
+$('#restore').onclick=draftTask(async()=>{await loadProject(manualKey());saveSoon()});
 $('#loadAuto').onclick=draftTask(()=>loadProject(autoKey));
 $('#forgetAuto').onclick=draftTask(async()=>{if(confirm('Удалить автосохранение с этого устройства?')){await clearAuto();await draftStatus()}});
 if(autoKey){

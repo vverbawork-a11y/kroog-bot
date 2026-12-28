@@ -1,4 +1,4 @@
-"""One Telegram identity and one exact verified site profile share discounts only.
+"""One Telegram identity and one exact verified site profile can share their private workspace.
 A reservation key, editable contact, or single coupon link never proves identity.
 """
 from contextlib import closing
@@ -25,13 +25,25 @@ def setup(db):
         expires INTEGER NOT NULL, telegram INTEGER, handle TEXT)""")
 
 
+    # Existing links explicitly promised separate order histories. Never silently upgrade them.
+    for table in ("buyer_links","buyer_codes","telegram_link_requests"):
+        if "sharing" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN sharing INTEGER NOT NULL DEFAULT 0")
+
+
+def shared(db, uid):
+    row=db.execute("""SELECT telegram,profile_id FROM buyer_links WHERE sharing=1
+                   AND profile_id IS NOT NULL AND (telegram=? OR profile_id=?)""",(uid,uid)).fetchone()
+    return (row[1] if uid>0 else row[0]) if row else None
+
+
 def partner(db, uid):
     row = db.execute("SELECT profile_id FROM buyer_links WHERE telegram=?", (uid,)).fetchone() if uid>0 else (
         db.execute("SELECT telegram FROM buyer_links WHERE profile_id=?", (uid,)).fetchone())
     return row[0] if row else None
 
 
-def bind(db, telegram, profile, owner):
+def bind(db, telegram, profile, owner, *, sharing=False):
     """Call only within a write transaction with proof from both sides."""
     if telegram<=0 or profile>-(1<<61) or owner>-(1<<61):
         raise web.HTTPForbidden()
@@ -46,6 +58,8 @@ def bind(db, telegram, profile, owner):
     else:
         db.execute("INSERT INTO buyer_links(telegram,browser,profile_id) VALUES(?,?,?)",
                    (telegram,owner,profile))
+    if sharing:
+        db.execute("UPDATE buyer_links SET sharing=1 WHERE telegram=?",(telegram,))
     db.execute("DELETE FROM buyer_codes WHERE telegram=?", (telegram,))
     db.execute("DELETE FROM telegram_link_requests WHERE profile_id=? OR telegram=?", (profile,telegram))
 
@@ -90,18 +104,20 @@ async def website_link(request):
         if action!="status":
             db.execute("BEGIN IMMEDIATE")
         if action=="begin":
-            if partner(db,profile):
-                return web.json_response({"linked":True,"codes":profiles.active_codes(db,profile)})
+            if shared(db,profile) or (partner(db,profile) and data.get("sharing") is not True):
+                return web.json_response({"linked":True,"shared":bool(shared(db,profile)),"codes":profiles.active_codes(db,profile)})
             token=secrets.token_urlsafe(24)
             db.execute("DELETE FROM telegram_link_requests WHERE session=? OR expires<=?",(session,now))
-            db.execute("INSERT INTO telegram_link_requests(ticket,session,profile_id,expires) VALUES(?,?,?,?)",
-                       (digest(token),session,profile,now+LIFETIME))
+            db.execute("INSERT INTO telegram_link_requests(ticket,session,profile_id,expires,sharing) VALUES(?,?,?,?,?)",
+                       (digest(token),session,profile,now+LIFETIME,int(data.get("sharing") is True)))
             return web.json_response({"token":token,"number":number(token),"lifetime":LIFETIME})
         token=request.headers.get("X-Kroog-Link","")
         if not TOKEN.fullmatch(token):
             raise web.HTTPBadRequest(text="Проверьте ссылку.")
         row=db.execute("""SELECT * FROM telegram_link_requests WHERE ticket=? AND session=?
                        AND profile_id=? AND expires>?""",(digest(token),session,profile,now)).fetchone()
+        if action=="status" and shared(db,profile):
+            return web.json_response({"linked":True,"shared":True,"codes":profiles.active_codes(db,profile)})
         if not row:
             raise web.HTTPGone(text="Запрос истёк или отменён. Начните привязку заново.")
         if action=="cancel":
@@ -114,5 +130,5 @@ async def website_link(request):
             return web.json_response({"approved":True,"label":label})
         if not row["telegram"]:
             raise web.HTTPConflict(text="Сначала подтвердите привязку в Telegram.")
-        bind(db,row["telegram"],profile,request["limit_owner"])
-        return web.json_response({"linked":True,"codes":profiles.active_codes(db,profile)})
+        bind(db,row["telegram"],profile,request["limit_owner"],sharing=row["sharing"])
+        return web.json_response({"linked":True,"shared":bool(shared(db,profile)),"codes":profiles.active_codes(db,profile)})

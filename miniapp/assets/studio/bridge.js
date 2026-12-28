@@ -103,8 +103,8 @@ const studioAPI=(()=>{
   disc.paint(0);sleeve.paint(0);
   return [disc.work,sleeve.work]
  }
- function reset(){
-  clearEditingState();clearAuto();
+ function reset(remove=true){
+  clearEditingState();if(remove)clearAuto();else{clearTimeout(autoTimer);autoTimer=0;}
   stopPlayback();stopTurn();resetZoom();edit=null;
   for(let k=0;k<2;k++){art[k].fill(null);queues[k]=[];positions[k]=0;settings[k]=defaultSideSettings()}
   askLink=false;$('#musicUrl').value='';paper=0;kit=0;rpm=100/3;rotate(0);cue();refreshSpeed();ui();musicBadge()
@@ -121,7 +121,13 @@ const studioAPI=(()=>{
   else tile.querySelector('input').focus()
  }
  return {open,apply,choose,reset,availability,requestLink,pause:stopPlayback,reviewFace,reviewTracks,editSide,
-  saveSoon,flushAuto,clearAuto,resume:()=>loadProject(autoKey)};
+  saveSoon,flushAuto,clearAuto,setAccount:key=>{autoKey=key;$('#profileStorage').hidden=!embedded?.cloudEnabled?.()},
+  resume:async project=>{
+    await loadProject(project||autoKey);
+    if(project&&autoKey){
+      try{await storage('put',project,autoKey);embedded.resume(true)}catch{}
+    }
+  }};
 })();
 
 if(!embedded)window.printStudio=studioAPI;

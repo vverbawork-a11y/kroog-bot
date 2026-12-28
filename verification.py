@@ -222,7 +222,29 @@ def captcha(db, secret, session, data, now):
     return web.json_response({"challenge":base64.b64encode(output.getvalue()).decode()})
 
 
-async def challenge(request, secret, session, ip):
+def send_pair(email,code):
+    mail_message(email,"Привязка Telegram к сайту Круга",
+                 f"Код привязки — {code}. Введите его только в Mini App «Круга», если сами начали привязку. "
+                 "Промокоды, заказы и черновики станут видны в обоих профилях. Никому не передавайте код. "
+                 "Если вы не запрашивали привязку, проигнорируйте письмо. Код действует 10 минут.")
+
+
+pair_gate=SendGate()
+
+
+async def pair_email(request):
+    import shop
+    uid=shop.identity(request)["id"]
+    secret=os.environ.get("KROOG_WEB_SECRET","").encode()
+    if uid<=0 or "web_guest" in request or len(secret)<32:
+        raise web.HTTPForbidden(text="Откройте Mini App через Telegram.")
+    if request.path.endswith("/send") and not pair_gate.admit():
+        raise web.HTTPTooManyRequests(text="Повторите через минуту.")
+    # Website sessions are negative. Only signed Telegram identities use this namespace.
+    return await challenge(request,secret,uid,client_key(request,secret),linking=True)
+
+
+async def challenge(request, secret, session, ip, *, linking=False):
     import shop
     from website import contact
     data=await shop.payload(request)
@@ -232,7 +254,7 @@ async def challenge(request, secret, session, ip):
     now=int(time.time())
     def proof(value):
         return digest(secret,f"{session}:{key}:{value}")
-    if request.path=="/api/email/check":
+    if request.path.endswith("/check"):
         shop.limit_requests(ip,"email-check",30,600)
         supplied=str(data.get("code",""))
         with closing(database.get_connection()) as db,db:
@@ -248,6 +270,11 @@ async def challenge(request, secret, session, ip):
                 db.execute("UPDATE web_challenges SET tries=tries+1 WHERE session=?",(session,))
         if not valid:
             raise web.HTTPBadRequest(text="Неверный код.")
+        if linking:
+            with closing(database.get_connection()) as db,db:
+                db.execute("BEGIN IMMEDIATE")
+                account_links.bind(db,session,email_user_id(key),buyer,sharing=True)
+            return web.json_response({"ok":True,"shared":True})
         response=web.json_response({"ok":True})
         body=f"{now+2592000}.{buyer}.{key}"
         response.set_cookie("__Host-buyer",body+"."+proof(body),secure=True,httponly=True,
@@ -281,7 +308,7 @@ async def challenge(request, secret, session, ip):
         db.execute("INSERT INTO web_code_sends(sent_at) VALUES(?)", (timestamp,))
         db.execute("INSERT OR REPLACE INTO web_challenges VALUES(?,?,?,?,0)",(session,key,proof(code),now+600))
     try:
-        await asyncio.to_thread(send,email,code)
+        await asyncio.to_thread(send_pair if linking else send,email,code)
     except smtplib.SMTPAuthenticationError:
         # A rejected sender login cannot have delivered the code. Keep the
         # IP and global abuse limits, but allow this buyer to retry immediately.
@@ -312,6 +339,15 @@ def verified(request,secret,session):
     return email_user_id(key)
 
 
+def issue_pair_code(db,uid,sharing):
+    now=int(time.time())
+    db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
+    code=secrets.token_hex(6)
+    db.execute("INSERT OR REPLACE INTO buyer_codes(digest,telegram,until_ts,sharing) VALUES(?,?,?,?)",
+               (hashlib.sha256(code.encode()).hexdigest(),uid,now+600,int(sharing)))
+    return code
+
+
 async def pair(request):
     import shop
     uid=shop.identity(request)["id"]
@@ -321,16 +357,14 @@ async def pair(request):
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
         if uid>0:
-            code=secrets.token_hex(6)
-            db.execute("INSERT OR REPLACE INTO buyer_codes VALUES(?,?,?)",
-                       (hashlib.sha256(code.encode()).hexdigest(),uid,now+600))
+            code=issue_pair_code(db,uid,data.get("sharing") is True)
             return web.json_response({"code":code})
         owner=request.get("limit_owner")
         if owner is None:
             raise web.HTTPForbidden(text="Сначала подтвердите почту.")
         hashed=hashlib.sha256(str(data.get("code","")).strip().lower().encode()).hexdigest()
-        row=db.execute("SELECT telegram FROM buyer_codes WHERE digest=?",(hashed,)).fetchone()
+        row=db.execute("SELECT telegram,sharing FROM buyer_codes WHERE digest=?",(hashed,)).fetchone()
         if not row:
             raise web.HTTPBadRequest(text="Код не найден или истёк.")
-        account_links.bind(db,row[0],uid,owner)
+        account_links.bind(db,row[0],uid,owner,sharing=bool(row[1] and data.get("sharing") is True))
     return web.json_response({"ok":True})

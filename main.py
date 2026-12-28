@@ -13,6 +13,7 @@ from aiohttp import web
 from aiogram.types import MenuButtonWebApp, WebAppInfo
 import shop
 import account_links
+import verification
 import promo_recipients
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -63,7 +64,7 @@ async def start_handler(message: Message) -> None:
                 f"Привязать Telegram к kroogvinyl.ru? Запрос № {account_links.number(token)}.\n\n"
                 "Подтвердите, только если сами начали привязку и видите тот же номер на сайте. "
                 "На сайте появится ваше имя в Telegram для сверки. "
-                "Промокоды и лимит резерва станут общими. История заказов останется раздельной.",
+                "В обоих профилях будут видны заказы, черновики с файлами и промокоды. Лимит резерва станет общим. Не подтверждайте чужие запросы.",
                 reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
                     InlineKeyboardButton(text="Подтвердить привязку",callback_data="link:"+token)
                 ]]))
@@ -115,6 +116,27 @@ async def tech_handler(callback: CallbackQuery) -> None:
     await callback.answer()
 
 
+@dp.message(Command("link"))
+async def link_from_chat(message: Message) -> None:
+    """Fallback if the Mini App or the site cannot be opened on this connection."""
+    if not MINIAPP_URL or not message.from_user or message.chat.type!="private" or message.chat.id!=message.from_user.id:
+        return
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        already=bool(account_links.shared(db,message.from_user.id))
+        if not already:
+            code=verification.issue_pair_code(db,message.from_user.id,True)
+    if already:
+        await message.answer("Telegram уже привязан. Войдите на сайт с подтверждённой почтой.")
+        return
+    await message.answer(
+        "Код привязки к kroogvinyl.ru на 10 минут\n"
+        f"<code>{code}</code>\n\n"
+        "Скопируйте его. На сайте откройте «Мой профиль» → «Привязать по одноразовому коду». "
+        "Введите код только в своём профиле. В обоих профилях будут видны заказы, черновики с файлами "
+        "и промокоды. Никому не передавайте этот код.")
+
+
 @dp.message(Command("id"))
 async def id_handler(message: Message) -> None:
     """Показывает Telegram ID — нужно, чтобы вписать ADMIN_ID в config.py."""
@@ -132,6 +154,7 @@ async def setup_bot_profile(bot: Bot) -> None:
     # сюда НЕ добавляем — чтобы клиенты их не видели (они и так работают).
     await bot.set_my_commands([
         BotCommand(command="start", description="Как заказать пластинку"),
+        BotCommand(command="link", description="Код для привязки к сайту"),
     ])
     # Короткое описание — в профиле бота
     await bot.set_my_short_description(

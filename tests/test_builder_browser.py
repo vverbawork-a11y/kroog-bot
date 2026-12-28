@@ -424,7 +424,7 @@ window.fetch=async(url,args)=>{
    else return Response.json({approved,label:"@buyer"});
  }
  if(linked)codes.push({code:"PERSONAL",percent:30,personal:true});
- if(url==="/api/promo-codes"||url==="/api/telegram-link")return Response.json({codes,linked});
+ if(url==="/api/promo-codes"||url==="/api/telegram-link")return Response.json({codes,linked,shared:linked});
  if(url==="/api/quote")return Response.json({total:JSON.parse(args.body).promo_code==="PERSONAL"?3500:5000,reserve_hours:24});
  return rawFetch(url,args);
 };
