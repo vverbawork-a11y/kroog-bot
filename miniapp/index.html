@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-28-108">
+<meta name="kroog-release" content="2026-12-28-109">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=108">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=109">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=108"></script>
+<script defer src="/assets/shop.js?v=109"></script>
 <script async src="/assets/ambient.js?v=105" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -126,7 +126,11 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <div id="shippingChoice" hidden>
 <h2>Получение заказа</h2>
-<div id="buyerMap"></div><p id="buyerAddress" role="status"></p><p id="cdekEstimate" class="checkout-note" role="status"></p><button id="clearPoint" type="button" class="text-back" aria-pressed="false">Самовывоз по договорённости</button>
+<div id="receiptMethods">
+<div id="buyerMap"></div>
+<button id="clearPoint" type="button" aria-pressed="false"><span id="pickupLabel">Самовывоз по договорённости</span><span class="cancel-pickup">Отменить</span></button>
+</div>
+<p id="buyerAddress" role="status"></p><p id="cdekEstimate" class="checkout-note" role="status"></p>
 <label hidden>Получение заказа<select id="shippingMode">
 <option value="cdek">СДЭК · оплата вместе с заказом</option>
 <option value="pickup">Самовывоз по договорённости</option>
@@ -214,6 +218,10 @@ window.kroogTimer=setTimeout(()=>{
 <details><summary><h2>Как вы делаете пластинки?</h2></summary>
 <p>Каждую пластинку мы нарезаем по отдельности. Пока играет музыка, алмазный резец прорезает звуковую дорожку на заготовке. Эта технология называется <strong>Lathe Cut (прямой рез)</strong>.</p>
 <p>Для этого не нужна матрица, поэтому можно заказать даже один экземпляр.</p>
+</details></article>
+<article class="faq-item">
+<details><summary><h2>Можете ли вы помочь с поиском музыки?</h2></summary>
+<p>Нет, музыку вы берёте из своих источников и присылаете нам. Мы работаем только с вашими записями и сохраняем порядок треков, который вы задали для каждой стороны в конструкторе.</p>
 </details></article>
 <article class="faq-item">
 <details><summary><h2>Как будет звучать моя запись?</h2></summary>

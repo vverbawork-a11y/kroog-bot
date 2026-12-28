@@ -398,8 +398,10 @@ function goToProblem(){
   let target=$(issue[1]);
   if(target===$("orderLogin")){openMail();return true}
   if(target===$("buyerMap")){
-    const toggle=target.querySelector(".openMap");
-    if(toggle?.nextElementSibling?.hidden)toggle.click();
+    const toggle=target.querySelector(".openMap"),panel=toggle?.nextElementSibling;
+    // Keep both methods visible unless the customer needs to retry a delivery quote.
+    const showMap=Boolean(ozSelection);
+    if(panel&&(!panel.hidden)!==showMap)toggle.click();
     target=toggle||$("clearPoint");
   }
   target.scrollIntoView({block:"center",behavior:"instant"});
@@ -424,9 +426,10 @@ function shippingChoice(point=null){
   ozSelection=point;
   estimateCdek();
   $("clearPoint").setAttribute("aria-pressed",String(usingPickup()));
-  $("clearPoint").textContent=usingPickup()?"Отменить самовывоз":"Самовывоз по договорённости";
-  $("buyerAddress").textContent=point?[(needsRecipient()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):usingPickup()?"Самовывоз · бесплатно":"";
-  if(point||usingPickup())acknowledge($("buyerAddress"));
+  $("pickupLabel").textContent=usingPickup()?"Самовывоз · бесплатно":"Самовывоз по договорённости";
+  $("buyerAddress").textContent=point?[(needsRecipient()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):"";
+  if(point)acknowledge($("buyerAddress"));
+  if(usingPickup())acknowledge($("clearPoint"));
   $("buyerPermit").checked=false;
   $("buyerName").value=$("buyerPhone").value="";
   $("buyerOzon").hidden=!needsRecipient();
@@ -443,6 +446,7 @@ function shippingChoice(point=null){
       shippingChoice(p);
     }}});
   }
+  refreshCheckout();
 }
 function resetShipping(){
   buyerMap?.close();buyerMap=null;ozSelection=null;
@@ -1056,7 +1060,7 @@ const orderGuide=(()=>{
     return [
       [guest?$("orderLogin"):$("contact"),"Контакты",guest?"Подтверди почту кодом из письма.":website?"Проверь почту для связи и счёта.":"Проверь свой @username в Telegram, чтобы мы могли связаться с тобой."],
       [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Если есть код, введи его и нажми «Применить». Иначе иди дальше."],
-      [guest?$("orderLogin"):$("buyerMap").querySelector(".openMap"),"Получение заказа",guest?"Подтверди почту, чтобы открыть карту.":"Выбери пункт на карте или найди его по адресу. Стоимость доставки войдёт в итог заказа."],
+      [guest?$("orderLogin"):$("receiptMethods"),"Получение заказа",guest?"Подтверди почту, чтобы выбрать способ получения.":"Выбери пункт на карте или самовывоз по договорённости. Стоимость доставки войдёт в итог заказа."],
       ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
       [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К конструктору»."],
       [$("orderConsent").parentElement,"Условия заказа","Прочти условия и подтверди согласие, если всё подходит."],

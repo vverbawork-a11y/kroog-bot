@@ -167,10 +167,14 @@ class KROOGStorefrontTests(unittest.TestCase):
         self.assertIn('id="faqNav"', HTML)
         self.assertIn('id="faq"', HTML)
         self.assertIn('id="faqManagerLink"', HTML)
-        self.assertEqual(HTML.count('class="faq-item"'), 9)
+        self.assertEqual(HTML.count('class="faq-item"'), 10)
         faq = HTML.split('<section id="faq"', 1)[1].split('</section>', 1)[0]
         self.assertIn('<h2>Как мастерская использует данные?</h2>', faq)
-        self.assertEqual(faq.count('<details><summary>'), 9)
+        self.assertEqual(faq.count('<details><summary>'), 10)
+        music = faq.split('<article class="faq-item"')[2].split('</article>', 1)[0]
+        self.assertIn('Можете ли вы помочь с поиском музыки?', music)
+        self.assertIn('из своих источников', music)
+        self.assertIn('порядок треков, который вы задали для каждой стороны в конструкторе', music)
         self.assertNotRegex(faq, r"<h2>\d+\.")
         self.assertNotIn('Как мастерская использует данные', HTML.split('<section id="faq"', 1)[0])
         self.assertIn('id="orderConsent"', HTML)

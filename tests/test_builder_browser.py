@@ -167,6 +167,13 @@ window.addEventListener('load',async()=>{
   check(el('total').textContent===money(13250.37),'CDEK not added');
   el('clearPoint').click();
   check(usingPickup()&&!buyerRate&&el('total').textContent===money(13000),'stale shipping');
+  const pickup=el('clearPoint'),bounds=pickup.getBoundingClientRect();
+  check(bounds.height>=48&&Math.abs(bounds.width-el('shippingChoice').getBoundingClientRect().width)<1,'pickup size');
+  check(pickup.getAttribute('aria-pressed')==='true'&&pickup.innerText.includes('Отменить'),'pickup selected');
+  pickup.click();
+  check(!usingPickup()&&pickup.getAttribute('aria-pressed')==='false'&&!pickup.innerText.includes('Отменить'),'cancel pickup');
+  check(el('checkoutFix').textContent.includes('самовывоз'),'pickup prompt');
+  pickup.click();
   window.fetch=original;
   const raw=new Uint8Array(1024*1024+15);
   raw[raw.length-1]=37;
@@ -252,7 +259,9 @@ window.addEventListener('load',async()=>{
   const [telegram,email]=[...document.querySelectorAll('.faq-actions a')].map(a=>a.getBoundingClientRect());
   check(telegram.height>=44&&telegram.top===email.top&&telegram.height===email.height&&Math.abs(telegram.width-email.width)<1,'FAQ contact actions');
   const questions=el('faq').querySelectorAll('details');
-  check(questions.length===9&&!questions[0].open,'questions');
+  check(questions.length===10&&!questions[0].open,'questions');
+  questions[1].querySelector('summary').click();
+  check(questions[1].open&&questions[1].innerText.replace(/\s+/g,' ').includes('с поиском музыки')&&fits(),'music answer');
   questions[0].querySelector('summary').click();
   check(questions[0].open&&fits(),'answer width');
   el('shopNav').click();
