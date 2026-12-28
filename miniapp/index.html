@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-28-118">
+<meta name="kroog-release" content="2026-12-28-119">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,19 +49,19 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=117">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=119">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=118"></script>
+<script defer src="/assets/shop.js?v=119"></script>
 <script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
   <img class="ambient-still" fetchpriority="low" src="/assets/white-violet-bg.png" alt="">
   <video id="ambientVideo" data-src="/assets/white-violet-lines-hq.mp4" muted loop playsinline preload="none" tabindex="-1" disablepictureinpicture></video>
 </div>
-<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button type="button" class="support-open">Поддержка</button><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Работы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
+<header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button type="button" class="support-open">Поддержка</button><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Отзывы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
 <button type="button" class="action" id="refreshShop" hidden>Обновить магазин</button>
 <section id="shop">
@@ -225,15 +225,16 @@ window.kroogTimer=setTimeout(()=>{
 <label>Имя для публикации<input id="reviewName" maxlength="60" required></label>
 <div>Ваша оценка<div id="reviewStars" role="radiogroup" aria-label="Оценка"></div></div>
 <label>Ваш отзыв<textarea rows="4" id="reviewBody" maxlength="2000" aria-describedby="reviewCount" required></textarea><small id="reviewCount">0 / 2000</small></label>
-<label class="reviewUpload"><span id="reviewFileLabel">＋ Добавить фото · до 3</span><input type="file" accept="image/*" multiple id="reviewFiles"></label>
-<label class="reviewCheck"><input type="checkbox" required id="reviewConsent">Разрешаю опубликовать имя, дату отзыва, номер заказа, оценку, отзыв и фотографии в разделе «Работы».</label>
+<div id="reviewSelection"></div>
+<label class="reviewUpload"><span id="reviewFileLabel">＋ Добавить фото или видео</span><input type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm" multiple id="reviewFiles" aria-describedby="reviewLimits"></label>
+<small id="reviewLimits">До 6 файлов общим размером до 100 МБ. Одно фото — до 25 МБ.</small>
+<label class="reviewCheck"><input type="checkbox" required id="reviewConsent">Разрешаю опубликовать имя, дату отзыва, номер заказа, оценку, текст отзыва, фото и видео в разделе «Отзывы».</label>
 <button class="action" id="reviewSubmit">Отправить отзыв</button>
 </form>
 <p id="reviewNote" role="status"></p>
 </section>
 <section id="works" hidden>
-<h1>Наши работы</h1>
-<h2 class="works-text">Отзывы</h2><div id="publicReviews"></div>
+<h1><span class="works-text">Отзывы</span></h1><div id="publicReviews"></div>
 </section>
 <section id="faq" hidden aria-labelledby="faqTitle">
 <h1 id="faqTitle">FAQ</h1>
@@ -553,6 +554,11 @@ window.kroogTimer=setTimeout(()=>{
 <p>Задайте вопрос менеджеру, поделитесь идеей или сообщите об ошибке. Если вопрос по заказу, укажите его номер.</p>
 <a href="mailto:info@kroogvinyl.ru">info@kroogvinyl.ru</a>
 <a id="supportTelegram" href="https://t.me/othawords" target="_blank" rel="noopener noreferrer">Написать в Telegram</a>
+</dialog>
+<dialog id="reviewViewer" aria-label="Вложения к отзыву">
+  <div class="viewerTools"><span id="reviewPosition" aria-live="polite"></span><button type="button" id="reviewZoom" hidden>1:1</button><button type="button" id="reviewClose" aria-label="Закрыть" autofocus>×</button></div>
+  <div id="reviewStage"></div>
+  <div class="viewerTools"><button type="button" id="reviewPrevious" aria-label="Предыдущий файл">←</button><button type="button" id="reviewNext" aria-label="Следующий файл">→</button></div>
 </dialog>
 <dialog id="linkDialog" aria-labelledby="linkTitle">
 <div class="mailHeader"><h2 id="linkTitle">Привязать Telegram к сайту</h2>

@@ -41,6 +41,7 @@ import ozon_checkout
 import print_labels
 import delivery_balances
 import recovery
+import review_media
 import postal_setup
 import postal_checkout
 import aiohttp
@@ -51,7 +52,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-118"
+RELEASE = "2026-12-28-119"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -131,6 +132,10 @@ def setup():
         db.execute("""CREATE TABLE IF NOT EXISTS review_photos (
             id INTEGER PRIMARY KEY AUTOINCREMENT, order_id INTEGER NOT NULL, image BLOB NOT NULL)""")
         db.execute("CREATE INDEX IF NOT EXISTS photos_by_review ON review_photos(order_id)")
+        review_media.setup(db)
+        db.execute("""CREATE TABLE IF NOT EXISTS review_replies (
+            order_id INTEGER PRIMARY KEY, body TEXT NOT NULL, created INTEGER NOT NULL,
+            updated INTEGER NOT NULL, revision TEXT NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS shop_delivery (
             order_id INTEGER PRIMARY KEY, requested_at INTEGER NOT NULL,
             request_rev INTEGER NOT NULL DEFAULT 1, request_sent INTEGER NOT NULL DEFAULT 0,
@@ -228,7 +233,7 @@ def erase_order_personal(db, row, now, reason):
         return
     erase_materials(db,row,now,reason)
     erase_delivery(db,row,now,reason)
-    db.execute("DELETE FROM review_photos WHERE order_id=?", (row["id"],))
+    review_media.remove(db, row["id"])
     db.execute("DELETE FROM order_progress WHERE order_id=?", (row["id"],))
     db.execute("DELETE FROM label_prints WHERE ref=?", (row["id"],))
     db.execute("DELETE FROM reviews WHERE order_id=?", (row["id"],))
@@ -257,6 +262,7 @@ def sweep_privacy(now=None):
         db.execute("PRAGMA secure_delete=ON")
         db.execute("BEGIN IMMEDIATE")
         artwork.expire_uploads(now)
+        review_media.cleanup(db,now)
         drafts.cleanup(db,now)
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
         db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
@@ -422,6 +428,10 @@ async def api_security(request, handler):
                         limit_requests(user["id"], "print-export", 600)
                     elif request.path in ("/api/drafts/save","/api/drafts/remove"):
                         limit_requests(user["id"],"draft-writes",150)
+                    elif request.path.startswith("/api/review-upload/"):
+                        if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
+                            raise web.HTTPUnsupportedMediaType()
+                        limit_requests(user["id"], "review-media", 400, 600)
                     elif request.path == "/api/drafts/file":
                         if request.content_type != "application/octet-stream" or request.headers.get("Content-Encoding"):
                             raise web.HTTPUnsupportedMediaType()
@@ -449,7 +459,7 @@ async def api_security(request, handler):
                             limit = 4096
                         if request.path in ("/api/drafts/save","/api/drafts/remove"):
                             limit = 128*1024
-                        if request.path in ("/api/order-upload", "/api/print-export","/api/drafts/file"):
+                        if request.path in ("/api/order-upload", "/api/print-export","/api/drafts/file") or request.path.startswith("/api/review-upload/"):
                             limit = artwork.MAX_CHUNK + 1
                         if request.path == "/api/orders" and request.content_type == "application/json":
                             limit = artwork.MAX_PAYLOAD + artwork.MAX_MANIFEST + artwork.NOTE_BYTES
@@ -1141,8 +1151,8 @@ async def hide_order(request):
 
 def reviewed(db, uid):
     return db.execute("""SELECT 1 FROM reviews r JOIN shop_orders o ON o.id=r.order_id
-        WHERE o.user_id=? AND o.id>? AND r.submitted IS NOT NULL LIMIT 1""",
-        (uid,numbering.offset(db))).fetchone() is not None
+        WHERE o.user_id IN (?,?) AND o.id>? AND r.submitted IS NOT NULL LIMIT 1""",
+        (uid,account_links.shared(db,uid),numbering.offset(db))).fetchone() is not None
 
 
 async def complete_order(request):
@@ -1162,7 +1172,7 @@ async def complete_order(request):
                 shipment=ozon_checkout.record(db,row["id"])
                 if not shipment or not shipment["order_number"] or any(p["status"]!="delivered" for p in json.loads(shipment["packages"])):
                     raise web.HTTPConflict(text="Дождитесь получения всех отправлений и обновите статус доставки.")
-            if row["user_id"] > 0 and not reviewed(db,row["user_id"]):
+            if (row["user_id"] > 0 or row["user_id"] <= -(1<<61)) and not reviewed(db,row["user_id"]):
                 db.execute("INSERT OR IGNORE INTO reviews(order_id,state) VALUES(?,'invited')", (row["id"],))
             db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
     return web.json_response({"ok":True})
@@ -1490,7 +1500,14 @@ async def my_profile(request):
             profiles.save(db,user["id"],data)
         promo_recipients.remember_launch(db,request,user)
         page=profiles.read(db,user,int(before))
+        already_reviewed=reviewed(db,user["id"])
         for o in page["orders"]:
+            if o.get("review")=="invited" and already_reviewed:
+                o["review"]=None
+            if o.get("review")=="published":
+                reply=db.execute("SELECT body,created FROM review_replies WHERE order_id=?",(o["id"],)).fetchone()
+                if reply:
+                    o["reply"]=dict(reply)
             # The other channel can display the order, never its private billing or address forms.
             if o["external"]:
                 continue
@@ -1584,15 +1601,20 @@ def review_images(images):
 
 
 def review_order(db, request):
+    uid = identity(request)["id"]
     row = db.execute("""SELECT o.id, o.created_at, r.state FROM live_orders o
-        JOIN reviews r ON r.order_id=o.id WHERE o.id=? AND o.user_id=?
+        JOIN reviews r ON r.order_id=o.id WHERE o.id=? AND o.user_id IN (?,?)
         AND o.completed_at IS NOT NULL AND o.cancelled=0 AND o.personal_erased_at IS NULL""",
-        (request.match_info["id"], identity(request)["id"])).fetchone()
-    if row and row["state"]=="invited" and reviewed(db,identity(request)["id"]):
+        (request.match_info["id"],uid,account_links.shared(db,uid))).fetchone()
+    if row and row["state"]=="invited" and reviewed(db,uid):
         raise web.HTTPConflict(text="Вы уже оставили отзыв.")
     if not row:
         raise web.HTTPNotFound(text="Отзыв доступен автору выполненного заказа.")
     return row
+
+
+async def review_upload(request):
+    return await review_media.upload(request, review_order)
 
 
 async def review_form(request):
@@ -1600,7 +1622,8 @@ async def review_form(request):
         row = review_order(db, request)
         user = identity(request)
         saved = db.execute("SELECT name FROM customer_profiles WHERE user_id=?", (user["id"],)).fetchone()
-        row = dict(row, default_name=saved[0] if saved and saved[0] else user.get("first_name","")[:60])
+        fallback = user.get("first_name","")[:60] if user["id"]>0 else ""
+        row = dict(row, default_name=saved[0] if saved and saved[0] else fallback)
     if request.method == "GET" or row["state"] != "invited":
         return web.json_response(dict(row))
     data = await payload(request)
@@ -1609,6 +1632,9 @@ async def review_form(request):
         raise web.HTTPBadRequest(text=f"Укажите имя и напишите отзыв до {REVIEW_BODY_LIMIT} символов.")
     if type(rating) is not int or rating not in range(1, 6) or data.get("publish") is not True:
         raise web.HTTPBadRequest(text="Выберите оценку и подтвердите согласие на публикацию.")
+    media = review_media.keys(data.get("media", []))
+    if media and data.get("photos"):
+        raise web.HTTPBadRequest()
     photos = await asyncio.to_thread(review_images, data.get("photos", []))
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -1617,10 +1643,14 @@ async def review_form(request):
             db.execute("""UPDATE reviews SET name=?,body=?,rating=?,submitted=?,state='pending',
                 sent=0,attempt=0 WHERE order_id=?""", (name.strip(), body.strip(), rating, int(time.time()), row["id"]))
             db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN
-                (SELECT id FROM live_orders WHERE user_id=?)""",(user["id"],))
+                (SELECT id FROM live_orders WHERE user_id IN (?,?))""",
+                       (user["id"], account_links.shared(db,user["id"])))
+            review_media.attach(db, row["id"], media)
             db.executemany("INSERT INTO review_photos(order_id,image) VALUES(?,?)",
                            [(row["id"], photo) for photo in photos])
-        return web.json_response(dict(review_order(db, request)))
+        response = dict(review_order(db, request))
+    review_media.discard(row["id"])
+    return web.json_response(response)
 
 
 async def review_list(request):
@@ -1638,8 +1668,12 @@ async def review_list(request):
             ORDER BY order_id DESC LIMIT 20""", (state, before, focus, focus)).fetchall()
         items = []
         for row in rows:
-            ids = [x[0] for x in db.execute("SELECT id FROM review_photos WHERE order_id=? ORDER BY id", (row["order_id"],))]
-            item = dict(row, photos=ids, number=row["order_id"]-numbering.offset(db))
+            media = [dict(x) for x in db.execute("SELECT id,kind FROM review_photos WHERE order_id=? ORDER BY id",
+                                                  (row["order_id"],))]
+            reply = db.execute("SELECT body,created,updated,revision FROM review_replies WHERE order_id=?",
+                               (row["order_id"],)).fetchone()
+            item = dict(row, photos=[x["id"] for x in media if x["kind"]=="photo"], media=media,
+                        reply=dict(reply) if reply else None, number=row["order_id"]-numbering.offset(db))
             if not pending:
                 item.pop("order_id")
             items.append(item)
@@ -1647,12 +1681,54 @@ async def review_list(request):
 
 
 async def review_photo(request):
+    # A native video player cannot supply Telegram headers. The public route
+    # only serves approved material, including for Range/HEAD requests.
+    public = request.path.startswith("/review-media/")
     with closing(database.get_connection()) as db:
-        row = db.execute("""SELECT image,state FROM review_photos JOIN reviews USING(order_id)
+        row = db.execute("""SELECT image,filename,kind,state FROM review_photos JOIN reviews USING(order_id)
             WHERE order_id IN (SELECT id FROM live_orders) AND id=?""", (request.match_info["id"],)).fetchone()
-        if not row or (row["state"] != "published" and not is_manager(request)):
-            raise web.HTTPNotFound()
-        return web.Response(body=row["image"], content_type="image/jpeg")
+    if not row or (row["state"]!="published" and
+                   (public or row["state"]!="pending" or not is_manager(request))):
+        raise web.HTTPNotFound()
+    headers = {"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}
+    if request.query.get("thumb")=="1":
+        if row["filename"]:
+            image = row["image"]
+        else:
+            import io
+            image = await asyncio.to_thread(review_media.thumbnail, io.BytesIO(row["image"]))
+        return web.Response(body=image, content_type="image/jpeg", headers=headers)
+    if row["filename"]:
+        headers["Content-Type"] = "video/mp4" if row["kind"]=="video" else "image/jpeg"
+        return web.FileResponse(review_media.root()/row["filename"], headers=headers)
+    return web.Response(body=row["image"], content_type="image/jpeg", headers=headers)
+
+
+async def reply_review(request):
+    admin(request)
+    ref = request.match_info["id"]
+    data = await payload(request)
+    delete = data.get("delete") is True
+    body = data.get("body")
+    if not delete and (not isinstance(body,str) or not 1<=len(body.strip())<=REVIEW_BODY_LIMIT):
+        raise web.HTTPBadRequest(text=f"Напишите ответ до {REVIEW_BODY_LIMIT} символов.")
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("""SELECT 1 FROM reviews r JOIN live_orders o ON o.id=r.order_id
+                             WHERE r.order_id=? AND r.state='published'""", (ref,)).fetchone():
+            raise web.HTTPConflict(text="Отзыв недоступен.")
+        previous = db.execute("SELECT created,revision FROM review_replies WHERE order_id=?", (ref,)).fetchone()
+        if data.get("revision") != (previous["revision"] if previous else None) or (delete and not previous):
+            raise web.HTTPConflict(text="Ответ уже изменился. Откройте раздел «Отзывы» заново.")
+        if delete:
+            db.execute("DELETE FROM review_replies WHERE order_id=?", (ref,))
+            return web.json_response({"reply":None})
+        now = int(time.time())
+        reply = dict(body=body.strip(), created=previous["created"] if previous else now,
+                     updated=now, revision=uuid.uuid4().hex)
+        db.execute("""INSERT OR REPLACE INTO review_replies(order_id,body,created,updated,revision)
+                      VALUES(:ref,:body,:created,:updated,:revision)""", dict(reply,ref=ref))
+    return web.json_response({"reply":reply})
 
 
 async def moderate_review(request):
@@ -1665,7 +1741,7 @@ async def moderate_review(request):
             if not db.execute("""UPDATE reviews SET state='deleted',name=NULL,body=NULL,rating=NULL,sent=1
                 WHERE order_id=? AND state='published' AND order_id IN (SELECT id FROM live_orders)""",(ref,)).rowcount:
                 raise web.HTTPConflict(text="Отзыв уже недоступен.")
-            db.execute("DELETE FROM review_photos WHERE order_id=?",(ref,))
+            review_media.remove(db, ref)
         return web.json_response({"ok": True})
     if decision not in ("published", "rejected"):
         raise web.HTTPBadRequest()
@@ -1673,16 +1749,21 @@ async def moderate_review(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT r.state,o.user_id FROM reviews r JOIN live_orders o
-            ON o.id=r.order_id WHERE r.order_id=? AND o.user_id>0""", (ref,)).fetchone()
+            ON o.id=r.order_id WHERE r.order_id=? AND (o.user_id>0 OR o.user_id<=-2305843009213693952)""", (ref,)).fetchone()
         if not row or row["state"] not in ("pending", decision):
             raise web.HTTPConflict(text="Отзыв недоступен.")
         if row["state"] == "pending":
             if decision == "published":
                 code = "KROOG-" + uuid.uuid4().hex[:14].upper()
-                promo = promotions.create(db, dict(code=code, percent=5, user_id=row["user_id"], max_uses=1))
+                reward = dict(code=code, percent=5, max_uses=1)
+                if row["user_id"]>0:
+                    promo = promotions.create(db, dict(reward,user_id=row["user_id"]))
+                else:
+                    recipient = promo_recipients.Recipient(row["user_id"],"Отзыв · сайт","Профиль на сайте")
+                    promo = promotions.create(db,reward,recipient=recipient)
                 db.execute("UPDATE reviews SET state='published',promo_id=?,sent=0,attempt=0 WHERE order_id=?", (promo, ref))
             else:
-                db.execute("DELETE FROM review_photos WHERE order_id=?", (ref,))
+                review_media.remove(db, ref)
                 db.execute("UPDATE reviews SET state='rejected',name=NULL,body=NULL,sent=1 WHERE order_id=?", (ref,))
     return web.json_response({"ok": True})
 
@@ -1694,7 +1775,8 @@ async def review_notifications(bot):
     with closing(database.get_connection()) as db:
         rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code,o.display_no FROM reviews r
             JOIN live_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
-            WHERE r.sent=0 AND r.attempt<=? AND o.user_id>0 AND o.cancelled=0
+            WHERE r.sent=0 AND r.attempt<=? AND o.cancelled=0
+            AND (o.user_id>0 OR (r.state='pending' AND o.user_id<=-2305843009213693952))
             AND (r.state!='published' OR (p.active=1 AND p.expires_at>?))
             ORDER BY r.attempt,r.order_id LIMIT 20""", (now-300,now)).fetchall()
     for row in rows:
@@ -1892,6 +1974,9 @@ def application(bot=None, *, website=None):
     app.router.add_post(r"/api/orders/{id:\d+}/pickup", set_pickup)
     app.router.add_post(r"/api/orders/{id:\d+}/hide", hide_order)
     app.router.add_get("/api/reviews", review_list)
+    app.router.add_post(r"/api/review-upload/{id:\d+}", review_upload)
+    app.router.add_post(r"/api/reviews/{id:\d+}/reply", reply_review)
+    app.router.add_get(r"/review-media/{id:\d+}", review_photo)
     app.router.add_get(r"/api/reviews/{id:\d+}", review_form)
     app.router.add_post(r"/api/reviews/{id:\d+}", review_form)
     app.router.add_post(r"/api/reviews/{id:\d+}/moderate", moderate_review)

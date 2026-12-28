@@ -111,6 +111,11 @@ def check_db(folder):
         tables={r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         if not {"shop_orders","colors","finance_expenses","label_prints","shop_inquiries"}<=tables:
             raise ValueError("Incomplete database")
+        if "review_photos" in tables and any(c[1]=="filename" for c in db.execute("PRAGMA table_info(review_photos)")):
+            for (name,) in db.execute("SELECT filename FROM review_photos WHERE filename IS NOT NULL"):
+                file = folder/"data/review-media"/name
+                if Path(name).name!=name or not file.is_file() or file.stat().st_size==0:
+                    raise ValueError("Missing review media")
         for ref,raw in db.execute("SELECT id,details FROM shop_orders"):
             for info in (json.loads(raw).get("files") or {}).values():
                 name=info["stored"]
@@ -189,6 +194,14 @@ def inventory(root, data):
             raise ValueError("Unexpected link")
         if f.is_file():
             yield f,"data/"+name
+    media=data/"review-media"
+    if media.is_symlink():
+        raise ValueError("Unexpected link")
+    for f in media.glob("*"):
+        if f.is_symlink():
+            raise ValueError("Unexpected link")
+        if f.is_file() and re.fullmatch(r"[a-f0-9]{32}[.](?:jpg|mp4)",f.name):
+            yield f,"data/review-media/"+f.name
     uploads=data/"uploads"
     if uploads.is_symlink():
         raise ValueError("Unexpected link")

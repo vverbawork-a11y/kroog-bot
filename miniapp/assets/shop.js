@@ -2776,33 +2776,194 @@ function reviewStar(){
   const img=document.createElement("img");
   img.src="/assets/review-star.svg";img.alt="";return img;
 }
-async function encodeReviewPhoto(file){
-  const image=new Image(), url=URL.createObjectURL(file);
-  try{
-    image.src=url;await image.decode();
-    const scale=Math.min(1,1440/Math.max(image.naturalWidth,image.naturalHeight));
-    const canvas=document.createElement("canvas");
-    canvas.width=Math.round(image.naturalWidth*scale);canvas.height=Math.round(image.naturalHeight*scale);
-    canvas.getContext("2d").drawImage(image,0,0,canvas.width,canvas.height);
-    const data=canvas.toDataURL("image/jpeg",0.82).split(",")[1];
-    if(!data || data.length>2800000)throw Error();
-    return data;
-  }catch{throw Error("Не удалось подготовить фото. Попробуйте другое изображение.");}
-  finally{URL.revokeObjectURL(url);}
+async function pendingMedia(id,thumb,signal){
+  const res=await fetch("/api/review-photo/"+id+(thumb?"?thumb=1":""),{
+    signal,headers:{"X-Telegram-Init-Data":tg?.initData||""}
+  });
+  if(!res.ok)throw Error();
+  return URL.createObjectURL(await res.blob());
 }
+function viewReviewMedia(files,index,pending){
+  const dialog=$("reviewViewer"),stage=$("reviewStage"),zoom=$("reviewZoom");
+  let controller,objectURL,start;
+  function clear(){
+    controller?.abort();
+    const video=stage.querySelector("video");
+    if(video){video.pause();video.removeAttribute("src");video.load();}
+    stage.replaceChildren();stage.classList.remove("zoomed");
+    if(objectURL)URL.revokeObjectURL(objectURL);
+    objectURL=null;start=null;
+  }
+  async function show(next){
+    clear();
+    index=(next+files.length)%files.length;
+    const file=files[index],video=file.kind==="video";
+    $("reviewPosition").textContent=(index+1)+" / "+files.length;
+    zoom.hidden=true;
+    const control=controller=new AbortController();
+    const fail=()=>{if(!control.signal.aborted){zoom.hidden=true;stage.textContent="Не удалось открыть файл.";}};
+    try{
+      let url=file.url||"/review-media/"+file.id;
+      if(pending){
+        stage.textContent="Загружаем…";
+        url=await pendingMedia(file.id,false,control.signal);
+        if(control.signal.aborted){URL.revokeObjectURL(url);return;}
+        objectURL=url;
+      }
+      const node=document.createElement(video?"video":"img");
+      node.onerror=fail;
+      if(video){
+        node.controls=true;node.playsInline=true;
+        node.setAttribute("aria-label","Видео к отзыву");
+      }else{
+        node.alt="Фото к отзыву";
+        zoom.textContent="1:1";
+        zoom.setAttribute("aria-label","Показать в полном размере");
+        node.onload=()=>{if(!control.signal.aborted)zoom.hidden=false;};
+        zoom.onclick=()=>{
+          const large=stage.classList.toggle("zoomed");
+          zoom.textContent=large?"Вписать":"1:1";
+          zoom.setAttribute("aria-label",large?"Вписать в экран":"Показать в полном размере");
+          stage.scrollLeft=(stage.scrollWidth-stage.clientWidth)/2;
+          stage.scrollTop=(stage.scrollHeight-stage.clientHeight)/2;
+        };
+      }
+      stage.replaceChildren(node);node.src=url;
+      if(video)node.play().catch(()=>{});
+    }catch{fail();}
+  }
+  for(const [id,direction] of [["reviewPrevious",-1],["reviewNext",1]]){
+    $(id).hidden=files.length===1;
+    $(id).onclick=()=>show(index+direction);
+  }
+  dialog.onkeydown=e=>{
+    if(e.target.tagName==="VIDEO"||stage.classList.contains("zoomed")||files.length<2)return;
+    if(e.key==="ArrowLeft"||e.key==="ArrowRight"){
+      e.preventDefault();show(index+(e.key==="ArrowLeft"?-1:1));
+    }
+  };
+  stage.ontouchstart=e=>{
+    start=e.touches.length===1&&e.target.tagName==="IMG"&&!stage.classList.contains("zoomed")?e.touches[0]:null;
+  };
+  stage.ontouchend=e=>{
+    if(!start||files.length<2)return;
+    const end=e.changedTouches[0],dx=end.clientX-start.clientX;
+    if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(end.clientY-start.clientY)*1.5)show(index+(dx<0?1:-1));
+    start=null;
+  };
+  $("reviewClose").onclick=()=>{clear();dialog.close();};
+  dialog.onclose=()=>{
+    clear();dialog.onclose=dialog.onkeydown=stage.ontouchstart=stage.ontouchend=null;
+    for(const id of ["reviewPrevious","reviewNext","reviewZoom","reviewClose"])$(id).onclick=null;
+  };
+  dialog.showModal();show(index);
+}
+function reviewGallery(parent,files,pending=false,remove=null){
+  if(!files.length)return;
+  const strip=part(parent,"div","");strip.className="reviewGallery";
+  files.forEach((file,i)=>{
+    const video=file.kind==="video",slot=part(strip,"div","");
+    const tile=button("",()=>viewReviewMedia(files,i,pending));
+    tile.className="reviewThumb"+(video?" hasVideo":"");slot.append(tile);
+    tile.setAttribute("aria-label","Открыть "+(video?"видео":"фото")+" "+(i+1)+" из "+files.length);
+    if(video&&file.url){
+      const clip=part(tile,"video","");clip.muted=true;clip.playsInline=true;
+      clip.preload="metadata";clip.src=file.url+"#t=0.1";
+    }else{
+      const image=new Image();image.alt="";tile.append(image);
+      if(pending){
+        pendingMedia(file.id,true).then(url=>{
+          image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
+        }).catch(()=>image.alt="Ошибка");
+      }else{
+        image.loading="lazy";image.src=file.url||"/review-media/"+file.id+"?thumb=1";
+      }
+    }
+    if(remove){
+      const drop=button("×",()=>remove(i));drop.className="reviewDrop";
+      drop.setAttribute("aria-label","Убрать "+(video?"видео":"фото")+" "+(i+1));slot.append(drop);
+    }
+  });
+}
+function reviewResponse(card,item,canEdit=catalog?.admin){
+  if(!canEdit&&!item.reply)return;
+  const box=part(card,"div","");box.className="reviewResponse";
+  const path="reviews/"+(item.number+Number(document.body.dataset.orderBase||0))+"/reply";
+  function draw(editing=false){
+    box.replaceChildren();
+    const reply=item.reply;
+    if(reply||editing){
+      const response=part(box,"div","");response.className="workshopReply";
+      const head=part(response,"div","");head.className="replyByline";
+      const logo=part(head,"img","");logo.alt="";logo.src="/assets/mascot-lilac.svg";
+      const label=part(head,"div","");
+      part(label,"strong","Круг");
+      part(label,"small","Ответ мастерской"+(reply?" · "+dateRU(reply.created):""));
+      if(!editing)part(response,"p",reply.body);
+      if(editing){
+        const field=part(response,"textarea","");field.rows=4;field.maxLength=2000;
+        field.setAttribute("aria-label","Ответ мастерской");field.placeholder="Ваш ответ";
+        field.value=reply?.body||"";
+        const counter=part(response,"small","");
+        const actions=part(response,"div","");actions.className="replyActions";
+        const note=part(response,"small","");note.setAttribute("role","status");
+        const cancel=button("Отмена",()=>draw());
+        const save=button(reply?"Сохранить":"Опубликовать ответ",async()=>{
+          save.disabled=cancel.disabled=field.disabled=true;note.textContent="";
+          try{item.reply=(await api(path,{body:field.value,revision:reply?.revision})).reply;draw();}
+          catch(e){note.textContent=e.message;field.disabled=save.disabled=cancel.disabled=false;}
+        });
+        field.oninput=()=>{counter.textContent=field.value.length+" / 2000";save.disabled=!field.value.trim();};
+        field.oninput();actions.append(save,cancel);field.focus();return;
+      }
+    }
+    if(!canEdit)return;
+    const actions=part(box,"div","");actions.className="replyActions";
+    const edit=button(reply?"Изменить ответ":"Ответить",()=>draw(true));
+    actions.append(edit);
+    if(reply){
+      const remove=button("Удалить ответ",async()=>{
+        if(!confirm("Удалить ответ мастерской? Сам отзыв останется."))return;
+        remove.disabled=edit.disabled=true;
+        try{await api(path,{delete:true,revision:reply.revision});item.reply=null;draw();}
+        catch(e){remove.disabled=edit.disabled=false;part(box,"small",e.message);}
+      });
+      actions.append(remove);
+    }
+  }
+  draw();
+}
+async function sendReviewFiles(id,files,note){
+  const media=files.map(x=>x.key),total=files.reduce((s,x)=>s+x.file.size,0);
+  let sent=0;
+  for(const {file,kind,key} of files){
+    for(let offset=0;offset<file.size;){
+      const blob=file.slice(offset,offset+768*1024);
+      note.textContent=kind==="video"&&offset+blob.size===file.size?"Готовим видео…":
+        "Загружаем вложения · "+Math.floor(sent*100/total)+"%";
+      const h={"X-Upload-Id":key,"X-Upload-Kind":kind,"X-Review-Files":media.join(","),
+        "X-Upload-Size":String(file.size),"X-Upload-Offset":String(offset)};
+      const result=await api("review-upload/"+id,blob,h);
+      if(result.received!==offset+blob.size)throw Error("Загрузка прервалась. Отправьте отзыв ещё раз.");
+      sent+=blob.size;offset=result.received;
+    }
+  }
+  return media;
+}
+let clearReviewFiles=()=>{};
 async function openReview(id){
   display("review");
   const form=$("reviewForm"), note=$("reviewNote"), stars=$("reviewStars");
   const body=$("reviewBody");
   const countReview=()=>{$("reviewCount").textContent=body.value.length+" / "+body.maxLength;};
   form.reset();stars.replaceChildren();countReview();
-  $("reviewFileLabel").textContent="＋ Добавить фото · до 3";form.hidden=true;note.textContent="";
+  clearReviewFiles();form.hidden=true;note.textContent="";
   const order=await api("reviews/"+id);
   $("reviewName").value=order.default_name||"";
   $("reviewOrder").textContent="Заказ №"+orderNumber(order.id)+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
   function show(state){
     form.hidden=state!=="invited";
-    note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации пришлём личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
+    note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации в профиле появится личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
   }
   show(order.state);
   if(form.hidden)return;
@@ -2813,25 +2974,52 @@ async function openReview(id){
     input.onchange=()=>Array.from(stars.children).forEach((el,j)=>el.classList.toggle("lit",j<i));
     label.append(input,reviewStar());stars.append(label);
   }
-  $("reviewFiles").onchange=e=>{
-    const n=e.target.files.length;
-    $("reviewFileLabel").textContent=n?"Выбрано фото · "+n+" из 3":"＋ Добавить фото · до 3";
+  const files=[],input=$("reviewFiles"),selection=$("reviewSelection");
+  function refresh(){
+    selection.replaceChildren();
+    reviewGallery(selection,files,false,i=>{
+      URL.revokeObjectURL(files.splice(i,1)[0].url);note.textContent="";refresh();
+    });
+    input.parentElement.hidden=files.length>=6;
+    $("reviewFileLabel").textContent=files.length?"＋ Добавить ещё · "+files.length+" из 6":"＋ Добавить фото или видео";
+  }
+  clearReviewFiles=()=>{for(const x of files)URL.revokeObjectURL(x.url);files.length=0;refresh();};
+  refresh();
+  input.onchange=()=>{
+    const batch=Array.from(input.files);input.value="";note.textContent="";
+    if(files.length+batch.length>6){note.textContent="Можно добавить до 6 фото и видео.";return;}
+    let total=files.reduce((s,x)=>s+x.file.size,0);
+    const additions=[];
+    for(const file of batch){
+      const video=/^video\/(mp4|quicktime|webm)$/i.test(file.type)||/\.(mov|mp4|webm)$/i.test(file.name);
+      if(!video&&!/^image\/(jpeg|png|webp)$/i.test(file.type)){
+        note.textContent="Выберите фото JPEG, PNG, WebP или видео MP4, MOV, WebM.";return;
+      }
+      if(!file.size){note.textContent="Файл пуст. Выберите другой.";return;}
+      if(!video&&file.size>25*1024**2){note.textContent="Размер одного фото — до 25 МБ.";return;}
+      total+=file.size;
+      if(total>100*1024**2){note.textContent="Общий размер фото и видео — до 100 МБ.";return;}
+      additions.push({key:draftId(),file,kind:video?"video":"photo"});
+    }
+    for(const item of additions)files.push({...item,url:URL.createObjectURL(item.file)});
+    refresh();
   };
   body.oninput=countReview;
   form.onsubmit=async e=>{
     e.preventDefault();
-    const submit=$("reviewSubmit");submit.disabled=true;
+    if($("reviewSubmit").disabled)return;
+    const data={name:$("reviewName").value,body:body.value,rating:Number(form.elements.rating.value),
+      publish:$("reviewConsent").checked};
+    if(!data.name.trim()||!data.body.trim()){note.textContent="Укажите имя и напишите отзыв.";return;}
+    const controls=Array.from(form.elements).filter(el=>!el.disabled&&!el.classList.contains("reviewThumb"));
+    controls.forEach(el=>el.disabled=true);
     try{
-      const files=Array.from($("reviewFiles").files);
-      if(files.length>3)throw Error("Выберите до трёх фото.");
+      data.media=await sendReviewFiles(id,files,note);
       note.textContent="Отправляем отзыв…";
-      const photos=[];
-      for(const file of files)photos.push(await encodeReviewPhoto(file));
-      const result=await api("reviews/"+id,{name:$("reviewName").value,body:body.value,
-        rating:Number(form.elements.rating.value),publish:$("reviewConsent").checked,photos});
-      show(result.state);form.reset();
+      const result=await api("reviews/"+id,data);
+      show(result.state);form.reset();clearReviewFiles();
     }catch(error){note.textContent=error.message;}
-    finally{submit.disabled=false;}
+    finally{controls.forEach(el=>el.disabled=false);}
   };
 }
 async function loadReviews(pending=false,before="",focus=""){
@@ -2851,18 +3039,11 @@ async function loadReviews(pending=false,before="",focus=""){
       score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
       for(let i=0;i<item.rating;i++)score.append(reviewStar());
       body.textContent=item.body;card.append(title,score,body);list.append(card);
-      for(const photo of item.photos){
-        const image=document.createElement("img");image.className="reviewPhoto";image.alt="Фото к отзыву";
-        card.append(image);
-        fetch("/api/review-photo/"+photo,{headers:{"X-Telegram-Init-Data":tg?.initData || ""}})
-          .then(r=>{if(!r.ok)throw Error();return r.blob();}).then(blob=>{
-            const url=URL.createObjectURL(blob);
-            image.onload=image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
-          }).catch(()=>image.alt="Фото не загрузилось");
-      }
+      reviewGallery(card,item.media||item.photos.map(id=>({id,kind:"photo"})),pending);
+      if(!pending)reviewResponse(card,item);
       if(!pending && catalog?.admin){
         const remove=button("Удалить отзыв",async()=>{
-          if(!confirm("Удалить отзыв к заказу №"+item.number+" вместе с фото? Выданный промокод сохранится."))return;
+          if(!confirm("Удалить отзыв к заказу №"+item.number+" вместе с вложениями и ответом? Выданный промокод сохранится."))return;
           remove.disabled=true;
           try{
             await api("reviews/"+(item.number+Number(document.body.dataset.orderBase||0))+"/moderate",{decision:"delete"});
@@ -2880,7 +3061,11 @@ async function loadReviews(pending=false,before="",focus=""){
           b.disabled=true;
           try{
             await api("reviews/"+item.order_id+"/moderate",{decision});
-            card.textContent=decision==="published"?"Опубликовано. Промокод создан.":"Отзыв отклонён.";
+            if(decision==="published"){
+              card.querySelectorAll(":scope > button").forEach(el=>el.remove());
+              part(card,"small","Опубликовано. Промокод создан.");
+              reviewResponse(card,item);
+            }else card.textContent="Отзыв отклонён.";
             await loadPromos();
           }catch(e){$("status").textContent=e.message;b.disabled=false;}
         };
@@ -2942,15 +3127,14 @@ function profileOrders(page){
       ...order.history.filter(x=>x.stage!=="paid"&&x.stage!=="cancelled").map(x=>[stageNames[x.stage],x.changed]),
       ["Выполнен",order.completed_at],["Отменён",order.cancelled_at]];
     for(const [label,at] of events)if(at)part(more,"small",dateRU(at)+" · "+label);
-    if(order.external){
-      if(!order.cancelled_at&&!order.completed_at||order.review==="invited"){
-        part(more,"small",website?"Управление заказом доступно в Mini App.":"Управление заказом доступно на сайте.");
-      }
-      if(order.body)part(more,"p",order.rating+"/5 · "+order.body);
-    }else if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
+    if(order.external&&!order.cancelled_at&&!order.completed_at){
+      part(more,"small",website?"Управление заказом доступно в Mini App.":"Управление заказом доступно на сайте.");
+    }
+    if(order.review==="invited")card.append(button("Оставить отзыв",()=>openReview(order.id).catch(e=>$("status").textContent=e.message)));
     else if(order.review && order.review!=="deleted"){
       part(card,"small","Отзыв · "+({pending:"на проверке",published:"опубликован",rejected:"отклонён"})[order.review]);
       if(order.body)part(more,"p",order.rating+"/5 · "+order.body);
+      if(order.reply)reviewResponse(more,order,false);
     }
   }
   if(!list.children.length){
