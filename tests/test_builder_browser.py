@@ -411,6 +411,49 @@ window.addEventListener("load",async()=>{
 });
 """,owner=True,width=1280)
 
+    def test_telegram_link_is_opt_in_at_checkout(self):
+        self.run_shop(r"""
+const rawFetch=window.fetch;
+let starts=0,approved=false,linked=false;
+window.fetch=async(url,args)=>{
+ const codes=[{code:"PUBLIC",percent:50,personal:false}];
+ if(url==="/api/telegram-link"){
+   const action=args.body&&JSON.parse(args.body).action;
+   if(action==="begin"){starts++;return Response.json({token:"a".repeat(32),number:"0382",lifetime:600})}
+   if(action==="confirm")linked=approved;
+   else return Response.json({approved,label:"@buyer"});
+ }
+ if(linked)codes.push({code:"PERSONAL",percent:30,personal:true});
+ if(url==="/api/promo-codes"||url==="/api/telegram-link")return Response.json({codes,linked});
+ if(url==="/api/quote")return Response.json({total:JSON.parse(args.body).promo_code==="PERSONAL"?3500:5000,reserve_hours:24});
+ return rawFetch(url,args);
+};
+window.addEventListener("load",async()=>{
+ const el=id=>document.getElementById(id),report=t=>fetch("/result",{method:"POST",body:t});
+ const check=(v,t)=>{if(!v)throw Error(t)};
+ async function until(fn){for(let i=0;i<150;i++){if(fn())return;await new Promise(r=>setTimeout(r,50))}throw Error("timeout "+fn)}
+ try{
+  await until(()=>!el("boot"));
+  document.querySelector('.tile[data-id="1"]').click();
+  await until(()=>!el("toDelivery").disabled);
+  el("toDelivery").click();await until(()=>!el("checkoutStep").hidden&&lastQuote);
+  check(!starts&&!el("linkDialog").open&&!el("promoEntry").open&&!orderPayload().promo_code,"opt-in only");
+  el("promoEntry").open=true;
+  check(!el("checkoutLink").hidden&&el("linkAtOrder").textContent.replace(/\s/g," ")==="Привязать Telegram к сайту","label");
+  el("linkAtOrder").click();
+  await until(()=>!el("linkWait").hidden);
+  check(el("linkTelegram").href.endsWith("start=link_"+"a".repeat(32)),"direct bot link");
+  approved=true;window.dispatchEvent(new Event("focus"));
+  await until(()=>!el("finishLink").hidden);
+  check(el("linkStatus").textContent.includes("@buyer")&&!orderPayload().promo_code,"identity review");
+  el("finishLink").click();
+  await until(()=>lastQuote?.total===3500);
+  check(!el("linkDialog").open&&el("checkoutLink").hidden&&orderPayload().promo_code==="PERSONAL","best personal after linking");
+  report("ok");
+ }catch(e){report(String(e))}
+});
+""",website=True)
+
     def test_personal_code_autopick_and_manual_choice(self):
         self.run_shop(r"""
 const rawFetch=window.fetch;

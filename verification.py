@@ -17,6 +17,7 @@ import tempfile
 from aiohttp import web
 from cryptography.fernet import Fernet, InvalidToken
 import database
+import account_links
 
 
 class SendGate:
@@ -331,8 +332,5 @@ async def pair(request):
         row=db.execute("SELECT telegram FROM buyer_codes WHERE digest=?",(hashed,)).fetchone()
         if not row:
             raise web.HTTPBadRequest(text="Код не найден или истёк.")
-        if db.execute("SELECT 1 FROM buyer_links WHERE telegram=? OR browser=?",(row[0],owner)).fetchone():
-            raise web.HTTPConflict(text="Аккаунт уже связан.")
-        db.execute("INSERT INTO buyer_links VALUES(?,?)",(row[0],owner))
-        db.execute("DELETE FROM buyer_codes WHERE digest=?",(hashed,))
+        account_links.bind(db,row[0],uid,owner)
     return web.json_response({"ok":True})

@@ -10,6 +10,7 @@ from aiohttp import web
 
 import config
 import database
+import account_links
 import verification
 from promotions import PromoError, site_pass
 
@@ -230,7 +231,12 @@ async def notify(bot, promo):
         message += f"Срок действия истекает {end} МСК. "
     message += "\nПри оформлении применится самый выгодный личный промокод. Другой можно выбрать в разделе «У меня есть промокод»."
     options={}
-    if token:=site_pass(promo):
+    with closing(database.get_connection()) as db:
+        linked=account_links.partner(db,promo["user_id"]) is not None
+    if linked:
+        message+="\nСкидка также доступна на сайте по привязанной почте."
+        options["reply_markup"]={"inline_keyboard":[[{"text":"Открыть сайт","url":"https://kroogvinyl.ru/"}]]}
+    elif token:=site_pass(promo):
         message+="\n\nНа сайте войдите по почте. Не пересылайте личную ссылку. Для другого устройства вставьте в поле промокода код для сайта:\n"+token
         options["reply_markup"]={"inline_keyboard":[[{"text":"Применить на сайте","url":"https://kroogvinyl.ru/#promo="+token}]]}
     try:

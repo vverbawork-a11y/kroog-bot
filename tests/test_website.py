@@ -152,6 +152,92 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.client.post("/api/orders",headers=self.headers(43),json=tg)).status,201)
         self.assertEqual((await server.post("/api/quote",headers=h,json=params)).status,400)
 
+    async def test_link_from_checkout_and_share_eligible_codes_only(self):
+        from contextlib import closing
+        import account_links, promotions, verification, promo_recipients
+        email="customer@example.org"
+        secret=b"x"*32
+        server,h=await self.open_shop(secret)
+        path="/api/telegram-link"
+        async def change(action,headers):
+            return await server.post(path,headers=headers,json={"action":action})
+        async def wallet(headers):
+            r=await server.get("/api/promo-codes",headers=headers)
+            self.assertEqual(r.status,200,await r.text())
+            return {c["code"]:c["personal"] for c in (await r.json())["codes"]}
+        async def profile():
+            return await (await self.client.get("/api/profile",headers=self.headers(43))).json()
+        self.assertEqual((await change("begin",h)).status,403)
+        await self.verify(server,h,email)
+        uid=verification.email_user_id(verification.digest(secret,"email:"+email))
+        with closing(database.get_connection()) as db,db:
+            promotions.create(db,dict(code="TELEGRAM",user_id=43,percent=30))
+            promotions.create(db,dict(code="EMAIL",percent=15),recipient=promo_recipients.Recipient(uid,"abc","abc"))
+            promotions.create(db,dict(code="PUBLIC",percent=50))
+            promotions.create(db,dict(code="UNRELATED",user_id=44,percent=70))
+        self.assertEqual(await wallet(h),{"EMAIL":True,"PUBLIC":False})
+        self.assertFalse((await profile())["linked"])
+        self.assertEqual((await change("begin",dict(h,Origin="https://invalid.example"))).status,403)
+        begin=await (await change("begin",h)).json()
+        token=begin["token"]
+        self.assertEqual(begin["number"],account_links.number(token))
+        signed=h|{"X-Kroog-Link":token}
+        other={"Origin":h["Origin"],"Cookie":(await server.get("/")).cookies[website.COOKIE].OutputString(attrs=[])}
+        await self.verify(server,other,"customer+other@example.org")
+        self.assertEqual((await change("confirm",signed)).status,409)
+        for _ in range(32):
+            self.assertEqual(await (await server.get(path,headers=signed)).json(),{"approved":False})
+        with closing(database.get_connection()) as db,db:
+            self.assertTrue(account_links.waiting(db,token))
+            self.assertTrue(account_links.approve(db,token,43,"buyer"))
+            self.assertFalse(account_links.approve(db,token,44,"intruder"))
+        self.assertEqual((await server.get(path,headers=other|{"X-Kroog-Link":token})).status,410)
+        self.assertEqual(await (await server.get(path,headers=signed)).json(),{"approved":True,"label":"@buyer"})
+        self.assertNotIn("TELEGRAM",await wallet(h))
+        r=await change("confirm",signed)
+        self.assertEqual(r.status,200,await r.text())
+        self.assertTrue((await r.json())["linked"])
+        self.assertEqual((await change("confirm",signed)).status,410)
+        self.assertEqual(await wallet(h),{"TELEGRAM":True,"EMAIL":True,"PUBLIC":False})
+        self.assertEqual(await wallet(other),{"PUBLIC":False})
+        with closing(database.get_connection()) as db,db:
+            promotions.create(db,dict(code="LATER",user_id=43,percent=10))
+        self.assertIn("LATER",await wallet(h))
+        page=await profile()
+        self.assertTrue(page["linked"])
+        self.assertEqual({c["code"] for c in page["codes"]},set(await wallet(h)))
+        self.assertNotIn("site_pass",str(page))
+        r=await server.post("/api/orders",headers=h,json=self.params()|dict(contact=email,promo_code="TELEGRAM"))
+        self.assertEqual(r.status,201,await r.text())
+        page=await profile()
+        self.assertEqual(page["orders"],[])
+        self.assertNotIn("TELEGRAM",{c["code"] for c in page["codes"]})
+        for promo,status in (("TELEGRAM",400),("EMAIL",200)):
+            r=await self.client.post("/api/quote",headers=self.headers(43),json=self.params()|dict(promo_code=promo))
+            self.assertEqual(r.status,status,await r.text())
+        pair=await self.client.post("/api/pair",headers=self.headers(43),json={})
+        self.assertEqual((await server.post("/api/pair",headers=other,json=await pair.json())).status,409)
+
+    async def test_cancel_expire_and_logout_invalidate_link(self):
+        import account_links
+        from contextlib import closing
+        server,h=await self.open_shop()
+        await self.verify(server,h,"buyer@example.org")
+        path="/api/telegram-link"
+        for action in ("cancel","expire","logout"):
+            token=(await (await server.post(path,headers=h,json={"action":"begin"})).json())["token"]
+            signed=h|{"X-Kroog-Link":token}
+            if action=="expire":
+                with closing(database.get_connection()) as db,db:
+                    db.execute("UPDATE telegram_link_requests SET expires=0")
+            elif action=="logout":
+                self.assertEqual((await server.post("/api/logout",headers=h,json={})).status,200)
+            else:
+                self.assertEqual((await server.post(path,headers=signed,json={"action":"cancel"})).status,200)
+            with closing(database.get_connection()) as db,db:
+                self.assertFalse(account_links.approve(db,token,43,"buyer"))
+            self.assertIn((await server.get(path,headers=signed)).status,(410,401))
+
     async def test_linked_limit(self):
         database.set_stock(1,20)
         server,h=await self.open_shop()

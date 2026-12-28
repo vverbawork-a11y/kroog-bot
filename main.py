@@ -12,6 +12,7 @@ from pathlib import Path
 from aiohttp import web
 from aiogram.types import MenuButtonWebApp, WebAppInfo
 import shop
+import account_links
 import promo_recipients
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -21,7 +22,7 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramNetworkError, TelegramServerError
 from aiogram.filters import Command, CommandStart
-from aiogram.types import BotCommand, CallbackQuery, Message
+from aiogram.types import BotCommand, CallbackQuery, Message, InlineKeyboardButton, InlineKeyboardMarkup
 
 import admin
 import database
@@ -46,10 +47,43 @@ async def legacy_order_disabled(callback: CallbackQuery) -> None:
 async def start_handler(message: Message) -> None:
     """Простое приветствие: заказ открывается через кнопку меню Telegram."""
     if MINIAPP_URL and message.chat.type == "private" and message.from_user:
+        args=(message.text or "").split(maxsplit=1)
+        linking=len(args)==2 and args[1].startswith("link_")
         with closing(database.get_connection()) as db, db:
             promo_recipients.remember(db, message.from_user.id, message.from_user.username,
                                       int(message.date.timestamp()))
+            if linking:
+                token=args[1][5:]
+                waiting=account_links.waiting(db,token)
+        if linking:
+            if not waiting:
+                await message.answer("Запрос уже обработан или истёк. Вернитесь на сайт «Круга».")
+                return
+            await message.answer(
+                f"Привязать Telegram к kroogvinyl.ru? Запрос № {account_links.number(token)}.\n\n"
+                "Подтвердите, только если сами начали привязку и видите тот же номер на сайте. "
+                "На сайте появится ваше имя в Telegram для сверки. "
+                "Промокоды и лимит резерва станут общими. История заказов останется раздельной.",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(text="Подтвердить привязку",callback_data="link:"+token)
+                ]]))
+            return
     await message.answer(texts.WELCOME)
+
+
+@dp.callback_query(F.data.startswith("link:"))
+async def confirm_website(callback: CallbackQuery) -> None:
+    message = callback.message
+    if not message or message.chat.type!="private" or message.chat.id!=callback.from_user.id:
+        await callback.answer("Подтвердите в личном чате с ботом.",show_alert=True)
+        return
+    with closing(database.get_connection()) as db, db:
+        ok=account_links.approve(db,callback.data[5:],callback.from_user.id,callback.from_user.username)
+    if not ok:
+        await callback.answer("Запрос уже обработан или истёк. Вернитесь на сайт.",show_alert=True)
+        return
+    await callback.answer("Вернитесь на сайт «Круга».")
+    await message.edit_text("Telegram подтверждён. Вернитесь в ту же вкладку сайта и нажмите «Завершить привязку».")
 
 
 @dp.message(F.contact)

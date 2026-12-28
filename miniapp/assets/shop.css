@@ -910,3 +910,19 @@ header .support-open + #profileNav{margin-left:0}
 #cloudConnect{width:100%}
 #cloudState[data-warning]{font-weight:600;color:var(--kroog-wine,#681b18)}
 #cloudActions[hidden]{display:none}
+
+#profileLink,#checkoutLink,#linkDialog[open],#linkWait{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+#checkoutLink{margin:12px 0 18px}
+#profileLink small,#checkoutLink small,#linkDialog small{font-size:14px;line-height:1.42;text-wrap:pretty;color:#664241}
+#linkAtProfile,#form #linkAtOrder,#sitePromoLink{min-height:46px;font-size:16px;margin:0}
+#profile #pairAccount{margin:2px 0 0;font-size:14px}
+#linkDialog{width:min(92vw,390px);max-height:88dvh;overflow:auto;overscroll-behavior:contain;border:0;border-radius:var(--kroog-radius);color:var(--kroog-burgundy);background:#fff;padding:var(--kroog-space-6)}
+#linkDialog[open]{gap:16px}
+#linkDialog::backdrop{background:#25173777}
+#linkDialog h2,#linkDialog p{margin:0;overflow-wrap:anywhere;text-wrap:pretty}
+#linkDialog h2{font-size:21px;line-height:1.2}
+#closeLink{flex:none;border:none;width:40px;height:40px;padding:0;font-size:26px;line-height:1}
+#linkQR{display:block;max-width:100%;margin:auto;image-rendering:pixelated}
+#linkNumber{text-align:center;font-size:16px}
+#linkTelegram,#finishLink,#retryLink{display:grid;place-items:center;min-height:48px;background:var(--kroog-lilac);border-radius:var(--kroog-radius);font-size:16px;text-decoration:none}
+#linkTerms{border-top:1px solid #4a151326;padding-top:12px}

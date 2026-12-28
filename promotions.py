@@ -3,6 +3,7 @@ import hmac
 import re
 import time
 import config
+import account_links
 
 
 class PromoError(ValueError):
@@ -117,6 +118,11 @@ def accept_site_pass(db, token, uid):
     row=db.execute("SELECT * FROM promotions WHERE id=?",(int(token.split(".")[0]),)).fetchone()
     if not row or not hmac.compare_digest(site_pass(row) or "",token.upper()):
         raise error
+    paired=account_links.partner(db,row["user_id"])
+    if paired is not None:
+        if paired!=uid:
+            raise PromoError("Этот промокод доступен по почте, привязанной к Telegram.")
+        return validate(db,row["code"],uid)
     db.execute("UPDATE promotions SET web_recipient=? WHERE id=?",(uid,row["id"]))
     return validate(db,row["code"],uid)
 
@@ -129,14 +135,18 @@ def validate(db, value, user_id, now=None):
         raise PromoError("Промокод не найден или отключён.")
     if row["expires_at"] is not None and row["expires_at"] <= now:
         raise PromoError("Срок действия промокода истёк.")
-    if row["recipient_claim"] is not None or (row["user_id"] is not None and user_id not in (row["user_id"],row["web_recipient"])):
+    other=account_links.partner(db,user_id)
+    allowed=(row["user_id"] is None or row["user_id"]==user_id or
+             row["web_recipient"]==user_id or
+             (row["user_id"]==other and row["web_recipient"] is None))
+    if row["recipient_claim"] is not None or not allowed:
         raise PromoError("Этот промокод предназначен другому получателю.")
     if row["returning_only"] and not db.execute(
-            "SELECT 1 FROM live_orders WHERE user_id IN (?,?,?) AND cancelled=0 LIMIT 1",
-            (user_id,row["user_id"],row["web_recipient"])).fetchone():
+            "SELECT 1 FROM live_orders WHERE user_id IN (?,?,?,?) AND cancelled=0 LIMIT 1",
+            (user_id,other,row["user_id"],row["web_recipient"])).fetchone():
         raise PromoError("Этот промокод доступен после первого оформленного заказа.")
-    if db.execute("SELECT 1 FROM promotion_uses WHERE promo_id=? AND user_id=? AND released=0",
-                  (row["id"], user_id)).fetchone():
+    if db.execute("SELECT 1 FROM promotion_uses WHERE promo_id=? AND user_id IN (?,?) AND released=0",
+                  (row["id"], user_id,other)).fetchone():
         raise PromoError("Вы уже использовали этот промокод.")
     count = db.execute("SELECT COUNT(*) FROM promotion_uses WHERE promo_id=? AND released=0",
                        (row["id"],)).fetchone()[0]

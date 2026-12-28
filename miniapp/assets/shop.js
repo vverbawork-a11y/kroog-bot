@@ -690,7 +690,7 @@ async function load() {
   if(!buyerMap||(!ozSelection&&!usingPickup()))resetShipping();
   if(!catalog.postal_available&&usingPost())resetShipping();
   if(!catalog.ozon_available&&usingOzon())resetShipping();
-  if(website)syncLogin();
+  if(website)syncLogin();else syncLinkState();
   offers(catalog.codes);
   $("stockNav").hidden = $("reviewManager").hidden = !catalog.admin;
   $("promoManager").hidden = !catalog.admin;
@@ -957,7 +957,8 @@ function orderPayload() {
 }
 const siteToken=raw=>raw.trim().match(/^(?:https:\/\/kroogvinyl\.ru\/#promo=)?([1-9]\d{0,17}\.[a-f0-9]{24})$/i)?.[1];
 let incomingPromo=website&&location.hash.startsWith("#promo=")?siteToken(location.hash.slice(7)):null;
-if(incomingPromo)history.replaceState(null,"",location.pathname+location.search);
+let wantsLink=website&&location.hash==="#link-telegram";
+if(incomingPromo||wantsLink)history.replaceState(null,"",location.pathname+location.search);
 async function addSitePromo(token){
   const result=await api("promo-codes/add",{token});
   offers(result.codes);
@@ -972,6 +973,7 @@ async function acceptIncomingPromo(){
     incomingPromo=null;
     $("sitePromoText").textContent="Личный промокод "+code+" добавлен. При оформлении выберем самую выгодную личную скидку.";
     $("sitePromoAdd").hidden=$("sitePromoLogin").hidden=true;
+    syncLinkState();
     requestId=null;prices();
   }catch(e){$("sitePromoText").textContent=e.message;}
   finally{$("sitePromoAdd").disabled=false;}
@@ -1011,19 +1013,29 @@ $("removePromo").onclick=()=>{
   prices();$("promoMessage").textContent="Промокод снят с этого заказа.";
 };
 $("applyPromo").onclick=applyPromo;
-$("promoEntry").addEventListener("toggle",async()=>{
-  if(!$("promoEntry").open||$("checkoutStep").hidden||busy||!catalog)return;
+$("promoEntry").addEventListener("toggle",()=>{
+  if($("promoEntry").open)refreshOffers();
+});
+async function refreshOffers(){
+  if($("checkoutStep").hidden||busy||!catalog)return;
   const epoch=promoEpoch,previous=catalog.codes;
   const result=await api("promo-codes").catch(()=>null);
   if(!result?.codes||epoch!==promoEpoch||busy||$("checkoutStep").hidden||catalog.codes!==previous)return;
-  const selected=activePromo;
+  refreshWallet(result);
+}
+function refreshWallet(result,force=false){
+  const selected=activePromo,wasLinked=catalog.linked;
+  syncLinkState(result.linked);
+  if(!autoPromo&&activePromo&&catalog.codes.some(c=>c.code===activePromo.code)&&!result.codes.some(c=>c.code===activePromo.code)){
+    activePromo=null;autoPromo=true;
+  }
   offers(result.codes);
-  const qty=lines().reduce((n,x)=>n+x.quantity,0);
+  const qty=color?lines().reduce((n,x)=>n+x.quantity,0):0;
   updatePromoChoice(catalog.discounts.find(([min])=>qty>=min)?.[1]||0);
-  if(selected?.code!==activePromo?.code||selected?.percent!==activePromo?.percent){
+  if(force||wasLinked!==catalog.linked||selected?.code!==activePromo?.code||selected?.percent!==activePromo?.percent){
     requestId=null;prices();
   }
-});
+}
 $("promoCode").addEventListener("keydown",event=>{
   if(event.key==="Enter") {event.preventDefault();applyPromo();}
 });
@@ -1518,7 +1530,7 @@ $("toDelivery").onclick=async()=>{
     const available=(!website||catalog.email_verified)?api("promo-codes").catch(()=>null):null;
     const design=await builder.apply();
     const fresh=await available;
-    if(fresh?.codes)offers(fresh.codes);
+    if(fresh?.codes){syncLinkState(fresh.linked);offers(fresh.codes);}
     $("buildStatus").textContent="";
     if(!design||choosing||document.body.dataset.panel!=="shop")return;
     if(design.needsLink){
@@ -2763,6 +2775,7 @@ async function showProfile(promptLogin=true){
     $("myOrders").replaceChildren();$("myCodes").replaceChildren();
     profileOrders(page);
     $("claimByPhone").hidden=website;
+    syncLinkState(page.linked);
     renderProfileCodes(page.codes);
   }catch(e){$("profileSummary").textContent=e.message;}
 };
@@ -2919,11 +2932,159 @@ function updatePromoChoice(volumePct){
     option.lastElementChild.textContent=selected?(wins?"Применён":"Выбран"):"Применить";
   }
 }
+const botUrl="https://t.me/kroog_vinyl_bot";
+const linkDialog=$("linkDialog");
+let linkAttempt=null;
+function syncLinkState(linked=catalog.linked){
+  catalog.linked=Boolean(linked);
+  const guest=website&&!catalog.email_verified;
+  $("profileLink").hidden=guest;
+  $("pairAccount").hidden=guest||catalog.linked;
+  $("checkoutLink").hidden=!website||guest||catalog.linked;
+  $("sitePromoLink").hidden=!website||guest||catalog.linked||!!incomingPromo;
+  if(!catalog.linked||guest)$("checkoutLinked").hidden=true;
+  $("linkAtProfile").textContent=catalog.linked?(website?"Открыть Telegram":"Открыть сайт"):"Привязать Telegram к сайту";
+  $("linkHint").textContent=catalog.linked?"Telegram привязан. Личные промокоды доступны и на сайте, и в Mini App.":"Личные промокоды будут доступны и на сайте, и в Mini App.";
+  if(catalog.linked){
+    $("pairAccount").open=false;$("pairResult").hidden=true;$("pairValue").value="";
+    $("pairCode").value="";$("pairStatus").textContent="";
+  }
+}
+function linkRequest(attempt,action){
+  return api("telegram-link",action?{action}:null,{"X-Kroog-Link":attempt.token});
+}
+function endAttempt(cancel=true){
+  const current=linkAttempt;
+  linkAttempt=null;
+  clearTimeout(current?.timer);
+  $("linkTelegram").removeAttribute("href");
+  $("linkQR").hidden=true;
+  $("linkQR").width=0;
+  if(cancel&&current?.token)linkRequest(current,"cancel").catch(()=>{});
+}
+function linkedWallet(result){
+  endAttempt(false);
+  if(linkDialog.open)linkDialog.close();
+  if(!activePromo&&$("promoCode").value.trim())autoPromo=true;
+  refreshWallet(result,true);
+  $("checkoutLinked").hidden=$("checkoutStep").hidden;
+  if(document.body.dataset.panel==="shop"&&!$("colors").hidden&&!incomingPromo){
+    $("sitePromoText").textContent="Telegram привязан. Личные промокоды доступны на сайте и в Mini App.";
+    $("sitePromoAdd").hidden=$("sitePromoLogin").hidden=true;
+    $("sitePromo").hidden=false;
+  }
+  if(document.body.dataset.panel==="profile")renderProfileCodes(result.codes);
+}
+function linkError(error){
+  endAttempt();
+  $("linkWait").hidden=$("finishLink").hidden=$("linkTerms").hidden=true;
+  $("linkStatus").textContent=error.message;
+  $("retryLink").hidden=false;
+}
+async function linkQR(attempt,url){
+  if(!matchMedia("(min-width:680px)").matches)return;
+  const {qr}=await import(builderPath.replace("/builder.js","/label-tools.js"));
+  if(linkAttempt!==attempt||attempt.approved)return;
+  const symbol=qr(0,"M");
+  symbol.addData(url);symbol.make();
+  const canvas=$("linkQR"),n=symbol.getModuleCount(),ctx=canvas.getContext("2d");
+  canvas.height=canvas.width=(n+8)*5;
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle="#4a1513";
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++)
+    if(symbol.isDark(i,j))ctx.fillRect((j+4)*5,(i+4)*5,5,5);
+  canvas.hidden=false;
+  $("linkStatus").textContent="Отсканируйте QR-код телефоном или откройте бота на компьютере.";
+}
+async function checkLink(){
+  const attempt=linkAttempt;
+  if(!attempt?.token||attempt.checking||attempt.approved||document.hidden||!linkDialog.open)return;
+  clearTimeout(attempt.timer);attempt.checking=true;
+  try{
+    const result=await linkRequest(attempt);
+    if(attempt!==linkAttempt)return;
+    if(result.approved){
+      attempt.approved=true;
+      $("linkWait").hidden=true;
+      $("linkStatus").textContent="Привязать "+result.label+" к вашему профилю на сайте?";
+      $("finishLink").hidden=false;
+      $("finishLink").focus();
+    }
+  }catch(e){
+    if(attempt!==linkAttempt)return;
+    if(e.status&&e.status<500){linkError(e);return;}
+    $("linkStatus").textContent="Ждём ответа. Проверьте подключение к интернету.";
+  }finally{
+    attempt.checking=false;
+    if(attempt===linkAttempt&&!attempt.approved)attempt.timer=setTimeout(checkLink,2500);
+  }
+}
+async function beginLink(){
+  if(!website||!catalog.email_verified||catalog.linked||linkAttempt)return;
+  wantsLink=false;
+  const attempt=linkAttempt={};
+  $("linkStatus").textContent="Готовим ссылку…";
+  $("linkWait").hidden=$("finishLink").hidden=$("retryLink").hidden=true;
+  $("linkTerms").hidden=false;
+  if(!linkDialog.open)linkDialog.showModal();
+  try{
+    const result=await api("telegram-link",{action:"begin"});
+    if(attempt!==linkAttempt){
+      if(result.token)linkRequest(result,"cancel").catch(()=>{});
+      return;
+    }
+    if(result.linked){linkedWallet(result);return;}
+    attempt.token=result.token;
+    const url=botUrl+"?start=link_"+result.token;
+    $("linkTelegram").href=url;
+    $("linkNumber").textContent="Запрос № "+result.number+" · "+Math.floor(result.lifetime/60)+" минут";
+    $("linkStatus").textContent="Откройте бота «Круга» и подтвердите привязку.";
+    $("linkWait").hidden=false;
+    linkQR(attempt,url).catch(()=>{});
+    attempt.timer=setTimeout(checkLink,2500);
+  }catch(e){if(attempt===linkAttempt)linkError(e);}
+}
+$("finishLink").onclick=async()=>{
+  const attempt=linkAttempt;
+  if(!attempt?.approved)return;
+  $("finishLink").disabled=$("closeLink").disabled=true;
+  try{
+    const result=await linkRequest(attempt,"confirm");
+    if(linkAttempt===attempt)linkedWallet(result);
+  }catch(e){if(linkAttempt===attempt)linkError(e);}
+  finally{$("finishLink").disabled=$("closeLink").disabled=false;}
+};
+$("linkAtProfile").onclick=()=>{
+  if(website){
+    if(catalog.linked)window.open(botUrl,"_blank","noopener,noreferrer");
+    else beginLink();
+    return;
+  }
+  const url="https://kroogvinyl.ru/"+(catalog.linked?"":"#link-telegram");
+  if(tg?.openLink)tg.openLink(url);
+  else window.open(url,"_blank","noopener,noreferrer");
+};
+$("sitePromoLink").onclick=$("linkAtOrder").onclick=$("retryLink").onclick=beginLink;
+$("closeLink").onclick=()=>linkDialog.close();
+linkDialog.oncancel=e=>{if($("closeLink").disabled)e.preventDefault();};
+linkDialog.onclose=()=>{if(!linkDialog.open)endAttempt();};
+window.addEventListener("focus",checkLink);
+document.addEventListener("visibilitychange",async()=>{
+  if(document.hidden||!catalog||busy)return;
+  if(linkDialog.open){checkLink();return;}
+  if(document.body.dataset.panel==="profile"){
+    const page=await api("profile").catch(()=>null);
+    if(page?.codes&&document.body.dataset.panel==="profile"){
+      syncLinkState(page.linked);
+      renderProfileCodes(page.codes);
+    }
+  }else if(document.body.dataset.panel==="shop"&&!$("checkoutStep").hidden)await refreshOffers();
+});
 function syncLogin(){
   const guest=!catalog.email_verified;
   $("profileLogin").hidden=!guest;
   $("profileLogout").hidden=guest;
-  $("pairAccount").hidden=guest;
+  syncLinkState();
   $("contact").parentElement.hidden=guest;
   $("contact").disabled=guest;
   $("orderLogin").hidden=false;
@@ -2931,13 +3092,15 @@ function syncLogin(){
 }
 function openMail(){
   if(!website || $("mailDialog").open)return;
-  $("mailIntro").textContent=incomingPromo?"Подтвердите почту, чтобы добавить личный промокод из Telegram в профиль на сайте.":"Введите почту, чтобы оформить заказ или открыть профиль.";
+  $("mailDialog").returnValue="";
+  $("mailIntro").textContent=wantsLink?"Подтвердите почту профиля, к которому хотите привязать Telegram.":incomingPromo?"Подтвердите почту, чтобы добавить личный промокод из Telegram в профиль на сайте.":"Введите почту, чтобы оформить заказ или открыть профиль.";
   if(!$("loginEmail").value)$("loginEmail").value=$("contact").value;
   $("mailDialog").showModal();
   ($("checkCode").hidden?$("loginEmail"):$("mailCode")).focus();
 }
 $("orderLogin").onclick=$("profileLogin").onclick=openMail;
 $("closeMail").onclick=()=>$("mailDialog").close();
+$("mailDialog").addEventListener("close",()=>{if($("mailDialog").returnValue!=="verified")wantsLink=false;});
 const mailWaits=new Map();
 let mailTimer,lastMailSent="";
 function mailAddress(){return $("loginEmail").value.trim().toLowerCase()}
@@ -2992,7 +3155,7 @@ $("pairButton").onclick=async()=>{
     if(website){
       $("pairCode").value="";
       $("pairStatus").textContent="Аккаунты связаны.";
-      await load();
+      linkedWallet(await api("promo-codes"));
     }else{
       clearTimeout(pairExpiry);
       $("pairValue").value=r.code;
@@ -3036,6 +3199,7 @@ $("verifyCode").onclick=async()=>{
     $("contact").value=$("loginEmail").value.trim();requestId=null;
     lastMailSent="";$("loginEmail").oninput();syncLogin();$("mailDialog").close("verified");
     if(incomingPromo)await acceptIncomingPromo();
+    if(wantsLink){wantsLink=false;if(catalog.linked)await showProfile(false);else beginLink();}
     if(restockBusy)return;
     const orderId=new URLSearchParams(location.search).get("order");
     if(catalog.admin && /^[0-9]+$/.test(orderId)){await detail(orderId);return;}
@@ -3059,6 +3223,12 @@ async function start(){
     if(/^[0-9]+$/.test(params.get("review"))){await openReview(params.get("review"));return;}
     if(delivery && /^\d+$/.test(delivery)){await openDelivery(delivery);return;}
     await load();
+    if(wantsLink){
+      if(!catalog.email_verified)openMail();
+      else if(catalog.linked){wantsLink=false;await showProfile(false);}
+      else beginLink();
+      return;
+    }
     if(incomingPromo){
       $("sitePromo").hidden=false;
       $("sitePromoText").textContent="Личный промокод из Telegram можно добавить только в один профиль сайта.";

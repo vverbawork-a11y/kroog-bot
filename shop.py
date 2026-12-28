@@ -20,6 +20,7 @@ from urllib.parse import parse_qsl, quote, urlsplit
 
 from aiohttp import web
 
+import account_links
 import artwork
 import browser_downloads
 import calculator as prices
@@ -49,7 +50,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-115"
+RELEASE = "2026-12-28-116"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -119,6 +120,7 @@ def setup():
         print_labels.setup(db)
         profiles.setup(db)
         reservations.setup(db)
+        account_links.setup(db)
         db.execute("""CREATE TABLE IF NOT EXISTS reviews (
             order_id INTEGER PRIMARY KEY, state TEXT NOT NULL, name TEXT, body TEXT,
             rating INTEGER, submitted INTEGER, promo_id INTEGER, sent INTEGER DEFAULT 0,
@@ -254,6 +256,7 @@ def sweep_privacy(now=None):
         artwork.expire_uploads(now)
         db.execute("DELETE FROM api_limits WHERE started <= ?", (now-DAY,))
         db.execute("DELETE FROM web_code_sends WHERE sent_at<=?", (now-DAY,))
+        db.execute("DELETE FROM telegram_link_requests WHERE expires<=?",(now,))
         db.execute("DELETE FROM buyer_codes WHERE until_ts<=?",(now,))
         db.execute("DELETE FROM promo_handles WHERE seen<?", (now-promo_recipients.HANDLE_LIFETIME,))
         for table in ("web_captcha","web_challenges"):
@@ -494,13 +497,14 @@ async def catalog(request):
     with closing(database.get_connection()) as db, db:
         promo_recipients.remember_launch(db,request,user)
         codes = profiles.active_codes(db, user["id"])
+        linked = account_links.partner(db,user["id"]) is not None
         finance_access = finance.permitted(request,db)
         rk_test=False
         if owner and robopay.mode()=="test":
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
-        "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
+        "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "linked":linked, "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
         "colors": products,
@@ -558,7 +562,8 @@ async def available_promos(request):
     user = identity(request)
     with closing(database.get_connection()) as db, db:
         promo_recipients.remember_launch(db,request,user)
-        return web.json_response({"codes": profiles.active_codes(db, user["id"])},
+        return web.json_response({"codes": profiles.active_codes(db, user["id"]),
+                                  "linked":account_links.partner(db,user["id"]) is not None},
                                  headers={"Cache-Control": "private, no-store"})
 
 
@@ -1963,6 +1968,8 @@ def application(bot=None, *, website=None):
     app.router.add_get("/api/promo-codes", available_promos)
     if website:
         app.router.add_post("/api/promo-codes/add", add_site_promo)
+        app.router.add_get("/api/telegram-link",account_links.website_link,allow_head=False)
+        app.router.add_post("/api/telegram-link",account_links.website_link)
     app.router.add_post("/api/promos", manage_promos)
     app.router.add_post("/api/promos/recipient", manage_promos)
     app.router.add_post(r"/api/promos/{id:\d+}", manage_promos)

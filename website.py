@@ -14,8 +14,8 @@ COOKIE = "__Host-kroog"
 LIFETIME = 30 * 86400
 GUEST_MAX = -(1 << 61)
 PUBLIC = {
-    "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|promo-codes|profile|reviews|review-photo/[0-9]+)"),
-    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|promo-codes/add|logout|pair)"),
+    "GET": re.compile(r"/api/(finance|delivery/[0-9]+|catalog|promo-codes|telegram-link|profile|reviews|review-photo/[0-9]+)"),
+    "POST": re.compile(r"/api/(finance|cdek/buyer|postal/buyer|ozon/buyer|delivery/[0-9]+(?:/cdek)?|quote|orders|order-upload|inquiries|orders/[0-9]+/withdraw|email/send|email/check|promo-codes/add|telegram-link|logout|pair)"),
 }
 
 
@@ -31,8 +31,10 @@ def owner_session(request):
     if not OWNER_EMAIL or config.ADMIN_ID <= 0 or not request["email_matches"](OWNER_EMAIL):
         return False
     with closing(database.get_connection()) as db:
-        return bool(db.execute("SELECT 1 FROM buyer_links WHERE telegram=? AND browser=?",
-                               (config.ADMIN_ID,request["limit_owner"])).fetchone())
+        return bool(db.execute("""SELECT 1 FROM buyer_links WHERE telegram=? AND browser=?
+                               AND (profile_id IS NULL OR profile_id=?)""",
+                               (config.ADMIN_ID,request["limit_owner"],
+                                verification.email_user_id(request["finance_key"]))).fetchone())
 
 
 def contact(data):
@@ -100,6 +102,8 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                     raise web.HTTPBadRequest()
                 return await verification.challenge(request,secret,uid,ip)
             verified=verification.verified(request,secret,uid)
+            if verified:
+                request["web_session"]=uid
             if verified and owner_session(request):
                 request["web_manager"]=True
                 request["promo_email_key"]=lambda email: verification.digest(secret,"email:"+email.lower())
@@ -108,6 +112,7 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
             if request.path == "/api/logout":
                 if verified is not None:
                     with closing(database.get_connection()) as db, db:
+                        db.execute("DELETE FROM telegram_link_requests WHERE session=?", (uid,))
                         db.execute("DELETE FROM web_revoked WHERE expires<=?", (int(time.time()),))
                         db.execute("INSERT OR REPLACE INTO web_revoked VALUES (?,?)",
                                    (uid, int(request.cookies[COOKIE][:10])))
@@ -116,7 +121,8 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
                     response.set_cookie(name, "", max_age=0, path="/", secure=True,
                                         httponly=True, samesite="Lax")
                 return response
-            if request.path in {"/api/orders","/api/inquiries","/api/pair"}:
+            if request.path in {"/api/orders","/api/inquiries","/api/pair"} or (
+                    request.path == "/api/telegram-link" and request.method=="POST"):
                 shop.limit_requests(ip,"website-writes",30,600)
             if (request.path in ("/api/orders","/api/order-upload","/api/cdek/buyer","/api/ozon/buyer","/api/postal/buyer") or request.path.startswith("/api/delivery/")) and not verified:
                 raise web.HTTPForbidden(text="Подтвердите электронную почту.")

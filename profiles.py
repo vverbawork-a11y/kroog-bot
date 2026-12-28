@@ -9,6 +9,7 @@ from aiohttp import web
 
 import database
 import promotions
+import account_links
 
 STAGES = {"production": "В производстве", "ready": "Заказ готов", "sent": "Отправлен"}
 LIMITS = {33: 16, 45: 11}
@@ -87,8 +88,9 @@ def save(db, uid, data):
 
 def active_codes(db, uid):
     codes = []
-    for p in db.execute("""SELECT * FROM promotions WHERE (user_id=? OR web_recipient=? OR user_id IS NULL)
-                         AND active=1 AND deleted_at IS NULL ORDER BY id DESC""",(uid,uid)):
+    other=account_links.partner(db,uid)
+    for p in db.execute("""SELECT * FROM promotions WHERE (user_id IN (?,?) OR web_recipient=? OR user_id IS NULL)
+                         AND active=1 AND deleted_at IS NULL ORDER BY id DESC""",(uid,other,uid)):
         try:
             promotions.validate(db,p["code"],uid)
         except promotions.PromoError:
@@ -105,7 +107,8 @@ def read(db, user, before):
     count, first = db.execute("""SELECT COALESCE(SUM(quantity),0),MIN(created_at)
         FROM live_orders WHERE user_id=? AND cancelled=0""",(uid,)).fetchone()
     codes = active_codes(db, uid)
-    if uid>0:
+    linked=account_links.partner(db,uid) is not None
+    if uid>0 and not linked:
         for item in codes:
             if item["personal"]:
                 promo=db.execute("SELECT * FROM promotions WHERE code=? AND user_id=?",(item["code"],uid)).fetchone()
@@ -123,7 +126,7 @@ def read(db, user, before):
         item.update({k:details.get(k) for k in ("carrier","oz_fee","cdek_fee","color","rpm","total","label","rush","sleeve",
                                                  "tracklist_a","tracklist_b","durations")})
         orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))
-    return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes,
+    return dict(name=name, updates=enabled(db,uid), count=count, first=first, codes=codes, linked=linked,
                 orders=orders, before=orders[-1]["id"] if len(rows)>20 else None)
 
 
