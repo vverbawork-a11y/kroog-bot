@@ -1,17 +1,21 @@
 """Browser email verification and optional Telegram pairing. No shared login authority."""
 import asyncio
+import base64
 from contextlib import closing
 from email.message import EmailMessage
 import hashlib
 import hmac
 import ipaddress
 import os
+from pathlib import Path
 import secrets
 import smtplib
 import ssl
 import time
+import tempfile
 
 from aiohttp import web
+from cryptography.fernet import Fernet, InvalidToken
 import database
 
 
@@ -87,17 +91,100 @@ def send(email,code):
     mail_message(email,"Код подтверждения KROOG",f"Ваш код для магазина KROOG — {code}. Действует 10 минут. Никому не сообщайте код.")
 
 
+def mail_path():
+    return Path(database.DB_PATH).resolve().with_name(".kroog-mail.enc")
+
+
+def mail_vault():
+    secret = os.environ["KROOG_WEB_SECRET"].encode()
+    if len(secret) < 32:
+        raise ValueError("Mail vault unavailable")
+    scope = "kroog/smtp/v1/" + os.environ["KROOG_SMTP_USER"]
+    return Fernet(base64.urlsafe_b64encode(hmac.digest(secret,scope.encode(),"sha256")))
+
+
+def mail_password():
+    try:
+        saved = mail_path().read_bytes()
+    except FileNotFoundError:
+        return os.environ["KROOG_SMTP_PASSWORD"]
+    try:
+        return mail_vault().decrypt(saved).decode()
+    except InvalidToken:
+        raise ValueError("Mail configuration unavailable") from None
+
+
+def save_mail_password(password):
+    dest = mail_path()
+    sealed = mail_vault().encrypt(password.encode())
+    with tempfile.NamedTemporaryFile(dir=dest.parent,delete=False) as out:
+        try:
+            out.write(sealed)
+            out.flush()
+            os.fsync(out.fileno())
+            os.replace(out.name,dest)
+        finally:
+            Path(out.name).unlink(missing_ok=True)
+
+
+mail_ready = None
+
+
+def smtp_transaction(message=None,password=None):
+    global mail_ready
+    try:
+        with smtplib.SMTP_SSL(os.environ["KROOG_SMTP_HOST"],int(os.getenv("KROOG_SMTP_PORT","465")),
+                              context=ssl.create_default_context(),timeout=10) as mail:
+            mail.login(os.environ["KROOG_SMTP_USER"],password if password is not None else mail_password())
+            if message is not None:
+                mail.send_message(message)
+    except smtplib.SMTPAuthenticationError:
+        if password is None:
+            mail_ready = False
+        raise
+    if password is not None:
+        save_mail_password(password)
+    mail_ready = True
+
+
+async def check_outgoing_mail(app):
+    async def probe():
+        try:
+            await asyncio.to_thread(smtp_transaction)
+        except (OSError,ValueError,KeyError,smtplib.SMTPException):
+            pass
+    job = asyncio.create_task(probe())
+    yield
+    job.cancel()
+    await asyncio.gather(job, return_exceptions=True)
+
+
+async def setup_mail(request):
+    import shop
+    shop.admin(request)
+    data = await shop.payload(request)
+    shop.limit_requests(shop.identity(request)["id"], "smtp-configuration", 4, 600)
+    password = data.get("password")
+    if password is not None and (not isinstance(password,str) or not 1<=len(password)<=256
+                                 or any(c in password for c in "\r\n\0")):
+        raise web.HTTPBadRequest(text="Проверьте пароль почтового ящика.")
+    try:
+        await asyncio.to_thread(smtp_transaction,password=password)
+    except smtplib.SMTPAuthenticationError:
+        raise web.HTTPConflict(text="Почтовый сервер отклонил пароль. Укажите актуальный пароль ящика.") from None
+    except (OSError,ValueError,KeyError,smtplib.SMTPException):
+        raise web.HTTPConflict(text="Проверка почтового сервера не удалась. Настройки не изменены.") from None
+    return web.json_response({"ok":True})
+
+
 def mail_message(email,subject,body):
-    host=os.environ["KROOG_SMTP_HOST"]
     user=os.environ["KROOG_SMTP_USER"]
     message=EmailMessage()
     message["From"]=os.getenv("KROOG_SMTP_FROM",user)
     message["To"]=email
     message["Subject"]=subject
     message.set_content(body)
-    with smtplib.SMTP_SSL(host,int(os.getenv("KROOG_SMTP_PORT","465")),context=ssl.create_default_context(),timeout=10) as mail:
-        mail.login(user,os.environ["KROOG_SMTP_PASSWORD"])
-        mail.send_message(message)
+    smtp_transaction(message)
 
 
 def setup(db):

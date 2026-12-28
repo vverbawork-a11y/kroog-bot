@@ -68,6 +68,7 @@ async function api(path,data,extraHeaders={}) {
       headers, body:data ? (isForm || binary ? data : JSON.stringify(data)):undefined,cache:"no-store",signal:controller.signal});
     if (!response.ok) {
       let message=response.status >= 500 ? "Сервер временно недоступен. Попробуйте ещё раз." : (await response.text()).slice(0,240);
+      if(path==="email/send"&&response.status===503)message="Не удалось отправить письмо с кодом. Попробуйте позже или оформите заказ в Mini App через Telegram.";
       if(response.status===413&&!/[МГ]Б/.test(message))message="Сервер не принял загрузку. Повторите отправку, макеты сохранены в форме.";
       if(response.status===507)message="На сервере недостаточно места. Файлы остались в форме, попробуйте позже.";
       const error=new Error(message);
@@ -390,7 +391,13 @@ function checkoutProblem(){
 function refreshCheckout(){
   const fix=$("checkoutFix"),issue=!busy&&!$("checkoutStep").hidden&&checkoutProblem();
   fix.hidden=!issue;
+  fix.toggleAttribute("data-consent",issue?.[1]==="orderConsent");
   fix.textContent=issue?issue[0]:"";
+}
+if("IntersectionObserver" in window){
+  new IntersectionObserver(([entry])=>{
+    $("checkoutStep").toggleAttribute("data-consent-visible",entry.isIntersecting);
+  },{rootMargin:"0px 0px -70px 0px"}).observe($("orderConsent").parentElement);
 }
 function goToProblem(){
   const issue=checkoutProblem();
@@ -700,6 +707,7 @@ async function load() {
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
   $("backupManager").hidden = $("privacyManager").hidden = !catalog.admin;
+  $("outgoingMail").hidden=website||!catalog.admin;
   $("inquiriesManager").hidden = !catalog.admin;
   const managerLink = $("faqManagerLink");
   managerLink.hidden = !catalog.manager_url;
@@ -1028,7 +1036,7 @@ let recipientTimer,recipientEpoch=0,recipientMatch=null;
 function describePromo(){
   const personal=!!$("newPromoUser").value;
   $("createPromo").textContent=!personal?"Создать код без привязки":recipientMatch?.telegram?"Создать и отправить в Telegram":"Создать личный код";
-  $("recipientHelp").textContent=!personal?"Оставьте поле пустым для кода без привязки.":
+  $("recipientHelp").textContent=!personal?"Код без привязки увидят все покупатели. Применить его можно вручную.":
     !$("newPromoExpiry").value?"Личный код будет действовать 90 дней.":"";
 }
 $("newPromoExpiry").oninput=describePromo;
@@ -1075,7 +1083,7 @@ $("promoAdminForm").onsubmit=async event=>{
     renderPromos(result.promos);$("promoAdminForm").reset();previewRecipient();
     $("promoAdminStatus").textContent=result.telegram_sent===true?"Промокод закреплён за профилем и отправлен в Telegram.":
       result.telegram_sent===false?"Код закреплён за профилем. Отправку в Telegram подтвердить не удалось.":
-      match?"Личный код создан. Он появится при входе на сайт с указанной почтой.":"Код создан без привязки. Его можно передать покупателям.";
+      match?"Личный код создан. Он появится при входе на сайт с указанной почтой.":"Код без привязки доступен всем покупателям.";
   }catch(error){
     if(match)previewRecipient();
     $("promoAdminStatus").textContent=error.message;
@@ -1104,7 +1112,7 @@ const orderGuide=(()=>{
     const guest=website&&!catalog.email_verified;
     return [
       [guest?$("orderLogin"):$("contact"),"Контакты",guest?"Подтверди почту кодом из письма.":website?"Проверь почту для связи и счёта.":"Проверь свой @username в Telegram, чтобы мы могли связаться с тобой."],
-      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Лучший личный промокод применится автоматически. Здесь можно выбрать другой, ввести свой или снять скидку."],
+      [$("promoEntry").open?$("promoCode"):$("promoEntry").querySelector("summary"),"Промокод","Самый выгодный промокод применится автоматически. Здесь можно выбрать другой, ввести свой или снять скидку."],
       [guest?$("orderLogin"):$("receiptMethods"),"Получение заказа",guest?"Подтверди почту, чтобы выбрать способ получения.":"Выбери пункт на карте или самовывоз по договорённости. Стоимость доставки войдёт в итог заказа."],
       ...(!$("buyerOzon").hidden?[[$("buyerName"),"Данные получателя","Укажи имя и телефон. Прочти условия передачи данных и рассчитай доставку."]]:[]),
       [$("checkoutStep").querySelector(".total"),"Проверь сумму","Сверь итог и условия доставки. Вернуться к макетам можно по кнопке «К конструктору»."],
@@ -2708,7 +2716,7 @@ async function showProfile(promptLogin=true){
     profileOrders(page);
     for(const code of page.codes){
       const card=part($("myCodes"),"article","");
-      part(card,"strong","Скидка "+code.percent+"%");
+      part(card,"strong",(code.personal?"Личный":"Общий")+" · скидка "+code.percent+"%");
       part(card,"p",code.code);
       card.append(copyButton(code.code));
       if(code.expires_at)part(card,"small","До "+new Date(code.expires_at*1000).toLocaleString("ru-RU",{timeZone:"Europe/Moscow"})+" МСК");
@@ -2798,14 +2806,15 @@ function offers(codes=[]){
       await applyPromo();
     });
     option.dataset.code=code.code;
-    part(option,"span","−"+code.percent+"% · "+code.code);
+    const description=part(option,"span","−"+code.percent+"% · "+code.code);
+    part(description,"small",code.personal?"Личный":"Общий");
     part(option,"span","Применить");
     area.append(option);
   }
 }
 function updatePromoChoice(volumePct){
   if(autoPromo){
-    const best=catalog?.codes?.find(c=>!c.expires_at||c.expires_at*1000>Date.now());
+    const best=catalog?.codes?.find(c=>c.personal&&(!c.expires_at||c.expires_at*1000>Date.now()));
     activePromo=best&&best.percent>volumePct?best:null;
     $("promoCode").value="";
     $("promoMessage").textContent=best&&!activePromo?"Скидка за тираж выгоднее или равна. Промокод сохранится.":"";
@@ -3132,7 +3141,30 @@ async function ozonSetup(op){
   }catch(e){note.textContent=e.message;}
   finally{for(const b of controls)b.disabled=false;}
 }
+function clearMailPassword(){
+  $("outgoingPassword").value="";
+  $("checkMail").textContent="Проверить подключение";
+}
+$("outgoingPassword").oninput=()=>{
+  $("checkMail").textContent=$("outgoingPassword").value?"Проверить и сохранить":"Проверить подключение";
+  $("outgoingStatus").textContent="";
+};
+$("outgoingMail").ontoggle=()=>{if(!$("outgoingMail").open)clearMailPassword();};
+$("mailSetup").onsubmit=async event=>{
+  event.preventDefault();
+  if(website||!catalog.admin||$("checkMail").disabled)return;
+  const password=$("outgoingPassword").value;
+  clearMailPassword();
+  $("checkMail").disabled=$("outgoingPassword").disabled=true;
+  $("outgoingStatus").textContent="Проверяем подключение…";
+  try{
+    await api("mail/setup",password?{password}:{});
+    $("outgoingStatus").textContent=password?"Подключение проверено. Пароль сохранён.":"Почтовый сервер принял пароль.";
+  }catch(e){$("outgoingStatus").textContent=e.message;}
+  finally{$("checkMail").disabled=$("outgoingPassword").disabled=false;}
+};
 $("stockSettings").ontoggle=()=>{
+  if(!$("stockSettings").open)$("outgoingMail").open=false;
   if(!$("stockSettings").open){$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
 };
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};

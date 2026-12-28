@@ -393,7 +393,7 @@ window.addEventListener("load",async()=>{
     def test_personal_code_autopick_and_manual_choice(self):
         self.run_shop(r"""
 const rawFetch=window.fetch;
-let wallet=[{code:"FIVE",percent:5},{code:"LATE",percent:20,expires_at:4102444800},{code:"EARLY",percent:20,expires_at:4000000000}];
+let wallet=[{code:"FIVE",percent:5,personal:true},{code:"LATE",percent:20,personal:true,expires_at:4102444800},{code:"EARLY",percent:20,personal:true,expires_at:4000000000},{code:"PUBLIC",percent:50,personal:false}];
 window.fetch=async(url,args)=>{
  if(url==="/api/catalog")return Response.json({...await (await rawFetch(url,args)).json(),discounts:[[10,5]]});
  if(url==="/api/promo-codes")return Response.json({codes:wallet});
@@ -418,6 +418,9 @@ window.addEventListener("load",async()=>{
   el("promoEntry").open=true;
   const option=name=>el("promoEntry").querySelector('[data-code="'+name+'"]');
   check(option("EARLY").getAttribute("aria-pressed")==="true","marked applied");
+  check(option("PUBLIC").textContent.includes("Общий"),"public visible");
+  option("PUBLIC").click();await until(()=>lastQuote?.total===2500);
+  check(orderPayload().promo_code==="PUBLIC","manual public code");
   option("FIVE").click();await until(()=>lastQuote?.total===4750);
   check(orderPayload().promo_code==="FIVE","one tap");
   el("removePromo").click();check(!orderPayload().promo_code,"opt out");
@@ -429,6 +432,8 @@ window.addEventListener("load",async()=>{
   resetPromo();wallet=wallet.slice(0,1);offers(wallet);el("qty").value=10;prices();
   check(!orderPayload().promo_code&&el("discount").textContent.includes("тираж"),"volume tie");
   el("qty").value=1;prices();check(orderPayload().promo_code==="FIVE","lower quantity");
+  offers([{code:"PUBLIC",percent:50,personal:false}]);prices();
+  check(!orderPayload().promo_code&&option("PUBLIC"),"public only is manual");
   report("ok");
  }catch(e){report(String(e))}
 });

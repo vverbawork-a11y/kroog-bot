@@ -87,12 +87,14 @@ def save(db, uid, data):
 
 def active_codes(db, uid):
     codes = []
-    for p in db.execute("SELECT * FROM promotions WHERE user_id=? AND active=1 ORDER BY id DESC",(uid,)):
+    for p in db.execute("""SELECT * FROM promotions WHERE (user_id=? OR user_id IS NULL)
+                         AND active=1 AND deleted_at IS NULL ORDER BY id DESC""",(uid,)):
         try:
             promotions.validate(db,p["code"],uid)
         except promotions.PromoError:
             continue
-        codes.append({k:p[k] for k in ("code","percent","expires_at")})
+        codes.append(dict(code=p["code"],percent=p["percent"],expires_at=p["expires_at"],
+                          personal=p["user_id"] is not None))
     return sorted(codes, key=lambda p: -p["percent"])
 
 

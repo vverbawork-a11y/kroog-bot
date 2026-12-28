@@ -40,6 +40,40 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         replay=await server.post("/api/email/check",headers=h,json=payload)
         self.assertEqual(replay.status,400)
 
+    async def test_smtp_setup_only_from_admin_mini_app(self):
+        import verification
+        import smtplib
+        from unittest.mock import patch
+        server,h=await self.open_shop()
+        path="/api/mail/setup"
+        self.assertEqual((await server.post(path,headers=h,json={})).status,404)
+        self.assertEqual((await self.client.post(path,headers=self.headers(43),json={})).status,403)
+        settings=dict(KROOG_WEB_SECRET="x"*32,KROOG_SMTP_USER="test@example.org",
+                      KROOG_SMTP_HOST="mail.invalid",KROOG_SMTP_PASSWORD="old")
+        with patch.dict("os.environ",settings),patch("verification.smtplib.SMTP_SSL") as smtp,patch("verification.mail_ready",None):
+            connection=smtp.return_value.__enter__.return_value
+            async def submit(body):
+                return await self.client.post(path,headers=self.headers(42),json=body)
+            connection.login.side_effect=smtplib.SMTPAuthenticationError(535,b"denied")
+            self.assertEqual((await submit({})).status,409)
+            self.assertFalse(verification.mail_ready)
+            connection.login.side_effect=None
+            r=await submit({"password":"new-mail-value"})
+            self.assertEqual(r.status,200,await r.text())
+            self.assertTrue(verification.mail_ready)
+            self.assertNotIn("new-mail-value",await r.text())
+            self.assertNotIn(b"new-mail-value",verification.mail_path().read_bytes())
+            self.assertEqual(verification.mail_path().stat().st_mode & 0o077,0)
+            connection.login.side_effect=smtplib.SMTPAuthenticationError(535,b"denied")
+            self.assertEqual((await submit({"password":"wrong"})).status,409)
+            self.assertTrue(verification.mail_ready)
+            connection.send_message.assert_not_called()
+            connection.login.side_effect=None
+            r=await server.post("/api/email/send",headers=h,json={"contact":"buyer@example.org"})
+            self.assertEqual(r.status,200,await r.text())
+            connection.login.assert_called_with("test@example.org","new-mail-value")
+            connection.send_message.assert_called_once()
+
     async def test_logout_and_sign_in_again(self):
         server, h = await self.open_shop()
         email = "profile@example.ru"

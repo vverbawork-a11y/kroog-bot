@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-28-110">
+<meta name="kroog-release" content="2026-12-28-111">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=110">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=111">
 
 
 <script defer src="/assets/cdek.js?v=103"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=110"></script>
+<script defer src="/assets/shop.js?v=111"></script>
 <script async src="/assets/ambient.js?v=105" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -145,16 +145,18 @@ window.kroogTimer=setTimeout(()=>{
 <label class="consent-row"><input type="checkbox" id="buyerPermit"><span hidden id="postPermitText">Согласен на передачу данных Почте России для доставки. <a href="/assets/consent.html#postal">Условия</a></span><span id="ozPermitText">Согласен на передачу данных в Ozon для расчёта и доставки. <a href="/assets/consent.html#ozon">Условия</a></span></label>
 <button type="button" class="action" id="buyerCalc">Рассчитать доставку</button>
 <p id="buyerRate" role="status"></p></div></div>
+<label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
+<textarea id="orderComment" rows="3" placeholder="Ваш комментарий" aria-describedby="commentCount"></textarea></label>
 <div id="discount"></div><div class="total"><span>Итого</span><b id="total"></b></div>
 <p class="production-time-note">Изготовление от 3 рабочих дней.</p>
-<label class="contact optional-contact" for="orderComment"><span>Комментарий к заказу <small id="commentCount">0 / 5000</small></span>
-<textarea id="orderComment" rows="3" placeholder="Например, сколько секунд оставить между треками" aria-describedby="commentCount"></textarea></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-23-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
-<p class="consent-links"><a href="/offer">Оферта, доставка и возврат</a></p></div>
 <p class="edition" id="reserveInfo" aria-live="polite"></p>
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">Изготовление и доставка оплачиваются вместе после согласования заказа.</p>
+<div class="consent-block">
+<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> <a href="/privacy">Политика</a> <a href="/offer">Оферта, доставка и возврат</a></p>
+<label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-23-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
+<p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
+</div>
 <div class="orderDock">
 <p id="orderStatus" class="checkout-note form-status" role="status" aria-live="polite"></p>
 <button type="button" id="checkoutFix" hidden></button>
@@ -370,7 +372,7 @@ window.kroogTimer=setTimeout(()=>{
 <label class="promo-expiry">Действует до<input id="newPromoExpiry" type="datetime-local"></label>
 <label class="promo-recipient">Получатель (необязательно)<input id="newPromoUser" type="text" maxlength="254" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="ID, @username, телефон или почта" aria-describedby="recipientHelp recipientResult"></label>
 <p id="recipientResult" role="status" aria-live="polite"></p>
-<small id="recipientHelp">Оставьте поле пустым для кода без привязки.</small>
+<small id="recipientHelp">Код без привязки увидят все покупатели. Применить его можно вручную.</small>
 <label class="promo-returning"><input id="newPromoReturning" type="checkbox">Только для повторного заказа</label>
 <button type="submit" id="createPromo">Создать код без привязки</button>
 <p class="help" id="promoAdminStatus" role="status" aria-live="polite"></p>
@@ -379,6 +381,14 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <button type="button" id="stockFinance" hidden>Финансы</button>
 <details name="warehouse" id="stockSettings"><summary>Настройки</summary>
+<details id="outgoingMail" class="promo-manager" hidden>
+<summary>Почта сайта</summary>
+<p class="help">С этого ящика отправляются коды входа и уведомления. Проверка не отправляет писем.</p>
+<form id="mailSetup" autocomplete="off">
+<label class="contact">Пароль noreply@kroogvinyl.ru<input type="password" id="outgoingPassword" autocomplete="new-password" maxlength="256" placeholder="Новый пароль ящика"></label>
+<button type="submit" class="action" id="checkMail">Проверить подключение</button>
+<p class="help" id="outgoingStatus" role="status"></p>
+</form></details>
 <details id="backupManager" class="promo-manager" hidden>
 <summary>Резервные копии</summary>
 <p class="help">На сервере «Круга» копии создаются каждые 6 часов. Копии за последние сутки сохраняются все, затем по одной в день до 7 дней. Вручную можно хранить ещё 3 копии до 7 дней.</p>

@@ -49,7 +49,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-110"
+RELEASE = "2026-12-28-111"
 
 
 CONSENT_VERSION = "2026-12-23-contact"
@@ -432,7 +432,7 @@ async def api_security(request, handler):
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
-                        if request.path in ("/api/cdek/setup", "/api/delivery-balances"):
+                        if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup"):
                             limit = 4096
                         if request.path in ("/api/order-upload", "/api/print-export"):
                             limit = artwork.MAX_CHUNK + 1
@@ -1833,7 +1833,7 @@ def application(bot=None, *, website=None):
                     "candidate_sha", "last_checked", "error") if key in saved}
             except (OSError, ValueError, TypeError):
                 status = {"enabled": True, "phase": "status_unavailable"}
-        return web.json_response({"release": RELEASE, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"backup_verified":recovery.healthy(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
+        return web.json_response({"release": RELEASE, "mail_ready":verification.mail_ready, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"backup_verified":recovery.healthy(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
                                   "commit": status.get("current_sha", os.getenv("KROOG_COMMIT")),
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -1874,6 +1874,10 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/ozon/setup", ozon_delivery.setup_app)
     app.router.add_post(r"/api/orders/{id:\d+}/cdek",cdek_shipping.manage)
     app.router.add_post("/api/cdek/setup",cdek_setup.setup)
+    if not website:
+        app.router.add_post("/api/mail/setup",verification.setup_mail)
+        if bot is not None and os.getenv("KROOG_WEB_ENABLED") == "1":
+            app.cleanup_ctx.append(verification.check_outgoing_mail)
     app.router.add_post("/api/cdek/buyer",cdek.buyer)
     app.router.add_post("/api/postal/buyer",postal_checkout.buyer)
     app.router.add_post("/api/backups",recovery.handle)

@@ -454,6 +454,7 @@ header nav button{font-size:clamp(14px,3.7vw,16px);padding:6px 0;flex:none;white
 #personalOffers button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;margin:8px 0;padding:12px;text-align:left;font-size:15px;overflow-wrap:anywhere}
 #personalOffers button[aria-pressed=true]{background:var(--kroog-lilac);border-color:transparent}
 #personalOffers button span:last-child{flex-shrink:0;font-size:14px}
+#personalOffers button small{display:block;font-size:13px;font-weight:400;margin-top:3px}
 #removePromo{font-size:14px}
 #discount:not(:empty){margin-top:var(--kroog-space-4);overflow-wrap:anywhere}
 
@@ -798,7 +799,16 @@ body[data-building] .orderDock:before{background:#f6f5fc}
 #orderReview small{font-weight:400;font-variant-numeric:tabular-nums;margin-top:4px;font-size:13px;opacity:.78}
 #reviewTotal{display:flex;justify-content:space-between;align-items:center;margin:16px 0 0;font-size:17px}
 #checkoutStep>.line{border:0}
-#checkoutStep>.support-open{margin:0 auto;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#checkoutStep .total{padding-top:0}
+#checkoutStep #discount:not(:empty){margin:0 0 8px}
+#checkoutStep>.consent-block{padding-top:12px;margin:16px 0 0}
+#checkoutStep .consent-links{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 6px}
+#checkoutStep .consent-row{align-items:center;column-gap:8px}
+#checkoutStep .consent-row input{align-self:center}
+#checkoutStep .consent-error{margin:0 0 4px 28px}
+#form #checkoutStep .orderDock{margin-top:0;padding:4px 0 8px}
+#checkoutStep[data-consent-visible] #checkoutFix[data-consent]{display:none}
+#form #checkoutStep .orderDock #submit{border-radius:var(--kroog-radius)}
 #reviewAmount{font-size:19px}
 #orderGuide{position:fixed;inset:0;pointer-events:none;z-index:50;color:#281c30}
 #guideRing{position:fixed;box-shadow:0 0 0 2px var(--kroog-orange),0 0 0 100vmax #21162e42;border-radius:16px}
@@ -827,7 +837,13 @@ body[data-building] .orderDock:before{background:#f6f5fc}
 #cdekActions a,#cdekEstimate,#deliveryRate{color:#4a1513;font-weight:600}
 
 /* Customer support and optional order details */
-.support-open,#mailDialog .support-open{background:transparent;color:inherit;width:fit-content;display:block;margin:8px auto 0;min-height:40px;padding:8px 10px;font-size:14px;text-decoration:underline;text-underline-offset:3px}
+#form #checkoutStep>.support-open,#mailDialog .support-open{
+  display:block;margin:0 auto;width:100%;max-width:510px;min-height:52px;padding:13px 18px;
+  background:white;color:var(--kroog-burgundy);border:1px solid currentColor;border-radius:var(--kroog-radius);
+  font-size:16px;font-weight:500;line-height:1.35;text-align:center;text-decoration:none;
+}
+#mailDialog .support-open{min-height:44px;padding:10px 12px}
+.support-open{font-size:14px}
 header .support-open{margin:0 0 0 auto;padding:4px;min-height:44px;border:0;text-decoration:none}
 header .support-open + #profileNav{margin-left:0}
 #supportDialog{box-sizing:border-box;width:min(92vw,390px);max-height:88dvh;overflow:auto;padding:22px;border:none;border-radius:18px;color:#4a1513;background:#fff}

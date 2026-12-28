@@ -157,7 +157,21 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
             failed=await post("",body|{"code":"SECOND"})
             self.assertFalse((await failed.json())["telegram_sent"])
             wallet=await app.get("/api/promo-codes",headers=self.headers(123456789))
-            self.assertEqual([x["code"] for x in (await wallet.json())["codes"]],["SECOND"])
+            self.assertEqual([x["code"] for x in (await wallet.json())["codes"]],["SECOND","PUBLIC"])
+
+    async def test_unbound_promos_visible_until_redeemed(self):
+        await self.create(percent=50,max_uses=1)
+        await self.create(code="MINE",percent=10,user_id=43)
+        await self.create(code="REPEAT",percent=20,returning_only=True)
+        async def codes(uid,endpoint="promo-codes"):
+            result=await self.client.get('/api/'+endpoint,headers=self.headers(uid))
+            return [(c["code"],c["personal"]) for c in (await result.json())["codes"]]
+        for endpoint in ("profile","catalog","promo-codes"):
+            self.assertEqual(await codes(43,endpoint),[("FRIENDS_TEST",False),("MINE",True)])
+            self.assertEqual(await codes(44,endpoint),[("FRIENDS_TEST",False)])
+        self.assertEqual((await self.place(44)).status,201)
+        self.assertEqual(await codes(43),[("MINE",True)])
+        self.assertEqual(await codes(44),[("REPEAT",False)])
 
     async def test_only_admin_can_delete_promos(self):
         promo = await self.create()
