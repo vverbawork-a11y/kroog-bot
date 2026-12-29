@@ -45,7 +45,7 @@ function display(panel) {
   if(panel!=="shop")orderGuide.stop();
   if(panel!=="inventory"){$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
-  $("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
@@ -2660,7 +2660,6 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
   const emailOrder=o.user_id<0;
-  $("markPaid").textContent=o.pickup?"Подтвердить оплату наличными":"Подтвердить оплату вручную";
   if(!o.cs&&!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
   if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
@@ -2693,9 +2692,10 @@ async function detail(id) {
   hint.textContent=reason||(o.rk_url?progress:"");
   hint.hidden=issue.hidden||!hint.textContent;
   manual.hidden=!waiting;
+  $("manualHint").hidden=!waiting||!o.pickup||!o.total;
   manual.classList.toggle("action",!!reason);
   issue.classList.toggle("action",!reason);
-  if(o.pickup||issue.hidden||issue.disabled)$("markComplete").before(manual);
+  if(o.pickup||issue.hidden||issue.disabled)$("markComplete").before(manual,$("manualHint"));
   else $("togglePickup").after(manual);
   issue.onclick=async()=>{
     if(issue.disabled)return;
@@ -2709,7 +2709,7 @@ async function detail(id) {
   };
   manual.onclick=async()=>{
     if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверьте, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
-    const question=o.pickup?"Получили "+money(o.total)+" наличными за заказ №"+orderNumber(o.id)+"?":
+    const question=o.pickup?"Получили "+money(o.total)+" за заказ №"+orderNumber(o.id)+" наличными или переводом?":
       "Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee||o.cdek_fee?" с доставкой?":"? Клиенту будет отправлена форма доставки.");
     if(!confirm(question))return;
     manual.disabled=issue.disabled=true;

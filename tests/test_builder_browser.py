@@ -310,14 +310,15 @@ window.addEventListener('load',async()=>{
   const link=el('rkIssue'),manual=el('markPaid');
   await detail(8);
   check(link.offsetHeight&&link.disabled&&el('rkHint').offsetHeight&&el('rkHint').innerText.includes('тестовом режиме'),'missing offline reason');
-  check(manual.offsetHeight&&!manual.disabled&&manual.textContent.includes('наличными'),'hidden cash action');
+  check(manual.offsetHeight&&!manual.disabled&&manual.textContent.includes('вручную'),'hidden manual action');
+  check(el('manualHint').offsetHeight&&el('manualHint').innerText.includes('перевод'),'payment instructions');
   Object.assign(row,{rk_enabled:true,rk_reason:null,pickup_payment:'online'});
   await detail(8);
   check(link.offsetHeight&&!link.disabled&&manual.offsetHeight,'missing payment actions');
   check(document.documentElement.scrollWidth<=innerWidth+1,'order width');
   Object.assign(row,{paid:true,stage:'paid'});
   await detail(8);
-  check(link.hidden&&manual.hidden,'payment buttons on paid order');
+  check(link.hidden&&manual.hidden&&el('manualHint').hidden,'payment buttons on paid order');
   check(el('back').textContent.trim()==='Продолжить покупки','receipt navigation');
   result('ok');
  }catch(e){result(String(e))}
