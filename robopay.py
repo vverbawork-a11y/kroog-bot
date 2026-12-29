@@ -29,6 +29,9 @@ def setup(db):
         token TEXT UNIQUE NOT NULL, deadline INTEGER NOT NULL, state TEXT DEFAULT 'open',
         received INTEGER, notified INTEGER DEFAULT 0, attempt INTEGER DEFAULT 0,
         alerted INTEGER DEFAULT 0, alert_attempt INTEGER DEFAULT 0)""")
+    if "retired_ref" not in {r[1] for r in db.execute("PRAGMA table_info(rk_invoice)")}:
+        db.execute("ALTER TABLE rk_invoice ADD COLUMN retired_ref INTEGER")
+    db.execute("CREATE INDEX IF NOT EXISTS rk_retired ON rk_invoice(retired_ref,state)")
 
 
 def settings():
@@ -63,9 +66,9 @@ def unavailable(row,details,inv):
     kind,note = settings()
     if kind!="live":
         return note
-    if inv:
+    if inv and not renewable(row,inv):
         return None if current(row,inv) and link(inv) else "Счёт закрыт или истёк."
-    if not row["expires_at"] or row["expires_at"]<=time.time()+120:
+    if not row["indefinite"] and (not row["expires_at"] or row["expires_at"]<=time.time()+120):
         return "Срок резерва истёк или заканчивается."
     return None
 
@@ -81,7 +84,7 @@ def sign(*fields):
 def current(order,inv):
     return (order and not order["cancelled"] and order["paid_at"] is None
             and not order["completed_at"] and not order["personal_erased_at"]
-            and order["expires_at"] and order["expires_at"]>=inv["deadline"]
+            and (order["indefinite"] or (order["expires_at"] and order["expires_at"]>=inv["deadline"]))
             and finance.cents(json.loads(order["details"])["total"])==inv["amount"])
 
 
@@ -93,7 +96,13 @@ def link(inv):
 
 
 def invoice(db,ref):
-    return db.execute("SELECT * FROM rk_invoice WHERE ref=?",(ref,)).fetchone()
+    return db.execute("""SELECT * FROM rk_invoice WHERE ref=? OR (retired_ref=? AND state='review')
+                         ORDER BY state='review' DESC LIMIT 1""",(ref,ref)).fetchone()
+
+
+def renewable(order,inv):
+    return (inv and inv["state"]=="open" and inv["deadline"]<=time.time()
+            and (order["indefinite"] or (order["expires_at"] or 0)>time.time()+120))
 
 
 def insert(db,ref,amount,deadline):
@@ -127,7 +136,12 @@ async def issue(request):
             amount=finance.cents(d["total"])
             if not amount or data.get("total")!=d["total"]:
                 raise web.HTTPConflict(text="Обновите сумму заказа.")
-            inv=inv or insert(db,ref,amount,int(o["expires_at"])//60*60)
+            if renewable(o,inv):
+                # Preserve old invoice identities for late signed callbacks.
+                db.execute("UPDATE rk_invoice SET retired_ref=ref,ref=NULL,state='retired' WHERE id=?",(inv["id"],))
+                inv=None
+            expires=int(time.time())+86400 if o["indefinite"] else o["expires_at"]
+            inv=inv or insert(db,ref,amount,int(expires)//60*60)
             if not current(o,inv) or not link(inv):
                 raise web.HTTPConflict(text="Этот заказ нельзя оплатить.")
         return web.json_response({"url":link(inv)})
@@ -165,7 +179,7 @@ async def start(request):
         o=None
         if inv["ref"]:
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
-            if not current(o,inv):
+            if not current(o,inv) or invoice(db,inv["ref"])["id"]!=inv["id"]:
                 raise web.HTTPGone(text="Заказ уже закрыт.")
         details=json.loads(o["details"]) if o else {}
         shipping=finance.delivery_fee(details)
@@ -187,20 +201,22 @@ async def result(request):
         raise web.HTTPBadRequest()
     with closing(database.get_connection()) as db,db:
         inv=db.execute("SELECT * FROM rk_invoice WHERE id=?",(num,)).fetchone()
-        kind="live" if inv and inv["ref"] else "test"
+        kind="live" if inv and (inv["ref"] or inv["retired_ref"]) else "test"
         key=credentials(kind)[1]
         if (not key or not inv or not hmac.compare_digest(sig.lower(),sign(raw,num,key))
                 or Decimal(raw)*100!=inv["amount"] or (kind=="live" and form.get("IsTest")=="1")):
             raise web.HTTPForbidden()
         db.execute("BEGIN IMMEDIATE")
         inv=db.execute("SELECT * FROM rk_invoice WHERE id=?",(num,)).fetchone()
-        if inv["state"]=="open":
+        if inv["state"]=="retired":
+            db.execute("UPDATE rk_invoice SET state='review',received=? WHERE id=?",(int(time.time()),num))
+        elif inv["state"]=="open":
             now=int(time.time())
             state="test"
             if inv["ref"]:
                 shop.expire_orders(db)
                 order=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
-                if current(order,inv) and now<=inv["deadline"] and mode()=="live":
+                if current(order,inv) and invoice(db,inv["ref"])["id"]==inv["id"] and now<=inv["deadline"] and mode()=="live":
                     shop.apply_payment(db,order)
                     state="paid"
                 else:
@@ -227,13 +243,13 @@ async def notify(bot):
         if inv:
             db.execute("UPDATE rk_invoice SET attempt=? WHERE id=?",(now,inv["id"]))
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
-            if not current(o,inv) or (o["user_id"]>0 and not profiles.enabled(db,o["user_id"])):
+            if not current(o,inv) or invoice(db,inv["ref"])["id"]!=inv["id"] or (o["user_id"]>0 and not profiles.enabled(db,o["user_id"])):
                 db.execute("UPDATE rk_invoice SET notified=-1 WHERE id=?",(inv["id"],))
                 inv=None
     if issue:
         status="Оплата учтена" if issue["state"]=="paid" else "Проверьте платёж вручную. Заказ не изменён"
         with closing(database.get_connection()) as db:
-            order=db.execute("SELECT display_no FROM live_orders WHERE id=?",(issue["ref"],)).fetchone()
+            order=db.execute("SELECT display_no FROM live_orders WHERE id=?",(issue["ref"] or issue["retired_ref"],)).fetchone()
         await bot.send_message(config.ADMIN_ID,f'{status}. Заказ №{order[0] if order else "—"}. Robokassa №{issue["id"]}, {issue["amount"]/100:.2f} ₽.',parse_mode=None)
         with closing(database.get_connection()) as db,db:
             db.execute("UPDATE rk_invoice SET alerted=1 WHERE id=?",(issue["id"],))

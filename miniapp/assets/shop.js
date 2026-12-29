@@ -45,6 +45,7 @@ function display(panel) {
   if(panel!=="shop")orderGuide.stop();
   if(panel!=="inventory"){$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
+  $("changeHold").hidden=true;
   $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
@@ -2560,6 +2561,7 @@ async function loadOrders(reset=true) {
       row.className="journal-order";
       const title=document.createElement("strong");title.textContent="№"+orderNumber(o.id)+" · "+o.color+" · всего "+o.quantity+" шт.";
       const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.cancelled&&!o.paid&&o.reserved===false?" · без резерва":"")+(!o.notified&&!o.cancelled?" · без уведомления":"");
+      if(o.indefinite&&!o.paid&&!o.cancelled)sub.textContent+=" · Бессрочная бронь";
       row.append(title,sub);$("ordersList").append(row);
     }
     $("ordersCount").title="Активных заказов · "+result.active+" из "+result.count;
@@ -2622,6 +2624,7 @@ async function detail(id) {
       const link=part(summary,"a",value);link.href=href;link.rel="noopener noreferrer";link.target="_blank";
     }
   }
+  if(o.indefinite&&!o.paid&&!o.cancelled)part(summary,"strong","Бессрочная бронь");
   if(o.rk_state==="review")part(summary,"strong","Нужно сверить оплату в Робокассе");
   printFiles(o);
   $("orderInfo").textContent=[
@@ -2690,7 +2693,18 @@ async function detail(id) {
   issue.disabled=!!reason;
   issue.textContent=o.rk_url?"Скопировать ссылку на оплату":"Отправить ссылку на оплату";
   hint.textContent=reason||(o.rk_url?progress:"");
+  if(o.indefinite&&!reason)hint.textContent+=" Счёт действует до 24 часов. Бронь сохранится и после этого.";
   hint.hidden=issue.hidden||!hint.textContent;
+  const hold=$("changeHold");
+  hold.hidden=!waiting||o.reserved===false||!(o.expires_at||o.indefinite);
+  hold.textContent=o.indefinite?"Вернуть бронь на "+(o.reserve_hours||24)+" ч":"Продлить бронь бессрочно";
+  hold.onclick=async()=>{
+    const notice=o.indefinite?"Вернуть обычный срок с текущего момента? Действующий счёт останется доступен до конца его срока.":"Сохранить бронь до оплаты или отмены? Счёт клиенту сейчас не отправится.";
+    if(!confirm("Заказ №"+orderNumber(id)+". "+notice))return;
+    hold.disabled=true;
+    try{await api("orders/"+id+"/reservation",{indefinite:!o.indefinite});await detail(id);}
+    catch(e){alert(e.message);}finally{hold.disabled=false;}
+  };
   manual.hidden=!waiting;
   $("manualHint").hidden=!waiting||!o.pickup||!o.total;
   manual.classList.toggle("action",!!reason);
@@ -3160,7 +3174,8 @@ function profileOrders(page){
     if(order.pickup&&!order.paid_at&&!order.cancelled_at&&pickupPaymentName(order.pickup_payment)&&!order.payment_url)
       part(card,"small","Самовывоз · "+pickupPaymentName(order.pickup_payment).toLowerCase());
     if(!order.external&&!order.paid_at&&!order.cancelled_at&&!order.completed_at){
-      if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
+      if(order.indefinite)part(card,"small","Бессрочная бронь");
+      else if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
       if(order.payment_url)card.append(button("Оплатить · "+money(order.total),()=>openCheckout(order.payment_url)));
       const cancel=button("Отменить заказ",async()=>{
         if(!confirm("Отменить неоплаченный заказ №"+orderNumber(order.id)+"?"))return;

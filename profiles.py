@@ -123,7 +123,7 @@ def read(db, user, before):
         details = json.loads(row["details"])
         item = {key:row[key] for key in ("id","created_at","quantity","pickup","paid_at","completed_at",
             "cancelled_at","review","rating","body","color_id")}
-        item.update(external=row["user_id"]!=uid,channel="Telegram" if row["user_id"]>0 else "Сайт",reserved=details.get("reserved",True),expires_at=row["expires_at"])
+        item.update(external=row["user_id"]!=uid,channel="Telegram" if row["user_id"]>0 else "Сайт",reserved=details.get("reserved",True),indefinite=bool(row["indefinite"]),expires_at=row["expires_at"])
         item.update({k:details.get(k) for k in ("carrier","pickup_payment","oz_fee","cdek_fee","color","rpm","total","label","rush","sleeve",
                                                  "tracklist_a","tracklist_b","durations")})
         orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))

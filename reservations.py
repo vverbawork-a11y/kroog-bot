@@ -94,3 +94,46 @@ def receipt(row):
     details=json.loads(row["details"])
     return dict(id=row["id"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
                 cancelled=bool(row["cancelled"]),paid=bool(row["paid_at"]))
+
+
+def install_holds(db):
+    if "indefinite" in {r[1] for r in db.execute("PRAGMA table_info(shop_orders)")}:
+        return
+    db.execute("ALTER TABLE shop_orders ADD COLUMN indefinite INTEGER NOT NULL DEFAULT 0")
+    # Owner-requested one-off for the existing public order, never a future #8.
+    # Only extend a still active reservation. No stock movement or notification.
+    now = int(time.time())
+    db.execute("""UPDATE shop_orders SET indefinite=1,expires_at=NULL WHERE id IN (
+        SELECT id FROM live_orders WHERE display_no=8 AND created_at <= '2026-12-29 11:36:52'
+        AND expires_at>? AND cancelled=0 AND completed_at IS NULL AND paid_at IS NULL
+        AND personal_erased_at IS NULL AND json_extract(details,'$.reserved')=1
+        AND NOT EXISTS (SELECT 1 FROM rk_invoice i WHERE i.ref=live_orders.id AND i.state IN ('review','paid'))
+        )""",(now,))
+
+
+async def change_hold(request):
+    import shop
+    import robopay
+    import database
+    from contextlib import closing
+    shop.admin(request)
+    flag = (await shop.payload(request)).get("indefinite")
+    if type(flag) is not bool:
+        raise web.HTTPBadRequest(text="Укажи срок брони.")
+    ref = int(request.match_info["id"])
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        shop.expire_orders(db,now)
+        row = db.execute("""SELECT * FROM live_orders WHERE id=? AND cancelled=0 AND paid_at IS NULL
+            AND completed_at IS NULL AND personal_erased_at IS NULL AND (expires_at>? OR indefinite=1)""",
+            (ref,now)).fetchone()
+        inv = robopay.invoice(db,ref)
+        if not row or not json.loads(row["details"]).get("reserved",True) or (inv and inv["state"]!="open"):
+            db.commit()
+            raise web.HTTPConflict(text="Нужна действующая бронь неоплаченного заказа без спора по оплате.")
+        if flag != bool(row["indefinite"]):
+            hours = json.loads(row["details"]).get("reserve_hours") or 24
+            deadline = None if flag else max(now+hours*3600,inv["deadline"] if inv else 0)
+            db.execute("UPDATE shop_orders SET indefinite=?,expires_at=? WHERE id=?",(flag,deadline,ref))
+    return web.json_response({"ok":True})

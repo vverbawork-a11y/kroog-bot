@@ -52,7 +52,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-29-121"
+RELEASE = "2026-12-29-122"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -167,6 +167,7 @@ def setup():
         numbering.setup(db)
         finance.setup(db)
         robopay.setup(db)
+        reservations.install_holds(db)
         cdek.setup(db)
         cdek_shipping.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
@@ -524,7 +525,7 @@ async def catalog(request):
         rk_test=False
         rk_mode,rk_status=robopay.settings()
         if owner and rk_mode=="test":
-            last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
+            last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL AND retired_ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
         "online_payment":rk_mode=="live", "rk_status":rk_status if owner else None,
@@ -1009,7 +1010,7 @@ async def manager_orders(request):
     sweep_expired_orders()
     with closing(database.get_connection()) as db:
         rows = db.execute(
-            "SELECT id,quantity,details,cancelled,paid_at,expires_at,notified,created_at,cancel_reason,completed_at "
+            "SELECT id,quantity,details,cancelled,paid_at,expires_at,indefinite,notified,created_at,cancel_reason,completed_at "
             "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
@@ -1027,7 +1028,7 @@ async def manager_orders(request):
                 details = {}
         except (ValueError, TypeError):
             details = {}
-        orders.append(dict(id=row["id"], quantity=row["quantity"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
+        orders.append(dict(id=row["id"], indefinite=bool(row["indefinite"]), quantity=row["quantity"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
                            color=details.get("color", "Цвет не указан"),
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
@@ -1093,7 +1094,7 @@ async def manager_order(request):
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
                                       rk_url=robopay.link(inv) if not reason else None,
                                       stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
-                                      expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
+                                      indefinite=bool(row["indefinite"]), expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
                                       materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
 
@@ -1394,7 +1395,7 @@ async def notify_once(bot):
     from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
     with closing(database.get_connection()) as db:
         orders = db.execute(
-            "SELECT id,display_no,details,expires_at,quantity FROM live_orders "
+            "SELECT id,display_no,details,expires_at,indefinite,quantity FROM live_orders "
             "WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
     for order in orders:
         ref = order["id"]
@@ -1416,6 +1417,8 @@ async def notify_once(bot):
                 message += f"\nВключена доставка СДЭК · {o['cdek_fee']/100:.2f} ₽"
             if not o.get("reserved",True):
                 message += "\nБез резерва · списание при подтверждении оплаты"
+            elif order["indefinite"]:
+                message += "\nБессрочная бронь"
             elif order["expires_at"]:
                 from zoneinfo import ZoneInfo
                 message += datetime.fromtimestamp(order["expires_at"],ZoneInfo("Europe/Moscow")).strftime("\nРезерв до %d.%m %H:%M МСК")
@@ -2104,6 +2107,7 @@ def application(bot=None, *, website=None):
     app.router.add_get("/api/orders/0", print_proof)
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/cancel", manager_order)
+    app.router.add_post(r"/api/orders/{id:\d+}/reservation", reservations.change_hold)
     app.router.add_post(r"/api/orders/{id:\d+}/paid", mark_paid)
     app.router.add_post(r"/api/orders/{id:\d+}/complete", complete_order)
     app.router.add_post(r"/api/orders/{id:\d+}/privacy", order_privacy)
