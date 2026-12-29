@@ -22,6 +22,7 @@ import npd_client as npd
 import verification
 
 STATES = {
+    "sber": "Перевод на Сбер · проверь чек",
     "new": "Готовим чек",
     "auth": "Проверь подключение «Моего налога»",
     "issuing": "Ждём ответ ФНС",
@@ -44,6 +45,8 @@ def setup(db):
         title TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT UNIQUE,
         attempts INTEGER DEFAULT 0, due INTEGER NOT NULL DEFAULT 0, sent INTEGER)""")
     db.execute("CREATE INDEX IF NOT EXISTS fiscal_due ON fiscal_receipts(state,due)")
+    if "sber" not in {r[1] for r in db.execute("PRAGMA table_info(fiscal_receipts)")}:
+        db.execute("ALTER TABLE fiscal_receipts ADD COLUMN sber INTEGER NOT NULL DEFAULT 0")
 
 
 def summary():
@@ -66,19 +69,24 @@ def name(number):
     return f"Изготовление виниловых пластинок по индивидуальному заказу {number}"
 
 
-def enqueue(db, row, source):
+def enqueue(db, row, source, *, sber=False):
     # Caller has just set paid_at in the SAME write transaction.
     total = finance.cents(json.loads(row["details"]).get("total") or 0)
     if not total or row["paid_at"] is not None:
         return
     connected = npd.path().is_file()
-    if source == "manual" and not connected:
+    if source == "manual" and not connected and not sber:
         return
-    state = "new" if source == "manual" else ("lookup" if connected else "provider")
-    db.execute("""INSERT OR IGNORE INTO fiscal_receipts(ref,source,amount,paid,title,state)
-                  SELECT id,?,?,paid_at,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
+    # A card transfer can be recorded before a bank receipt is available.
+    # This state is never claimed for income registration or automated matching.
+    if source == "manual":
+        state = "sber" if sber else "new"
+    else:
+        state = "lookup" if connected else "provider"
+    db.execute("""INSERT OR IGNORE INTO fiscal_receipts(ref,source,amount,paid,title,state,sber)
+                  SELECT id,?,?,paid_at,?,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
                   AND cancelled=0 AND personal_erased_at IS NULL""",
-               (source,total,name(numbering.code(row["id"])),state,row["id"]))
+               (source,total,name(numbering.code(row["id"])),state,int(sber),row["id"]))
 
 
 def url(rid):
@@ -89,7 +97,7 @@ def url(rid):
 def view(db, ref):
     r = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?", (ref,)).fetchone()
     if r:
-        return dict(source=r["source"], state=r["state"], note=STATES[r["state"]],
+        return dict(source=r["source"], sber=bool(r["sber"]), state=r["state"], note=STATES[r["state"]],
                     link=url(r["receipt"]), sent=r["sent"])
 
 
@@ -211,6 +219,9 @@ async def process(bot):
     if job["state"]=="sending":
         await deliver(bot,job,row)
         return
+    if job["sber"]:
+        move(job,"hold")
+        return
     async with npd.LOCK:
         try:
             token = await npd.access()
@@ -269,15 +280,31 @@ async def process(bot):
 async def action(request):
     import shop
     shop.admin(request)
-    op = (await shop.payload(request)).get("op")
+    data = await shop.payload(request)
+    op = data.get("op")
     ref = int(request.match_info["id"])
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         job = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?",(ref,)).fetchone()
         if not job or not eligible(db,job):
             raise web.HTTPConflict(text="Проверь заказ и статус платежа.")
-        if op=="resend" and job["receipt"] and job["state"] in ("sent","failed","provider"):
+        if op=="send_sber" and job["sber"] and job["source"]=="manual" and job["state"]=="sber" and not job["receipt"]:
+            # Only an owner-reviewed FNS link issued to this workshop can be forwarded.
+            # Rebuild it on delivery, never store/fetch a client-provided URL.
+            link = data.get("link")
+            rid = link.strip().removesuffix("/print").rsplit("/",1)[-1] if isinstance(link,str) and len(link)<256 else ""
+            if not rid or url(rid) != link.strip():
+                raise web.HTTPBadRequest(text="Нужна прямая ссылка на чек мастерской из «Моего налога».")
+            if data.get("checked") is not True or data.get("amount")!=job["amount"]:
+                raise web.HTTPConflict(text="Сверь заказ, сумму и чек в «Моём налоге».")
+            if db.execute("SELECT 1 FROM fiscal_receipts WHERE lower(receipt)=lower(?)",(rid,)).fetchone():
+                raise web.HTTPConflict(text="Этот чек уже привязан к заказу.")
+            db.execute("UPDATE fiscal_receipts SET receipt=? WHERE ref=?",(rid,ref))
             target="deliver"
+        elif op=="resend" and job["receipt"] and job["state"] in ("sent","failed","provider"):
+            target="deliver"
+        elif job["sber"]:
+            raise web.HTTPConflict(text="Перевод на Сбер. Новый чек в «Круге» не создаётся.")
         elif op=="lookup" and not job["receipt"] and job["state"] in ("review","provider") and npd.path().is_file():
             target="lookup"
         elif op=="resume" and job["source"]=="manual" and job["state"]=="auth" and npd.path().is_file():

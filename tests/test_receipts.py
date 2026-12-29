@@ -21,6 +21,8 @@ class Fiscal(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         await self.fixture.asyncSetUp(self)
         self.enterContext(patch.dict(os.environ,KROOG_WEB_SECRET="z"*64))
+        self.config=dict(platformStatus={"up":True},useCaptcha=False,useWebCaptcha=False)
+        self.conditions=self.enterContext(patch.object(npd,"exchange",return_value=self.config))
         self.tax=self.enterContext(patch.object(npd,"call",side_effect=self.fake))
         self.mail=self.enterContext(patch("verification.mail_message"))
         self.bot=AsyncMock()
@@ -218,12 +220,128 @@ class Fiscal(unittest.IsolatedAsyncioTestCase):
         await self.post("/api/npd",dict(op="start",phone="9000000000"),429)
         self.tax.assert_awaited_once()
 
-    async def test_public_page_check_no_sms(self):
-        with patch.object(npd,"exchange",return_value={}) as check:
-            await self.post("/api/npd",dict(op="diagnose"),403,43)
-            check.assert_not_called()
-            result=await self.post("/api/npd",dict(op="diagnose"))
-            check.assert_awaited_once_with(None)
-            self.assertIn("СМС не запрашивали",result["note"])
-            self.assertEqual((await self.post("/api/npd",dict(op="status")))["sms"]["wait"],0)
+
+    async def test_public_config_check_no_sms(self):
+        await self.post("/api/npd",dict(op="diagnose"),403,43)
+        self.conditions.assert_not_called()
+        result=await self.post("/api/npd",dict(op="diagnose"))
+        self.conditions.assert_awaited_once_with("v1/configuration")
+        self.assertTrue(result["available"])
+        self.assertIn("СМС не запрашивали",result["note"])
+        self.assertEqual((await self.post("/api/npd",dict(op="status")))["sms"]["wait"],0)
         self.tax.assert_not_called()
+
+    async def test_captcha_or_unknown_rules_stop_before_phone_and_limits(self):
+        for config in [self.config|dict(useWebCaptcha=True),self.config|dict(useCaptcha=True),
+                       self.config|dict(platformStatus={"up":False}),{},dict(useCaptcha=False),
+                       self.config|dict(useWebCaptcha=0),self.config|dict(useCaptcha=None)]:
+            self.conditions.return_value=config
+            st=await self.post("/api/npd",dict(op="status"))
+            self.assertFalse(st["login"]["available"])
+            self.assertFalse(st["connected"])
+            if config.get("useWebCaptcha") or config.get("useCaptcha"):
+                self.assertIn("капча",st["login"]["note"])
+            r=await self.client.post("/api/npd",headers=self.admin,json=dict(op="start",phone="9000000000"))
+            self.assertEqual(r.status,409)
+            self.assertEqual(r.headers.get("X-Kroog-SMS"),"unavailable")
+            self.assertNotIn("Retry-After",r.headers)
+            self.assertNotIn("900000",await r.text())
+        self.conditions.side_effect=npd.Unavailable("network")
+        await self.post("/api/npd",dict(op="start",phone="9000000000"),409)
+        self.tax.assert_not_called()
+        with closing(database.get_connection()) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM api_limits WHERE bucket LIKE 'npd-sms%'").fetchone())
+
+    async def test_recheck_on_submit_and_web_payload(self):
+        st=await self.post("/api/npd",dict(op="status"))
+        self.assertTrue(st["login"]["available"])
+        self.conditions.return_value=self.config|dict(useWebCaptcha=True)
+        await self.post("/api/npd",dict(op="start",phone="9000000000"),409)
+        self.tax.assert_not_called()
+        self.conditions.return_value=self.config
+        await self.connect()
+        self.assertEqual(self.tax.await_args_list[0].args,("v2/auth/challenge/sms/start",{
+            "deviceData":{"sourceType":"WEB"},"phone":"79000000000","requireTpToBeActive":True}))
+        self.assertEqual(self.conditions.await_count,3)
+        self.conditions.reset_mock()
+        st=await self.post("/api/npd",dict(op="status"))
+        self.assertTrue(st["connected"])
+        self.conditions.assert_not_called()
+        self.assertFalse(self.sales)
+
+    async def test_422_uses_safe_category_without_phone_or_challenge(self):
+        for code,expected in [("registration.sms.verification.not.expired","pending"),
+                              ("phone.change.has.not.expire","pending"),
+                              ("taxpayer.not.active","inactive"),("unrecognized","rejected")]:
+            self.assertEqual(npd.http_failure(422,0,{"code":code}).reason,expected)
+        self.tax.side_effect=npd.http_failure(422,0,{"errors":{"captchaToken":"private 79000000000"}})
+        r=await self.client.post("/api/npd",headers=self.admin,json=dict(op="start",phone="9000000000"))
+        self.assertEqual(r.status,409)
+        self.assertEqual(r.headers.get("X-Kroog-SMS"),"unavailable")
+        text=await r.text()
+        self.assertIn("капча",text)
+        self.assertIn("422",text)
+        self.assertNotIn("private",text)
+        self.assertNotIn("900000",text)
+        self.tax.assert_awaited_once()
+        with closing(database.get_connection()) as db:
+            self.assertEqual(db.execute("SELECT count FROM api_limits WHERE bucket='npd-sms-daily'").fetchone()[0],0)
+
+    async def test_sber_without_tax_login_manual_forward(self):
+        pay=dict(method="sber",issue_receipt=False,total=self.total)
+        await self.post(self.url+"/paid",pay,403,43)
+        await self.post(self.url+"/paid",dict(pay,issue_receipt=True),409)
+        await self.post(self.url+"/paid",dict(pay,total=1),409)
+        await self.post(self.url+"/paid",dict(pay,method="other"),400)
+        await self.post(self.url+"/paid",pay)
+        await self.post(self.url+"/paid",pay)
+        self.assertEqual(self.job()["state"],"sber")
+        await receipts.process(self.bot)
+        self.bot.send_message.assert_not_called()
+        action=self.url+"/receipt"
+        link=receipts.url("banklink1")
+        body=dict(op="send_sber",checked=True,amount=self.total*100,link=link)
+        await self.post(action,body,403,43)
+        for bad in (None,1,"",link+"?a=b",link.replace(npd.SELLER,"0"*12),
+                    link.replace("lknpd.nalog.ru","example.org"),link.replace("/print","/../print")):
+            await self.post(action,dict(body,link=bad),400)
+        await self.post(action,dict(body,checked=False),409)
+        await self.post(action,dict(body,amount=1),409)
+        await self.post(action,body)
+        await self.post(action,body,409)
+        await receipts.process(self.bot)
+        await receipts.process(self.bot)
+        self.bot.send_message.assert_awaited_once()
+        self.assertIn(link,self.bot.send_message.await_args.args[1])
+        self.assertEqual(self.job()["state"],"sent")
+        self.tax.assert_not_called()
+        self.conditions.assert_not_called()
+
+    async def test_sber_never_issues_even_when_connected(self):
+        await self.connect()
+        self.tax.reset_mock()
+        pay=dict(method="sber",issue_receipt=False,total=self.total)
+        await self.post(self.url+"/paid",pay)
+        self.assertTrue(self.job()["sber"])
+        await self.post(self.url+"/paid",self.pay)
+        for op in ("resume","lookup","resend"):
+            await self.post(self.url+"/receipt",dict(op=op),409)
+        await receipts.process(self.bot)
+        self.assertEqual(self.job()["state"],"sber")
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE fiscal_receipts SET state='new'")
+        await receipts.process(self.bot)
+        self.assertEqual(self.job()["state"],"hold")
+        self.tax.assert_not_called()
+        self.bot.send_message.assert_not_called()
+
+    async def test_sber_open_invoice_and_late_robokassa(self):
+        await self.create()
+        pay=dict(method="sber",issue_receipt=False,total=self.total)
+        await self.post(self.url+"/paid",pay,409)
+        await self.post(self.url+"/paid",dict(pay,invoice=int(self.num)))
+        await self.callback()
+        await receipts.process(self.bot)
+        self.assertEqual(self.job()["state"],"sber")
+        self.tax.assert_not_called()
+        self.bot.send_message.assert_not_called()

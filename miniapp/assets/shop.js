@@ -51,7 +51,7 @@ function display(panel) {
   if(panel!=="inventory"){$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("markMade").hidden=$("deferPayment").hidden=$("changeHold").hidden=true;
-  $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("sberPaid").hidden=$("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
@@ -81,6 +81,7 @@ async function api(path,data,extraHeaders={}) {
       if(response.status===507)message="На сервере недостаточно места. Файлы остались в форме, попробуйте позже.";
       const error=new Error(message);
       error.status=response.status;
+      if(path==="npd")error.smsUnavailable=response.headers.get("X-Kroog-SMS")==="unavailable";
       if(response.status===429||path==="npd")error.retryAfter=Number(response.headers.get("Retry-After"));
       throw error;
     }
@@ -874,7 +875,7 @@ $("inquiryForm").onsubmit=async e=>{
     $("receiptText").textContent="Запрос по цвету «"+interestColor.name+
       "» принят. О поступлении сообщим "+(website?"на почту.":"в Telegram.");
     $("receiptFiles").replaceChildren();
-    $("cancelOrder").hidden=true;$("markPaid").hidden=true;
+    $("cancelOrder").hidden=true;$("sberPaid").hidden=$("markPaid").hidden=true;
     interestRequestId=null;
   } catch(error) {
     $("status").textContent=error.message;
@@ -2078,9 +2079,9 @@ function renderNpdWait(){
   if(!panel.open)return;
   const start=$("npdStart"),verify=$("npdVerify"),back=$("npdBack");
   if(npdChallenge&&now>=npdExpires&&!busy){
-    npdChallenge="";$("npdCodeForm").reset();
-    $("npdCodeForm").hidden=true;$("npdPhoneForm").hidden=false;
-    $("npdNote").textContent="Время ввода кода истекло. Запроси новый код.";
+    loginNpd();
+    $("npdNote").textContent="Время ввода кода истекло.";
+    return;
   }
   const wait=Math.max(0,(npdWait-now)/1000),until=Math.max(0,(npdVerifyWait-now)/1000);
   start.disabled=busy||wait>0;
@@ -2097,33 +2098,56 @@ function resetNpd(){
   npdChallenge="";npdExpires=0;
   $("npdPhoneForm").reset();$("npdCodeForm").reset();
   $("npdPhoneForm").hidden=$("npdCodeForm").hidden=$("npdControls").hidden=true;
+  $("npdAccess").hidden=$("npdManual").hidden=$("npdHelp").hidden=true;
+  $("npdConditions").textContent="";
   $("npdNote").textContent=$("npdClock").textContent="";
   $("npdIssues").replaceChildren();
 }
 function loginNpd(){
-  resetNpd();
-  $("npdPhoneForm").hidden=false;
-  renderNpdWait();
+  clearTimeout(npdTimer);
+  npdChallenge="";npdExpires=0;
+  $("npdCodeForm").reset();$("npdCodeForm").hidden=true;
+  $("npdNote").textContent=$("npdClock").textContent="";
+  npdRequest("diagnose");
+}
+function showNpdLogin(options,explicit=false){
+  const ready=options?.available===true;
+  $("npdAccess").hidden=false;
+  $("npdManual").hidden=ready;
+  $("npdHelp").hidden=!ready;
+  $("npdPhoneForm").hidden=!ready;
+  if(!ready)$("npdPhoneForm").reset();
+  const text=$("npdConditions");
+  text.textContent=ready&&!explicit?"":options?.note||"Не удалось проверить условия входа. СМС не запрашивали.";
+  text.hidden=!text.textContent;
 }
 function showChallenge(data){
   npdChallenge=data.challenge;
   npdExpires=Date.now()+1000*(data.expires_in||120);
   npdWait=Math.max(npdWait,npdExpires);
   $("npdPhoneForm").reset();$("npdPhoneForm").hidden=true;
+  $("npdAccess").hidden=true;
+  $("npdHelp").hidden=false;
   $("npdCodeForm").hidden=false;
   $("npdNote").textContent="ФНС приняла запрос. Введи код здесь. В чат его не отправляй.";
 }
 async function npdRequest(op,params={}){
   const panel=$("npdManager"),note=$("npdNote");
-  if(!catalog?.admin||panel.dataset.busy||(op==="start"&&npdWait>Date.now())||
+  if(!catalog?.admin||panel.dataset.busy||(op==="start"&&($("npdPhoneForm").hidden||npdWait>Date.now()))||
       (op==="verify"&&(!npdChallenge||npdVerifyWait>Date.now()||npdExpires<=Date.now())))return;
   panel.dataset.busy="1";
-  note.textContent=op==="status"?"":"Подожди…";
+  if(op==="diagnose"){
+    $("npdAccess").hidden=$("npdConditions").hidden=false;
+    $("npdConditions").textContent="Проверяем условия входа…";
+  }else if(op==="status"){
+    $("npdState").textContent="Проверяем настройки…";
+    note.textContent="";
+  }else note.textContent="Подожди…";
   panel.querySelectorAll("button").forEach(b=>b.disabled=true);
   try{
     const data=await api("npd",{op,...params});
     if(!panel.open||!catalog?.admin)return;
-    if(op==="diagnose"){note.textContent=data.note;return;}
+    if(op==="diagnose"){showNpdLogin(data,true);return;}
     if(op==="start"){
       showChallenge(data);
       $("npdCode").focus();return;
@@ -2131,19 +2155,29 @@ async function npdRequest(op,params={}){
     resetNpd();
     npdWait=Date.now()+(data.sms?.wait||0)*1000;
     npdVerifyWait=Date.now()+(data.verification?.wait||0)*1000;
-    $("npdState").textContent=data.connected?"Авточеки для ручных оплат включены":"Авточеки для ручных оплат выключены";
+    $("npdState").textContent=data.connected?"Наличные и другие оплаты · авточеки включены":"Наличные и другие оплаты · авточеки выключены";
     $("npdControls").hidden=!data.connected;
-    $("npdPhoneForm").hidden=data.connected;
+    $("npdHelp").hidden=!data.connected;
+    if(!data.connected&&!data.challenge)showNpdLogin(data.login);
     $("rkStatus").textContent=data.rk;
     if(data.challenge)showChallenge(data);
     else if(op==="check"||op==="verify")note.textContent="ФНС подтвердила вход. Чек не создавался.";
-    else if(!data.connected&&data.sms?.wait)note.textContent=data.sms.note;
+    else if(!data.connected&&data.login?.available&&data.sms?.wait)note.textContent=data.sms.note;
     for(const item of data.problems){
       $("npdIssues").append(button(item.number+" · "+item.note,()=>detail(item.id).catch(e=>note.textContent=e.message)));
     }
   }catch(e){
     if(!panel.open||!catalog?.admin)return;
     if(op==="status")$("npdState").textContent="Не удалось загрузить настройки.";
+    if(e.smsUnavailable){
+      note.textContent=e.message;
+      showNpdLogin({available:false,note:"Запрос кода приостановлен. Можно проверить условия входа без СМС."});
+      return;
+    }
+    if(op==="diagnose"){
+      showNpdLogin({available:false,note:e.message+(e.retryAfter>0?" Обновить через "+npdCountdown(e.retryAfter)+".":"")});
+      return;
+    }
     note.textContent=e.message;
     if(e.retryAfter>0){
       const until=Date.now()+1000*e.retryAfter;
@@ -2171,13 +2205,45 @@ $("npdCheck").onclick=()=>npdRequest("check");
 $("npdOff").onclick=()=>{
   if(confirm("Удалить доступ к кабинету ФНС с сервера? Новые ручные оплаты останутся без автоматических чеков."))npdRequest("disconnect");
 };
+function bankReceipt(check,o){
+  const form=part(check,"div","");
+  form.className="bank-receipt";
+  const input=part(form,"input","");
+  input.type="url";input.maxLength=255;input.autocomplete="off";
+  input.placeholder="Ссылка на готовый чек ФНС";
+  input.setAttribute("aria-label",input.placeholder);
+  const preview=part(form,"a","Сверить чек в ФНС");
+  preview.target="_blank";preview.rel="noopener noreferrer";preview.hidden=true;
+  const target=o.user_id>0?"в бот":"на почту";
+  const send=button("Отправить готовый чек "+target,async()=>{
+    const link=input.value.trim();
+    if(send.disabled||preview.hidden||preview.href!==link)return;
+    if(!confirm("Проверь, что это действующий чек по заказу "+orderCode(o.id)+" на "+money(o.total)+". Отправить его клиенту "+target+"?"))return;
+    send.disabled=true;input.disabled=true;
+    try{
+      await api("orders/"+o.id+"/receipt",{op:"send_sber",link,checked:true,amount:Math.round(o.total*100)});
+      await detail(o.id);
+    }catch(e){status.textContent=e.message;input.disabled=send.disabled=false;}
+  });
+  form.append(send);send.disabled=true;
+  const status=part(form,"small","");status.setAttribute("role","status");
+  input.oninput=()=>{
+    const url=input.value.trim();
+    const ok=/^https:\/\/lknpd\.nalog\.ru\/api\/v1\/receipt\/[0-9]{12}\/[a-zA-Z0-9_-]{6,64}\/print$/.test(url);
+    send.disabled=preview.hidden=!ok;
+    if(ok)preview.href=url;else preview.removeAttribute("href");
+    status.textContent=url&&!ok?"Скопируй прямую ссылку из «Моего налога».":"";
+  };
+}
 function fiscalPanel(root,o,count=0){
   const f=o.fiscal;
   const label=f?.state==="sent"?"Чек отправлен "+(o.user_id>0?"в бот":"на почту"):f?.note||"Чек";
   const check=part(root,"details","");check.className="order-details";
   part(check,"summary",label+" · "+money(o.total));
   const note=part(check,"p","");
-  note.textContent=f?.source==="rk"||o.rk_state==="paid"?
+  note.textContent=f?.sber?
+    (f.link?"Перевод на Сбер. К заказу привязан готовый чек.":"Сверь авточек в Сбере или «Моём налоге». Чтобы отправить его клиенту через «Круг», вставь ссылку из «Моего налога». Новый чек здесь не создаётся."):
+    f?.source==="rk"||o.rk_state==="paid"?
     "Чек создаёт Робокасса. Письмо направляется на адрес из платёжной формы. Повторно доход не регистрируем.":
     f?"Ручная оплата. Чек для физлица.":"На момент оплаты авточеки не были подключены. Проверь продажу в «Моём налоге».";
   if(f?.state==="review"){
@@ -2186,6 +2252,7 @@ function fiscalPanel(root,o,count=0){
   }
   const link=part(check,"a",f?.link?"Открыть чек ↗":"Открыть «Мой налог» ↗");
   link.href=f?.link||"https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
+  if(f?.sber&&f.state==="sber"&&!f.link)bankReceipt(check,o);
   function act(text,op,confirmText){
     const b=button(text,async()=>{
       if(confirmText&&!confirm(confirmText))return;
@@ -2396,7 +2463,7 @@ $("form").onsubmit=async e=>{
       $("receiptText").textContent+="\nСамовывоз · "+money(payload.expected_total)+(method?"\n"+method:"");
     }
     else $("receiptText").textContent+="\n"+carrierName(payload)+" · "+money(payload.expected_total)+" с доставкой.";
-    $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
+    $("cancelOrder").hidden=true;$("sberPaid").hidden=$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
   } catch(error) {
     if(website && /Подтвердите .*почту/i.test(error.message)){catalog.email_verified=false;syncLogin();openMail();}
     if(/промокод/i.test(error.message)) {
@@ -2830,7 +2897,7 @@ async function detail(id) {
       };
     } catch(e) {$("deliverySummary").textContent=e.message;}
   }
-  const issue=$("rkIssue"),manual=$("markPaid"),hint=$("rkHint");
+  const issue=$("rkIssue"),manual=$("markPaid"),bank=$("sberPaid"),hint=$("rkHint");
   const waiting=!o.cancelled&&!o.paid&&!o.completed_at&&!o.personal_erased_at&&o.rk_state!=="review";
   const reason=o.rk_reason||(!o.rk_enabled?"Онлайн-оплата пока выключена.":o.reserved===false?
     "Для оплаты онлайн нужен резерв.":!o.total?"Сумма к оплате равна нулю.":o.rk_number&&!o.rk_url?"Счёт закрыт.":"");
@@ -2872,34 +2939,45 @@ async function detail(id) {
     catch(e){alert(e.message);}finally{hold.disabled=false;}
   };
   manual.hidden=!waiting;
+  bank.hidden=!waiting||!o.total;
+  bank.disabled=manual.disabled=false;
   const fiscal=!!o.npd_enabled&&o.total>0;
-  manual.textContent=fiscal?"Оплачено вручную · выдать чек":"Подтвердить оплату вручную";
+  manual.textContent=fiscal?"Наличные и другие оплаты · выдать чек":"Другая оплата вручную";
+  $("manualHint").textContent="Для наличных и переводов в другие банки проверь, был ли уже выдан чек.";
   $("manualHint").hidden=!waiting||!o.pickup||!o.total;
-  manual.classList.toggle("action",!!reason);
+  bank.classList.toggle("action",!!reason&&o.pickup_payment!=="cash");
+  manual.classList.toggle("action",!!reason&&(bank.hidden||o.pickup_payment==="cash"));
   issue.classList.toggle("action",!reason);
   if(o.pickup||issue.hidden||issue.disabled)$("markComplete").before(manual,$("manualHint"));
   else $("togglePickup").after(manual);
+  if(o.pickup||issue.hidden||issue.disabled)manual.before(bank);
+  else $("markComplete").before(bank);
   issue.onclick=async()=>{
     if(issue.disabled)return;
     if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
     const change=o.pickup&&o.pickup_payment==="cash"?"Покупатель выбрал наличные. Согласовали переход на онлайн-оплату?\n":"";
     if(!confirm(change+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
-    issue.disabled=manual.disabled=true;
+    issue.disabled=manual.disabled=bank.disabled=true;
     try{await api("orders/"+id+"/invoice",{total:o.total});await detail(id);}
     catch(e){alert(e.message);issue.disabled=false;}
-    finally{manual.disabled=false;}
+    finally{manual.disabled=bank.disabled=false;}
   };
-  manual.onclick=async()=>{
-    if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверьте, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
-    const question="Получил "+money(o.total)+" за "+orderCode(id)+" наличными или переводом?"+
-      (fiscal?" Выпустим чек физлицу и отправим "+channel+".":" Автоматический чек не подключён.")+
+  const recordPayment=async(sber)=>{
+    if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверь, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
+    const question="Получил "+money(o.total)+" за "+orderCode(id)+(sber?" на карту Сбера?":" наличными или другим способом?")+
+      (sber?" Проверь чек в Сбере. «Круг» только отметит оплату, новый чек не создаст.":
+       fiscal?" Убедись, что банк не выдал чек. «Круг» оформит новый чек и отправит "+channel+".":" «Круг» чек не создаст.")+
       (!o.pickup&&!o.oz_fee&&!o.deferred?" Клиент получит форму доставки.":"");
     if(!confirm(question))return;
-    manual.disabled=issue.disabled=true;
-    try{await api("orders/"+id+"/paid",{issue_receipt:fiscal,total:o.total,invoice:o.rk_number});await detail(id);}
-    catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
-    finally{manual.disabled=false;}
+    manual.disabled=bank.disabled=issue.disabled=true;
+    try{
+      await api("orders/"+id+"/paid",{method:sber?"sber":"manual",issue_receipt:!sber&&fiscal,total:o.total,invoice:o.rk_number});
+      await detail(id);
+    }catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
+    finally{manual.disabled=bank.disabled=false;}
   };
+  manual.onclick=()=>recordPayment(false);
+  bank.onclick=()=>recordPayment(true);
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=!!(o.cs&&(o.stage!=="sent"||o.cs.status!=="DELIVERED"))||o.cancelled||!o.paid||!!o.completed_at||!!(o.oz_fee&&(!o.oz?.order||o.oz.packages.some(p=>p.status!=="delivered")));
   $("markComplete").onclick=async()=>{

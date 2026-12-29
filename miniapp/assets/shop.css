@@ -995,3 +995,9 @@ header .support-open + #profileNav{margin-left:0}
 #npdNote:empty,#npdIssues:empty {display:none!important}
 #npdManager button,#receipt .order-details button {white-space:normal;overflow-wrap:anywhere}
 #receipt .order-details a+button {display:block;margin-top:12px}
+
+#npdManager a {color:inherit;text-underline-offset:3px}
+#receiptFiles .bank-receipt {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:14px 0 2px}
+#receiptFiles .bank-receipt input {width:100%;min-width:0;font-size:16px}
+#receiptFiles .bank-receipt a {margin:0}
+#receiptFiles .bank-receipt button {min-height:44px;width:100%;margin:0}

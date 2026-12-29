@@ -28,6 +28,7 @@ import database
 from finance import MSK
 
 BASE = "https://lknpd.nalog.ru/api/"
+CONFIG = "v1/configuration"
 # Only the seller named in the shop's public offer may authorise this installation.
 SELLER = "615422329003"
 AGENT = "Kroog/1.0 (https://kroogvinyl.ru)"
@@ -57,18 +58,26 @@ def retry_after(value):
 def http_failure(status, retry, data=None):
     # Do not pass through arbitrary error messages. Some repeat the phone or code.
     raw = data if isinstance(data,dict) else {}
-    text = " ".join(str(raw.get(k,""))[:300] for k in ("code","error","message","errorCode")).lower()
+    text = " ".join(str(raw.get(k,""))[:300] for k in
+                    ("code","error","message","errorCode","errors","detail","description")).lower()
     if status==429 or any(s in text for s in ("too_many", "rate_limit", "слишком много", "превышен лимит")):
         return Unavailable("throttle",status,retry or 120)
-    if "captcha" in text or "капч" in text:
+    if "captcha" in text or "капч" in text or "робот" in text:
         return Unavailable("captcha",status,retry)
-    if "повторн" in text or "already_sent" in text or "already_exist" in text:
+    if any(s in text for s in ("registration.sms.verification.not.expired",
+                                "phone.change.has.not.expire","already_sent","already_exist",
+                                "код ещё действует","код еще действует","повторный запрос")):
         return Unavailable("pending",status,retry or 120)
+    if "taxpayer.not.active" in text:
+        return Unavailable("inactive",status,retry)
+    if "devicedata" in text or "sourcetype" in text:
+        return Unavailable("device",status,retry)
     if status in (401,403):
         return Reconnect("denied",status,retry)
     if status >= 500:
         return Unavailable("server",status,retry)
-    if "phone" in text or "телефон" in text:
+    if any(s in text for s in ("invalid_phone","phone.invalid","неверный телефон",
+                               "неверный номер","некорректный номер","номер не зарегистрирован")):
         return Unavailable("phone",status,retry)
     if 300 <= status < 400:
         return Unavailable("redirect",status,retry)
@@ -84,7 +93,10 @@ def reason_text(error, *, verify=False):
         "redirect":"ФНС перенаправила запрос. Проверь доступ в официальном кабинете.",
         "format":"ФНС вернула неожиданный ответ. Подтвердить запрос не удалось.",
         "denied":"ФНС отклонила запрос на вход. Проверь доступ в официальном кабинете.",
-        "captcha":"ФНС требует проверку в официальном кабинете. Повторные запросы её не заменят.",
+        "captcha":"Для входа по СМС нужна капча ФНС. На авточеки Сбера это не влияет.",
+        "inactive":"ФНС не подтвердила активный статус плательщика НПД.",
+        "device":"ФНС не приняла сведения об устройстве. Повторять запрос с тем же номером не нужно.",
+        "config":"Не удалось получить условия входа от ФНС.",
         "phone":"ФНС не приняла номер. Проверь телефон, привязанный к «Моему налогу».",
         "throttle":"ФНС ограничила частоту запросов.",
         "pending":"ФНС пока не разрешает повторный запрос кода.",
@@ -93,7 +105,7 @@ def reason_text(error, *, verify=False):
     }.get(error.reason)
     if not message:
         message = ("Не удалось подтвердить вход. Проверь код и срок его действия." if verify else
-                   "ФНС не подтвердила запрос СМС. Проверь вход в официальном кабинете.")
+                   "ФНС отклонила запрос СМС. Причину определить не удалось.")
     return message + (f" (HTTP {error.status})" if error.status and error.status>=300 else "")
 
 
@@ -134,24 +146,21 @@ def device(key):
 
 
 async def exchange(endpoint, body=None, *, token=None, query=None):
-    # The only connectivity test is the public sign-in page. It never initiates login.
-    public = endpoint is None
-    url = "https://lknpd.nalog.ru/auth/login" if public else BASE+endpoint
-    headers = {"User-Agent": AGENT, "Accept": "text/html" if public else "application/json"}
+    url = BASE+endpoint
+    headers = {"User-Agent": AGENT, "Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    elif not public:
-        headers["Referer"] = headers["Referrer"] = "https://lknpd.nalog.ru/auth/login"
+    else:
+        headers["Referer"] = "https://lknpd.nalog.ru/auth/login"
+        if endpoint == CONFIG:
+            headers["Cache-Control"] = "no-cache"
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=13,connect=6)) as client:
+        timeout = aiohttp.ClientTimeout(total=4 if endpoint == CONFIG else 13,connect=6)
+        async with aiohttp.ClientSession(timeout=timeout) as client:
             async with client.request("GET" if body is None else "POST", url,
                                       headers=headers, json=body, params=query,
                                       allow_redirects=False) as r:
                 pause = retry_after(r.headers.get("Retry-After", ""))
-                if public:
-                    if not 200 <= r.status < 300:
-                        raise http_failure(r.status,pause)
-                    return {}
                 # FNS gateways may label a valid JSON response as text/plain.
                 try:
                     result = await r.json(content_type=None,encoding="utf-8")
@@ -174,6 +183,31 @@ async def exchange(endpoint, body=None, *, token=None, query=None):
 
 async def call(endpoint, body=None, *, token=None, query=None):
     return await exchange(endpoint,body,token=token,query=query)
+
+
+async def sms_options():
+    """Public configuration only. Fail closed if FNS changes the web login rules."""
+    try:
+        vault()
+    except Reconnect:
+        return dict(available=False,note=reason_text(Unavailable("vault")))
+    try:
+        info = await exchange(CONFIG)
+        platform = info.get("platformStatus")
+        if not isinstance(platform,dict) or type(platform.get("up")) is not bool:
+            raise Unavailable("config")
+        if not platform["up"]:
+            raise Unavailable("server")
+        flags = (info.get("useCaptcha"),info.get("useWebCaptcha"))
+        if any(flag is True for flag in flags):
+            raise Unavailable("captcha")
+        if not all(flag is False for flag in flags):
+            raise Unavailable("config")
+    except Unavailable as error:
+        if error.reason not in {"captcha","server","network","tls","throttle"}:
+            error = Unavailable("config",error.status)
+        return dict(available=False,note=reason_text(error)+" СМС не запрашивали.")
+    return dict(available=True,note="ФНС не требует капчу. СМС не запрашивали.")
 
 
 async def accept(reply, key, previous=None):
@@ -268,7 +302,10 @@ def failed(error, verify=False):
             pause(db,"npd-sms-valid",120)
         state = cooldown(db,int(time.time()),verify)
     cls = web.HTTPTooManyRequests if error.reason=="throttle" else web.HTTPConflict
-    raise cls(text=reason_text(error,verify=verify),headers={"Retry-After":str(state["wait"])}) from None
+    headers = {"Retry-After":str(state["wait"])}
+    if not verify and error.reason in {"captcha","device"}:
+        headers["X-Kroog-SMS"] = "unavailable"
+    raise cls(text=reason_text(error,verify=verify),headers=headers) from None
 
 
 def session_state(owner):
@@ -288,13 +325,19 @@ async def begin(owner, data):
     if not re.fullmatch(r"(?:\+?7|8)?9[0-9]{9}", phone):
         raise web.HTTPBadRequest(text="Введи мобильный номер из «Моего налога» в формате +7 900 000-00-00.")
     phone = "7"+phone[-10:]
-    try:
-        vault()
-    except Reconnect:
-        raise web.HTTPConflict(text=reason_text(Unavailable("vault"))) from None
+    # Even a stale client must never submit a phone when a human check is required.
+    # Check before reserving either SMS counter, then reserve atomically under LOCK.
+    with closing(database.get_connection()) as db:
+        state = cooldown(db,int(time.time()))
+    if state["wait"]:
+        raise web.HTTPTooManyRequests(text=state["note"],headers={"Retry-After":str(state["wait"])})
+    options = await sms_options()
+    if not options["available"]:
+        raise web.HTTPConflict(text=options["note"],headers={"X-Kroog-SMS":"unavailable"})
     reserve()
     try:
-        reply = await call("v2/auth/challenge/sms/start", dict(phone=phone, requireTpToBeActive=True))
+        reply = await call("v2/auth/challenge/sms/start", dict(
+            phone=phone, requireTpToBeActive=True, deviceData={"sourceType":"WEB"}))
         challenge = reply.get("challengeToken")
         if not isinstance(challenge,str) or not challenge:
             raise Unavailable("format")
@@ -323,18 +366,13 @@ async def configure(request):
     op = data.get("op")
     owner = request.get("web_session", config.ADMIN_ID)
     if op == "status":
-        return web.json_response(session_state(owner))
+        state = session_state(owner)
+        if not state["connected"] and not state.get("challenge"):
+            state["login"] = await sms_options()
+        return web.json_response(state)
     if op == "diagnose":
         shop.limit_requests(config.ADMIN_ID,"npd-diagnose",3,60)
-        try:
-            vault()
-        except Reconnect:
-            raise web.HTTPConflict(text=reason_text(Unavailable("vault"))) from None
-        try:
-            await exchange(None)
-        except Unavailable as error:
-            raise web.HTTPConflict(text=reason_text(error)) from None
-        return web.json_response({"note":"Сервер открыл страницу входа ФНС. СМС не запрашивали, вход и отправку кода не проверяли."})
+        return web.json_response(await sms_options())
     if op == "start":
         async with LOCK:
             return await begin(owner,data)
@@ -377,4 +415,7 @@ async def configure(request):
                 raise web.HTTPConflict(text="Не удалось подтвердить доступ. Если ошибка повторится, подключи заново.") from None
     else:
         raise web.HTTPBadRequest()
-    return web.json_response(session_state(owner))
+    state = session_state(owner)
+    if op == "disconnect":
+        state["login"] = await sms_options()
+    return web.json_response(state)

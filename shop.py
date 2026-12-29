@@ -54,7 +54,7 @@ import receipts
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-29-124"
+RELEASE = "2026-12-29-125"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -1186,6 +1186,12 @@ def apply_payment(db,row):
 async def mark_paid(request):
     admin(request)
     data = await payload(request) if isinstance(request,web.Request) and request.get("body_size") else {}
+    method = data.get("method","manual")
+    if method not in ("manual","sber"):
+        raise web.HTTPBadRequest(text="Неизвестный способ оплаты.")
+    via_sber = method == "sber"
+    if via_sber and data.get("issue_receipt") is not False:
+        raise web.HTTPConflict(text="Для перевода на Сбер выпуск чека в «Круге» отключён.")
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         expire_orders(db)
@@ -1202,15 +1208,22 @@ async def mark_paid(request):
         if row["paid_at"] is None:
             if row["personal_erased_at"] or row["completed_at"] or (inv and inv["state"]=="paid"):
                 raise web.HTTPConflict(text="Заказ закрыт. Обнови карточку.")
-            if npd_client.path().is_file() and json.loads(row["details"]).get("total"):
-                if data.get("issue_receipt") is not True or data.get("total") != json.loads(row["details"])["total"]:
+            total = json.loads(row["details"]).get("total")
+            if via_sber or (npd_client.path().is_file() and total):
+                if not total or data.get("total") != total:
+                    raise web.HTTPConflict(text="Обнови заказ и проверь сумму оплаты.")
+                if not via_sber and data.get("issue_receipt") is not True:
                     raise web.HTTPConflict(text="Обнови заказ и подтверди сумму для чека.")
                 if inv and inv["state"]=="open" and data.get("invoice") != inv["id"]:
                     raise web.HTTPConflict(text="У заказа есть счёт. Сначала проверь оплату в Робокассе.")
             elif data.get("issue_receipt"):
                 raise web.HTTPConflict(text="Настройки чеков изменились. Обнови карточку.")
+        elif via_sber:
+            previous = receipts.view(db,row["id"])
+            if not previous or not previous.get("sber"):
+                raise web.HTTPConflict(text="Заказ уже оплачен другим способом. Проверь чек.")
         apply_payment(db,row)
-        receipts.enqueue(db,row,"manual")
+        receipts.enqueue(db,row,"manual",sber=via_sber)
     return web.json_response({"ok": True})
 
 

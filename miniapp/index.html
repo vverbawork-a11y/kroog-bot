@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-29-124">
+<meta name="kroog-release" content="2026-12-29-125">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=123">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=125">
 
 
 <script defer src="/assets/cdek.js?v=123"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=124"></script>
+<script defer src="/assets/shop.js?v=125"></script>
 <script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -520,8 +520,14 @@ window.kroogTimer=setTimeout(()=>{
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
 <details id="npdManager" class="promo-manager" hidden>
 <summary>Чеки · Мой налог</summary>
+<p><strong>Переводы на Сбер</strong></p>
+<p class="help">В СберБанк Онлайн открой «Самозанятость» → «Сервисы» → «Авточеки». Выбери рабочую карту. Личные переводы на неё тоже могут попасть в доход.</p>
+<p class="help">Название услуги или товара</p>
+<p>Изготовление виниловой пластинки на заказ</p>
+<p class="help">После поступления денег нажми в заказе «Перевод на Сбер» и проверь чек в банке. «Круг» не видит настройки карты и не создаёт второй чек. Вход по СМС здесь для этого не нужен.</p>
+<p><a href="https://www.sberbank.ru/ru/svoedelo/sms" target="_blank" rel="noopener noreferrer">Как подключить Сбер к «Моему налогу»</a></p>
 <p id="npdState" role="status">Проверяем настройки…</p>
-<p class="help">Для ручных оплат от физлиц. После подтверждения суммы чек уйдёт на почту заказа с сайта или в бот для заказа из Mini App. Старые оплаты не затрагиваются.</p>
+<p class="help" id="npdHelp" hidden>Для наличных и других оплат от физлиц без чека банка. После подтверждения суммы чек уйдёт на почту для заказа с сайта или в бот для заказа из Mini App.</p>
 <div id="npdControls" hidden>
 <button id="npdCheck" type="button">Проверить вход без чека</button>
 <button id="npdAgain" type="button">Войти заново</button>
@@ -535,12 +541,16 @@ window.kroogTimer=setTimeout(()=>{
 <form id="npdCodeForm" autocomplete="off" hidden>
 <small id="npdClock"></small>
 <label>Код от ФНС<input id="npdCode" type="text" inputmode="numeric" pattern="[0-9]{4,8}" required maxlength="8" autocomplete="one-time-code"></label>
-<label class="npd-ack"><input type="checkbox" id="npdConfirm" required>Авточеки банка отключены. Включить чеки для новых ручных оплат.</label>
+<label class="npd-ack"><input type="checkbox" id="npdConfirm" required>Включить выпуск чеков для новых оплат без чека банка. Переводы на Сбер отмечу отдельно.</label>
 <button id="npdVerify" class="action">Подключить «Мой налог»</button>
 <button id="npdBack" type="button">Запросить новый код</button>
 </form>
 <p id="npdNote" role="status"></p>
-<button id="npdDiagnose" type="button">Проверить связь с ФНС без СМС</button>
+<div id="npdAccess" hidden>
+<p id="npdConditions" role="status" class="help"></p>
+<p id="npdManual" hidden><a href="https://lknpd.nalog.ru/auth/login" target="_blank" rel="noopener noreferrer">Открыть «Мой налог»</a></p>
+<button id="npdDiagnose" type="button">Обновить условия входа</button>
+</div>
 <div id="npdIssues"></div>
 </details>
 <details id="rkSettings" class="promo-manager" hidden><summary>Робокасса</summary>
@@ -556,7 +566,7 @@ window.kroogTimer=setTimeout(()=>{
 <p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
-<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><small id="rkHint" role="status" hidden></small><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="deferPayment" type="button" hidden>В работу до оплаты</button><button id="markMade" type="button" hidden>Отметить «Изготовлено»</button><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
+<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><small id="rkHint" role="status" hidden></small><button id="sberPaid" type="button" class="action" hidden>Перевод на Сбер</button><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="deferPayment" type="button" hidden>В работу до оплаты</button><button id="markMade" type="button" hidden>Отметить «Изготовлено»</button><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <div id="pvzPicker"></div><p class="checkout-note" id="deliveryRate" role="status"></p>
