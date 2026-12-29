@@ -52,7 +52,7 @@ import robopay
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-28-119"
+RELEASE = "2026-12-29-120"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -522,10 +522,12 @@ async def catalog(request):
         linked = account_links.partner(db,user["id"]) is not None
         finance_access = finance.permitted(request,db)
         rk_test=False
-        if owner and robopay.mode()=="test":
+        rk_mode,rk_status=robopay.settings()
+        if owner and rk_mode=="test":
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
+        "online_payment":rk_mode=="live", "rk_status":rk_status if owner else None,
         "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "linked":linked, "shared":shared, "draft_space":drafts.space(request,user["id"]), "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
@@ -765,6 +767,12 @@ async def place(request):
                     return web.json_response(reservations.receipt(old))
                 color, totals, promo = order_totals(db, data, user["id"],request.get("limit_owner"))
                 pickup = data.get("carrier") == "pickup"
+                payment = data.get("pickup_payment")
+                if payment is not None:
+                    if not pickup or payment not in ("online","cash"):
+                        raise web.HTTPBadRequest(text="Проверьте способ оплаты самовывоза.")
+                    if payment=="online" and (robopay.mode()!="live" or not totals["reserved"] or not totals["total"]):
+                        raise web.HTTPConflict(text="Оплата по ссылке недоступна. Проверьте способ оплаты самовывоза.")
                 if pickup and any(data.get(k) for k in ("oz_quote","cdek_point","cdek_quote")):
                     raise web.HTTPBadRequest(text="Выберите один способ получения.")
                 oz_token = None if pickup else ozon_checkout.attach(data,totals,user["id"])
@@ -789,6 +797,8 @@ async def place(request):
                     details["cdek_point"]={k:point[k] for k in ("code","address","city")}
                 if pickup:
                     details["carrier"]="pickup"
+                    if payment:
+                        details["pickup_payment"]=payment
                 if "limit_owner" in request:
                     details["reserve_owner"] = request["limit_owner"]
                 if totals["reserved"]:
@@ -1075,11 +1085,13 @@ async def manager_order(request):
             db.execute("UPDATE promotion_uses SET released=1 WHERE order_id=?", (row["id"],))
             cancelled = True
         inv=robopay.invoice(db,row["id"])
-        return web.json_response(dict(json.loads(row["details"]), id=row["id"], cancelled=cancelled, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
+        details=json.loads(row["details"])
+        reason=robopay.unavailable(row,details,inv)
+        return web.json_response(dict(details, id=row["id"], cancelled=cancelled, rk_reason=reason, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
                                       boxes=cdek.boxes(row["quantity"]),
                                       rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
-                                      rk_url=robopay.link(inv) if inv and robopay.current(row,inv) else None,
+                                      rk_url=robopay.link(inv) if not reason else None,
                                       stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
                                       expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
@@ -1120,6 +1132,9 @@ async def mark_paid(request):
             # Commit expiry before rejecting, so released stock is not rolled back.
             db.commit()
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
+        inv=robopay.invoice(db,row["id"])
+        if inv and inv["state"]=="review":
+            raise web.HTTPConflict(text="Сначала сверьте поступление в Робокассе.")
         apply_payment(db,row)
     return web.json_response({"ok": True})
 
@@ -1392,6 +1407,9 @@ async def notify_once(bot):
                 ("rush","вне очереди")) if o.get(k)) or "без доплат"
             message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
                        f"Итого {o.get('total', '—')} ₽")
+            if o.get("carrier")=="pickup":
+                preference={"cash":"наличными","online":"онлайн по ссылке"}.get(o.get("pickup_payment"))
+                message += "\nСамовывоз"+(" · "+preference if preference else "")
             if o.get("oz_fee"):
                 message += f"\nВключена доставка {'Почтой России' if o.get('carrier')=='postal' else 'Ozon'} · {o['oz_fee']/100:.2f} ₽"
             if o.get("cdek_fee"):

@@ -103,7 +103,7 @@ class KROOGStorefrontTests(unittest.TestCase):
         for asset in (HTML, CSS, JS, (ASSETS/"studio/index.html").read_text(), (ASSETS/"studio/studio.js").read_text()):
             self.assertNotIn("✓", asset)
         self.assertIn("← К конструктору", HTML)
-        checkout = HTML.split('id="checkoutStep"', 1)[1].split("</fieldset>", 1)[0]
+        checkout = HTML.split('id="checkoutStep"', 1)[1].split("</form>", 1)[0].rsplit("</fieldset>", 1)[0]
         self.assertIn("Связаться с менеджером", checkout.rsplit("<button", 1)[1])
         self.assertIn("#form .counter input::-webkit-inner-spin-button", CSS)
         self.assertIn("appearance:textfield", CSS)

@@ -379,6 +379,8 @@ h2,.total,#selectedName,.faq-item h2,.delivery-manager h2,.audio-setup legend,.r
 #receipt .order-actions{display:flex;flex-direction:column;gap:12px;margin:24px 0 0}
 #receipt .order-actions > button{display:block;width:100%;margin:0;padding:12px 16px;min-height:48px;line-height:1.35;font-size:16px;font-weight:500;white-space:normal;overflow-wrap:normal}
 #receipt .order-actions > button:not(.action){background:transparent;color:inherit;border:1px solid #4a151344}
+#rkHint{font-size:14px;line-height:1.4;margin:0 0 6px;overflow-wrap:anywhere}
+#receipt #rkIssue:disabled{opacity:.68;cursor:default}
 #receipt .order-actions details{border-top:1px solid #4a151334;padding-top:12px;margin:0}
 #receipt .order-actions details button{display:block;width:100%;margin:8px 0 0;min-height:44px;white-space:normal}
 #receiptText{white-space:pre-line}
@@ -718,6 +720,15 @@ header nav button{font-size:clamp(14px,3.7vw,16px);padding:6px 0;flex:none;white
 #buyerMap .pvzList button{border-left:5px solid var(--pin)}
 #buyerMap .pvzMap{height:clamp(265px,42vh,415px)}
 #receiptMethods{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--kroog-space-2)}
+#pickupPayment{border:0;min-width:0;margin:20px 0 0;padding:0}
+#pickupPayment legend{padding:0;margin-bottom:10px;font-size:17px;font-weight:500}
+.payment-choices{display:flex;flex-wrap:wrap;gap:8px}
+.payment-choices label{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;flex:1 1 auto;padding:10px;border:1px solid #4a151350;border-radius:var(--kroog-radius);font-size:15px;cursor:pointer}
+.payment-choices input{flex:none;accent-color:var(--kroog-burgundy);margin:0;width:17px;height:17px}
+.payment-choices label:has(input:checked){border-color:var(--kroog-burgundy);background:#fff9}
+.payment-choices label:has(input:disabled){opacity:.6;cursor:default}
+#pickupPaymentHint{display:block;margin-top:8px}
+@media(max-width:370px){.payment-choices label{flex-basis:100%;justify-content:flex-start}}
 #buyerMap:empty,#buyerAddress:empty,#clearPoint[aria-pressed=false] .cancel-pickup{display:none}
 #receiptMethods .openMap,#receiptMethods #clearPoint{
   display:flex;align-items:center;justify-content:center;gap:8px;

@@ -31,14 +31,43 @@ def setup(db):
         alerted INTEGER DEFAULT 0, alert_attempt INTEGER DEFAULT 0)""")
 
 
+def settings():
+    """Local readiness only. A test payment cannot establish merchant activation."""
+    kind = os.getenv("KROOG_RK_MODE")
+    if kind not in ("test","live"):
+        return "off","Приём платежей через Робокассу выключен на сервере."
+    if kind=="live" and os.getenv("KROOG_RK_SMZ")!="enabled":
+        return "off","На сервере не подтверждено подключение «Робочеков СМЗ»."
+    first,second = credentials(kind)
+    if not first or not second or first==second:
+        return "off","Проверьте настройки паролей Робокассы на сервере."
+    if kind=="test":
+        return "test","Робокасса работает в тестовом режиме. Приём реальных платежей выключен."
+    return "live","На сервере включён приём платежей через Робокассу."
+
+
 def mode():
-    value = os.getenv("KROOG_RK_MODE")
-    if value not in ("test","live"):
-        return "off"
-    if value=="live" and os.getenv("KROOG_RK_SMZ")!="enabled":
-        return "off"
-    a,b = credentials(value)
-    return value if a and b and a!=b else "off"
+    return settings()[0]
+
+
+def unavailable(row,details,inv):
+    """Apply the same checks to both the manager's button and invoice creation."""
+    if row["cancelled"] or row["paid_at"] is not None or row["completed_at"] or row["personal_erased_at"]:
+        return "Заказ уже закрыт."
+    if inv and inv["state"]=="review":
+        return "Проверьте платёж в Робокассе перед любыми действиями."
+    if not details.get("reserved",True):
+        return "Онлайн-оплата возможна только для заказов с резервом."
+    if not details.get("total"):
+        return "Сумма к оплате равна нулю."
+    kind,note = settings()
+    if kind!="live":
+        return note
+    if inv:
+        return None if current(row,inv) and link(inv) else "Счёт закрыт или истёк."
+    if not row["expires_at"] or row["expires_at"]<=time.time()+120:
+        return "Срок резерва истёк или заканчивается."
+    return None
 
 
 def credentials(kind):
@@ -88,15 +117,17 @@ async def issue(request):
         else:
             ref=int(request.match_info["id"])
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
-            if not o or not o["expires_at"] or o["expires_at"]<=time.time()+120:
-                raise web.HTTPConflict(text="Срок заявки истёк или заканчивается.")
+            if not o:
+                raise web.HTTPNotFound(text="Заказ не найден.")
             d=json.loads(o["details"])
-            if not d.get("reserved",True):
-                raise web.HTTPConflict(text="Для онлайн-оплаты нужна заявка с резервом.")
+            inv=invoice(db,ref)
+            reason=unavailable(o,d,inv)
+            if reason:
+                raise web.HTTPConflict(text=reason)
             amount=finance.cents(d["total"])
             if not amount or data.get("total")!=d["total"]:
                 raise web.HTTPConflict(text="Обновите сумму заказа.")
-            inv=invoice(db,ref) or insert(db,ref,amount,int(o["expires_at"])//60*60)
+            inv=inv or insert(db,ref,amount,int(o["expires_at"])//60*60)
             if not current(o,inv) or not link(inv):
                 raise web.HTTPConflict(text="Этот заказ нельзя оплатить.")
         return web.json_response({"url":link(inv)})

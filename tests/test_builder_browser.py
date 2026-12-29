@@ -167,11 +167,16 @@ window.addEventListener('load',async()=>{
   check(el('total').textContent===money(13250.37),'CDEK not added');
   el('clearPoint').click();
   check(usingPickup()&&!buyerRate&&el('total').textContent===money(13000),'stale shipping');
+  check(!el('pickupPayment').hidden&&el('pickupOnline').disabled&&el('pickupCash').checked,'offline pickup');
+  catalog.online_payment=true;showPickupPayment();
+  el('pickupOnline').click();
+  check(el('pickupOnline').checked&&!el('pickupCash').checked,'online pickup');
   const pickup=el('clearPoint'),bounds=pickup.getBoundingClientRect();
   check(bounds.height>=48&&Math.abs(bounds.width-el('shippingChoice').getBoundingClientRect().width)<1,'pickup size');
   check(pickup.getAttribute('aria-pressed')==='true'&&pickup.innerText.includes('Отменить'),'pickup selected');
   pickup.click();
   check(!usingPickup()&&pickup.getAttribute('aria-pressed')==='false'&&!pickup.innerText.includes('Отменить'),'cancel pickup');
+  check(el('pickupPayment').hidden&&el('pickupPayment').disabled,'payment choices on delivery');
   check(el('checkoutFix').textContent.includes('самовывоз'),'pickup prompt');
   pickup.click();
   window.fetch=original;
@@ -289,6 +294,35 @@ window.addEventListener('load',async()=>{
  }catch(e){result(String(e))}
 });
 """, width=350, second_color=True, stock_states=True)
+
+    def test_admin_pickup_payment_actions(self):
+        self.run_shop(r"""
+window.addEventListener('load',async()=>{
+ const el=id=>document.getElementById(id);
+ const result=t=>fetch('/result',{method:'POST',body:t});
+ const check=(v,m)=>{if(!v)throw Error(m)};
+ try{
+  for(let i=0;i<120&&el('boot');i++)await new Promise(r=>setTimeout(r,60));
+  const row={id:8,user_id:-1234,stage:'waiting',files:{},total:3000,quantity:1,color:'Жёлтый прозрачный',
+   pickup:true,carrier:'pickup',reserved:true,rk_enabled:false,rk_reason:'Робокасса работает в тестовом режиме.'};
+  const original=window.fetch;
+  window.fetch=(url,options)=>url==='/api/orders/8'?Promise.resolve(Response.json(row)):original(url,options);
+  const link=el('rkIssue'),manual=el('markPaid');
+  await detail(8);
+  check(link.offsetHeight&&link.disabled&&el('rkHint').offsetHeight&&el('rkHint').innerText.includes('тестовом режиме'),'missing offline reason');
+  check(manual.offsetHeight&&!manual.disabled&&manual.textContent.includes('наличными'),'hidden cash action');
+  Object.assign(row,{rk_enabled:true,rk_reason:null,pickup_payment:'online'});
+  await detail(8);
+  check(link.offsetHeight&&!link.disabled&&manual.offsetHeight,'missing payment actions');
+  check(document.documentElement.scrollWidth<=innerWidth+1,'order width');
+  Object.assign(row,{paid:true,stage:'paid'});
+  await detail(8);
+  check(link.hidden&&manual.hidden,'payment buttons on paid order');
+  check(el('back').textContent.trim()==='Продолжить покупки','receipt navigation');
+  result('ok');
+ }catch(e){result(String(e))}
+});
+""", owner=True, width=375)
 
     def test_desktop_checkout_navigation(self):
         self.run_shop(r"""

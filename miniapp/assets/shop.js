@@ -45,7 +45,7 @@ function display(panel) {
   if(panel!=="shop")orderGuide.stop();
   if(panel!=="inventory"){$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
-  $("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
@@ -377,6 +377,8 @@ function checkoutProblem(){
   if(website&&!catalog?.email_verified)return ["Войдите по почте","orderLogin"];
   if(!$("contact").validity.valid)return [website?"Проверьте адрес почты":"Укажите Telegram в формате @username","contact"];
   if(!$("extraContact").validity.valid)return [website?"Проверьте Telegram или телефон":"Проверьте почту или телефон","extraContact"];
+  if(usingPickup()&&!$("pickupPayment").hidden&&!$("pickupCash").checked&&!$("pickupOnline").checked)
+    return ["Выберите способ оплаты","pickupCash"];
   if(!usingPickup()){
     if(!ozSelection)return ["Выберите пункт выдачи или самовывоз","buyerMap"];
     if(needsRecipient()){
@@ -429,11 +431,28 @@ const watchCheckout=new MutationObserver(refreshCheckout);
 for(const id of ["buyerAddress","buyerRate","cdekEstimate","buyerCalc","orderLogin","checkoutStep"]){
  watchCheckout.observe($(id),{attributes:true,attributeFilter:["disabled","hidden"],childList:true,characterData:true,subtree:id!=="checkoutStep"});
 }
+const pickupPaymentName=choice=>choice==="online"?"Онлайн по ссылке":choice==="cash"?"Наличными":"";
+function showPickupPayment(){
+  const group=$("pickupPayment"),online=$("pickupOnline"),cash=$("pickupCash");
+  group.disabled=group.hidden=!usingPickup()||lastQuote?.total===0;
+  if(group.hidden)return;
+  const noReserve=lastQuote?.reserved===false;
+  online.disabled=!catalog?.online_payment||noReserve;
+  if(!online.checked&&!cash.checked){
+    if(online.disabled)cash.checked=true;else online.checked=true;
+  }
+  if(online.disabled)online.checked=false;
+  $("pickupPaymentHint").textContent=noReserve?"Для оплаты онлайн нужен резерв.":
+    !catalog?.online_payment?"Онлайн-оплата временно недоступна.":
+    online.checked?"После согласования заказа пришлём ссылку на оплату.":
+    "Детали оплаты согласуем с вами.";
+}
 function shippingChoice(point=null){
   invalidateRate();
   requestId=null;
   ozSelection=point;
   estimateCdek();
+  showPickupPayment();
   $("clearPoint").setAttribute("aria-pressed",String(usingPickup()));
   $("pickupLabel").textContent=usingPickup()?"Самовывоз · бесплатно":"Самовывоз по договорённости";
   $("buyerAddress").textContent=point?[(needsRecipient()?carrierName({carrier:$("shippingMode").value}):"СДЭК"),point.city,point.address,point.code].filter(Boolean).join(" · "):"";
@@ -461,6 +480,7 @@ function resetShipping(){
   buyerMap?.close();buyerMap=null;ozSelection=null;
   $("buyerAddress").textContent="";
   $("shippingMode").value="cdek";
+  $("pickupCash").checked=$("pickupOnline").checked=false;
   $("buyerName").value=$("buyerPhone").value="";
   $("buyerPermit").checked=false;
   shippingChoice();
@@ -625,7 +645,7 @@ function prices() {
       try{
         const q=await api("quote",orderPayload());
         if(epoch!==policyEpoch)return;
-        lastQuote=q;$("reserveInfo").textContent=conditions(q);$("total").textContent=money(buyerRate?(buyerRate.goods+buyerRate.fee)/100:q.total);
+        lastQuote=q;showPickupPayment();refreshCheckout();$("reserveInfo").textContent=conditions(q);$("total").textContent=money(buyerRate?(buyerRate.goods+buyerRate.fee)/100:q.total);
       }catch(e){if(epoch===policyEpoch)$("reserveInfo").textContent=e.message;}
     },300);
   }
@@ -695,6 +715,7 @@ async function load() {
   $("ozChoice").disabled=$("ozChoice").hidden=!catalog.ozon_available;
   $("shippingChoice").hidden=false;
   if(!buyerMap||(!ozSelection&&!usingPickup()))resetShipping();
+  else showPickupPayment();
   if(!catalog.postal_available&&usingPost())resetShipping();
   if(!catalog.ozon_available&&usingOzon())resetShipping();
   if(website)syncLogin();else syncLinkState();
@@ -713,6 +734,8 @@ async function load() {
   $("printManager").hidden = $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
+  $("rkSettings").hidden=!catalog.admin;
+  $("rkStatus").textContent=catalog.rk_status||"";
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
   $("backupManager").hidden = $("privacyManager").hidden = !catalog.admin;
@@ -2156,6 +2179,7 @@ $("form").addEventListener("reset",()=>{
 $("form").oninput=event=>{
   if(event.target.id==="studioHost")return;
   if($("builderStep").contains(event.target))builder?.saveSoon();
+  if(event.target.name==="pickupPayment"){requestId=null;showPickupPayment();return;}
   requestId=null;promoEpoch++;
   if(["contact","mailCode","orderConsent","captchaInput","extraContact","orderComment"].includes(event.target.id))return;
 
@@ -2201,9 +2225,14 @@ $("form").onsubmit=async e=>{
       }
     }
     if(!lastQuote){
-      const q=await api("quote",orderPayload());lastQuote=q;
+      const q=await api("quote",orderPayload());lastQuote=q;showPickupPayment();
       $("reserveInfo").textContent=conditions(q);
       if(!confirm(conditions(q)+" Итого "+money(buyerRate?(buyerRate.goods+buyerRate.fee)/100:q.total)+". Оформить заказ?"))return;
+    }
+    if(usingPickup()&&lastQuote.total>0){
+      if($("pickupOnline").checked&&!$("pickupOnline").disabled)payload.pickup_payment="online";
+      else if($("pickupCash").checked)payload.pickup_payment="cash";
+      else throw Error("Выберите способ оплаты самовывоза.");
     }
     payload.reserve_hours=lastQuote.reserve_hours;
     if(payload.carrier!==$("shippingMode").value||(!usingPickup()&&buyerRate?.token!==(payload.oz_quote||payload.cdek_quote)))
@@ -2215,9 +2244,12 @@ $("form").onsubmit=async e=>{
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
     display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
-    $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и доставку.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
+    $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и получение заказа.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
     if(payload.cdek_point)$("receiptText").textContent+="\n"+$("buyerAddress").textContent;
-    if(usingPickup())$("receiptText").textContent+="\nСамовывоз · "+money(payload.expected_total);
+    if(usingPickup()){
+      const method=pickupPaymentName(payload.pickup_payment);
+      $("receiptText").textContent+="\nСамовывоз · "+money(payload.expected_total)+(method?"\n"+method:"");
+    }
     else $("receiptText").textContent+="\n"+carrierName(payload)+" · "+money(payload.expected_total)+" с доставкой.";
     $("cancelOrder").hidden=true;$("markPaid").hidden=true;$("receiptFiles").replaceChildren();requestId=null;$("form").reset();resetShipping();if(website)$("contact").value=orderEmail;resetPromo();
   } catch(error) {
@@ -2581,6 +2613,8 @@ async function detail(id) {
   part(top,"span",state+(o.rush?" · срочно":""));part(top,"b",money(o.total));
   const spec=[o.color+" × "+o.quantity,o.rpm===45?"45 RPM":"33⅓ RPM",o.pickup?"Самовывоз":o.oz?carrierName(o.oz):o.cdek_point?"СДЭК":""];
   part(summary,"span",spec.filter(Boolean).join(" · "));
+  if(o.pickup&&!o.cancelled&&!o.paid&&pickupPaymentName(o.pickup_payment))
+    part(summary,"span","Покупатель выбрал · "+pickupPaymentName(o.pickup_payment).toLowerCase());
   if(!o.personal_erased_at){
     for(const value of [o.contact,o.extra_contact].filter(Boolean)){
       const handle=value.match(/^@?([a-zA-Z][a-zA-Z0-9_]{3,31})$/);
@@ -2626,7 +2660,7 @@ async function detail(id) {
     catch(e){$("status").textContent=e.message;}finally{pickup.disabled=false;}
   };
   const emailOrder=o.user_id<0;
-  $("markPaid").textContent="Подтвердить оплату вручную";
+  $("markPaid").textContent=o.pickup?"Подтвердить оплату наличными":"Подтвердить оплату вручную";
   if(!o.cs&&!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
   if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
@@ -2645,25 +2679,43 @@ async function detail(id) {
       };
     } catch(e) {$("deliverySummary").textContent=e.message;}
   }
-  const issue=$("rkIssue");
-  if(o.rk_number)$("orderInfo").textContent+="\nРобокасса №"+o.rk_number+" · "+(o.rk_state==="review"?"Оплата требует сверки":o.rk_state==="paid"?"Оплачено":!o.rk_url?"Счёт закрыт":o.rk_sent===1?"Счёт отправлен":o.rk_sent===-1?"Счёт в профиле":"Отправляем счёт");
-  issue.hidden=!o.rk_enabled||o.cancelled||o.paid||o.reserved===false||!o.total||!!(o.rk_number&&!o.rk_url);
-  issue.textContent=o.rk_url?"Скопировать ссылку на оплату":"Выставить счёт · "+money(o.total);
+  const issue=$("rkIssue"),manual=$("markPaid"),hint=$("rkHint");
+  const waiting=!o.cancelled&&!o.paid&&!o.completed_at&&!o.personal_erased_at&&o.rk_state!=="review";
+  const reason=o.rk_reason||(!o.rk_enabled?"Онлайн-оплата пока выключена.":o.reserved===false?
+    "Для оплаты онлайн нужен резерв.":!o.total?"Сумма к оплате равна нулю.":o.rk_number&&!o.rk_url?"Счёт закрыт.":"");
+  const channel=emailOrder?"на почту":"в Telegram";
+  const progress=o.rk_sent===1?"Ссылка отправлена "+channel+".":
+    o.rk_sent===-1?"Ссылка доступна в профиле. Уведомления отключены.":"Ссылка в профиле. Отправляем "+channel+".";
+  if(o.rk_number)$("orderInfo").textContent+="\nРобокасса №"+o.rk_number+" · "+(o.rk_state==="review"?"Оплата требует сверки":o.rk_state==="paid"?"Оплачено":o.rk_url?progress:"Счёт закрыт");
+  issue.hidden=!waiting||!o.total;
+  issue.disabled=!!reason;
+  issue.textContent=o.rk_url?"Скопировать ссылку на оплату":"Отправить ссылку на оплату";
+  hint.textContent=reason||(o.rk_url?progress:"");
+  hint.hidden=issue.hidden||!hint.textContent;
+  manual.hidden=!waiting;
+  manual.classList.toggle("action",!!reason);
+  issue.classList.toggle("action",!reason);
+  if(o.pickup||issue.hidden||issue.disabled)$("markComplete").before(manual);
+  else $("togglePickup").after(manual);
   issue.onclick=async()=>{
+    if(issue.disabled)return;
     if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
-    if(!confirm("Файлы, цена и срок согласованы? Отправить счёт на "+money(o.total)+" за заказ №"+orderNumber(id)+"?"))return;
-    issue.disabled=true;
+    const change=o.pickup&&o.pickup_payment==="cash"?"Покупатель выбрал наличные. Согласовали переход на онлайн-оплату?\n":"";
+    if(!confirm(change+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа №"+orderNumber(id)+" на "+money(o.total)+"?"))return;
+    issue.disabled=manual.disabled=true;
     try{await api("orders/"+id+"/invoice",{total:o.total});await detail(id);}
-    catch(e){alert(e.message);}finally{issue.disabled=false;}
+    catch(e){alert(e.message);issue.disabled=false;}
+    finally{manual.disabled=false;}
   };
-  $("markPaid").hidden=o.cancelled||o.paid||o.rk_state==="review";
-  if(issue.hidden)$("markComplete").before($("markPaid"));else $("togglePickup").after($("markPaid"));
-  $("markPaid").onclick=async()=>{
-    if(o.rk_url&&!confirm("У клиента есть счёт Робокассы. Убедись, что он не платит по ссылке. Подтвердить отдельный перевод вручную?"))return;
-    if(!confirm("Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee||o.cdek_fee?" с доставкой?":o.pickup?"? Самовывоз, без запроса адреса.":"? Клиенту будет отправлена форма доставки.")))return;
-    $("markPaid").disabled=true;
-    try {await api("orders/"+id+"/paid",{});await detail(id);}catch(e){$("status").textContent=e.message;}
-    finally {$("markPaid").disabled=false;}
+  manual.onclick=async()=>{
+    if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверьте, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
+    const question=o.pickup?"Получили "+money(o.total)+" наличными за заказ №"+orderNumber(o.id)+"?":
+      "Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee||o.cdek_fee?" с доставкой?":"? Клиенту будет отправлена форма доставки.");
+    if(!confirm(question))return;
+    manual.disabled=issue.disabled=true;
+    try{await api("orders/"+id+"/paid",{});await detail(id);}
+    catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
+    finally{manual.disabled=false;}
   };
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=!!(o.cs&&(o.stage!=="sent"||o.cs.status!=="DELIVERED"))||o.cancelled||!o.paid||!!o.completed_at||!!(o.oz_fee&&(!o.oz?.order||o.oz.packages.some(p=>p.status!=="delivered")));
@@ -3105,6 +3157,8 @@ function profileOrders(page){
     part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at)+(page.shared?" · "+order.channel:""));
     part(card,"strong",stageNames[order.stage]);
     part(card,"p",[order.color+" · всего "+order.quantity+" шт.",order.total!=null?money(order.total):""].join(" · "));
+    if(order.pickup&&!order.paid_at&&!order.cancelled_at&&pickupPaymentName(order.pickup_payment)&&!order.payment_url)
+      part(card,"small","Самовывоз · "+pickupPaymentName(order.pickup_payment).toLowerCase());
     if(!order.external&&!order.paid_at&&!order.cancelled_at&&!order.completed_at){
       if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
       if(order.payment_url)card.append(button("Оплатить · "+money(order.total),()=>openCheckout(order.payment_url)));
