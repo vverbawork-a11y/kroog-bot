@@ -81,7 +81,7 @@ async function api(path,data,extraHeaders={}) {
       if(response.status===507)message="На сервере недостаточно места. Файлы остались в форме, попробуйте позже.";
       const error=new Error(message);
       error.status=response.status;
-      if(response.status===429)error.retryAfter=Number(response.headers.get("Retry-After"));
+      if(response.status===429||path==="npd")error.retryAfter=Number(response.headers.get("Retry-After"));
       throw error;
     }
     return await response.json();
@@ -2067,49 +2067,97 @@ async function saveOrderFile(id,key,name,feedback){
   telegramDownload(link,result.key,result.name,status);
   link.click();
 }
-let npdChallenge="";
+let npdChallenge="",npdExpires=0,npdTimer=0,npdWait=0,npdVerifyWait=0;
+function npdCountdown(seconds){
+  const n=Math.max(0,Math.ceil(seconds)),pad=i=>String(i).padStart(2,"0");
+  return (n>=3600?Math.floor(n/3600)+":":"")+pad(Math.floor(n/60)%60)+":"+pad(n%60);
+}
+function renderNpdWait(){
+  clearTimeout(npdTimer);
+  const panel=$("npdManager"),now=Date.now(),busy=!!panel.dataset.busy;
+  if(!panel.open)return;
+  const start=$("npdStart"),verify=$("npdVerify"),back=$("npdBack");
+  if(npdChallenge&&now>=npdExpires&&!busy){
+    npdChallenge="";$("npdCodeForm").reset();
+    $("npdCodeForm").hidden=true;$("npdPhoneForm").hidden=false;
+    $("npdNote").textContent="Время ввода кода истекло. Запроси новый код.";
+  }
+  const wait=Math.max(0,(npdWait-now)/1000),until=Math.max(0,(npdVerifyWait-now)/1000);
+  start.disabled=busy||wait>0;
+  start.textContent=wait?"Повторить через "+npdCountdown(wait):"Получить код из СМС";
+  back.disabled=busy||wait>0;
+  back.textContent=wait?"Новый код через "+npdCountdown(wait):"Запросить новый код";
+  verify.disabled=busy||until>0;
+  verify.textContent=until?"Ввод через "+npdCountdown(until):"Подключить «Мой налог»";
+  $("npdClock").textContent=npdChallenge?"Код действует ещё "+npdCountdown((npdExpires-now)/1000):"";
+  if(wait||until||npdChallenge)npdTimer=setTimeout(renderNpdWait,500);
+}
 function resetNpd(){
-  npdChallenge="";
+  clearTimeout(npdTimer);
+  npdChallenge="";npdExpires=0;
   $("npdPhoneForm").reset();$("npdCodeForm").reset();
   $("npdPhoneForm").hidden=$("npdCodeForm").hidden=$("npdControls").hidden=true;
-  $("npdNote").textContent="";
+  $("npdNote").textContent=$("npdClock").textContent="";
   $("npdIssues").replaceChildren();
 }
 function loginNpd(){
   resetNpd();
   $("npdPhoneForm").hidden=false;
+  renderNpdWait();
+}
+function showChallenge(data){
+  npdChallenge=data.challenge;
+  npdExpires=Date.now()+1000*(data.expires_in||120);
+  npdWait=Math.max(npdWait,npdExpires);
+  $("npdPhoneForm").reset();$("npdPhoneForm").hidden=true;
+  $("npdCodeForm").hidden=false;
+  $("npdNote").textContent="ФНС приняла запрос. Введи код здесь. В чат его не отправляй.";
 }
 async function npdRequest(op,params={}){
   const panel=$("npdManager"),note=$("npdNote");
-  if(!catalog?.admin||panel.dataset.busy)return;
+  if(!catalog?.admin||panel.dataset.busy||(op==="start"&&npdWait>Date.now())||
+      (op==="verify"&&(!npdChallenge||npdVerifyWait>Date.now()||npdExpires<=Date.now())))return;
   panel.dataset.busy="1";
   note.textContent=op==="status"?"":"Подожди…";
   panel.querySelectorAll("button").forEach(b=>b.disabled=true);
   try{
     const data=await api("npd",{op,...params});
     if(!panel.open||!catalog?.admin)return;
+    if(op==="diagnose"){note.textContent=data.note;return;}
     if(op==="start"){
-      npdChallenge=data.challenge;
-      $("npdPhoneForm").reset();$("npdPhoneForm").hidden=true;
-      $("npdCodeForm").hidden=false;
-      note.textContent="Введи код здесь. В чат его не отправляй.";
+      showChallenge(data);
       $("npdCode").focus();return;
     }
     resetNpd();
+    npdWait=Date.now()+(data.sms?.wait||0)*1000;
+    npdVerifyWait=Date.now()+(data.verification?.wait||0)*1000;
     $("npdState").textContent=data.connected?"Авточеки для ручных оплат включены":"Авточеки для ручных оплат выключены";
     $("npdControls").hidden=!data.connected;
     $("npdPhoneForm").hidden=data.connected;
     $("rkStatus").textContent=data.rk;
-    if(op==="check"||op==="verify")note.textContent="ФНС подтвердила вход. Чек не создавался.";
+    if(data.challenge)showChallenge(data);
+    else if(op==="check"||op==="verify")note.textContent="ФНС подтвердила вход. Чек не создавался.";
+    else if(!data.connected&&data.sms?.wait)note.textContent=data.sms.note;
     for(const item of data.problems){
       $("npdIssues").append(button(item.number+" · "+item.note,()=>detail(item.id).catch(e=>note.textContent=e.message)));
     }
-  }catch(e){note.textContent=e.status===429?"Лимит запросов. Попробуй чуть позже.":e.message;}
-  finally{
+  }catch(e){
+    if(!panel.open||!catalog?.admin)return;
+    if(op==="status")$("npdState").textContent="Не удалось загрузить настройки.";
+    note.textContent=e.message;
+    if(e.retryAfter>0){
+      const until=Date.now()+1000*e.retryAfter;
+      if(op==="start")npdWait=until;
+      else if(op==="verify")npdVerifyWait=until;
+      else note.textContent+=" Повтори через "+npdCountdown(e.retryAfter)+".";
+    }
+  }finally{
     $("npdCode").value="";delete panel.dataset.busy;
     panel.querySelectorAll("button").forEach(b=>b.disabled=false);
+    renderNpdWait();
   }
 }
+$("npdDiagnose").onclick=()=>npdRequest("diagnose");
 $("npdManager").ontoggle=()=>{
   if($("npdManager").open)npdRequest("status");else resetNpd();
 };

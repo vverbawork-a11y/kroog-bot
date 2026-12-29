@@ -5,7 +5,11 @@ ephemeral. The refresh credential stays outside the shop database and backups.
 """
 import asyncio
 import base64
+from contextlib import closing
 from datetime import datetime
+from email.utils import parsedate_to_datetime
+import math
+import ssl
 import hmac
 import json
 import os
@@ -32,11 +36,65 @@ _challenges = {}
 
 
 class Unavailable(Exception):
-    """No trustworthy response. Never blindly replay a sale."""
+    """Only local categories, never an upstream body, number, code or token."""
+    def __init__(self, reason="unknown", status=None, retry=0):
+        super().__init__(reason)
+        self.reason, self.status, self.retry = reason, status, retry
 
 
 class Reconnect(Unavailable):
     pass
+
+
+def retry_after(value):
+    try:
+        seconds = int(value) if value.isdigit() else math.ceil(parsedate_to_datetime(value).timestamp()-time.time())
+        return max(0, min(seconds, 86400))
+    except (ValueError, OverflowError, TypeError, AttributeError, OSError):
+        return 0
+
+
+def http_failure(status, retry, data=None):
+    # Do not pass through arbitrary error messages. Some repeat the phone or code.
+    raw = data if isinstance(data,dict) else {}
+    text = " ".join(str(raw.get(k,""))[:300] for k in ("code","error","message","errorCode")).lower()
+    if status==429 or any(s in text for s in ("too_many", "rate_limit", "слишком много", "превышен лимит")):
+        return Unavailable("throttle",status,retry or 120)
+    if "captcha" in text or "капч" in text:
+        return Unavailable("captcha",status,retry)
+    if "повторн" in text or "already_sent" in text or "already_exist" in text:
+        return Unavailable("pending",status,retry or 120)
+    if status in (401,403):
+        return Reconnect("denied",status,retry)
+    if status >= 500:
+        return Unavailable("server",status,retry)
+    if "phone" in text or "телефон" in text:
+        return Unavailable("phone",status,retry)
+    if 300 <= status < 400:
+        return Unavailable("redirect",status,retry)
+    return Unavailable("rejected",status,retry)
+
+
+def reason_text(error, *, verify=False):
+    message = {
+        "tls":"Сервер не смог проверить защищённое соединение с ФНС. СМС повторно не запрашивай.",
+        "network":"Сервер мастерской не смог соединиться с ФНС. Проверь связь кнопкой ниже.",
+        "timeout":"ФНС не ответила вовремя. Статус запроса неизвестен.",
+        "server":"Сервис ФНС временно недоступен.",
+        "redirect":"ФНС перенаправила запрос. Проверь доступ в официальном кабинете.",
+        "format":"ФНС вернула неожиданный ответ. Подтвердить запрос не удалось.",
+        "denied":"ФНС отклонила запрос на вход. Проверь доступ в официальном кабинете.",
+        "captcha":"ФНС требует проверку в официальном кабинете. Повторные запросы её не заменят.",
+        "phone":"ФНС не приняла номер. Проверь телефон, привязанный к «Моему налогу».",
+        "throttle":"ФНС ограничила частоту запросов.",
+        "pending":"ФНС пока не разрешает повторный запрос кода.",
+        "account":"ФНС не подтвердила аккаунт владельца мастерской.",
+        "vault":"На сервере не настроено защищённое хранение доступа. СМС не запрашивалась.",
+    }.get(error.reason)
+    if not message:
+        message = ("Не удалось подтвердить вход. Проверь код и срок его действия." if verify else
+                   "ФНС не подтвердила запрос СМС. Проверь вход в официальном кабинете.")
+    return message + (f" (HTTP {error.status})" if error.status and error.status>=300 else "")
 
 
 def path():
@@ -75,27 +133,47 @@ def device(key):
                 metaDetails={"userAgent": AGENT})
 
 
-async def call(endpoint, body=None, *, token=None, query=None):
-    headers = {"User-Agent": AGENT, "Accept": "application/json"}
+async def exchange(endpoint, body=None, *, token=None, query=None):
+    # The only connectivity test is the public sign-in page. It never initiates login.
+    public = endpoint is None
+    url = "https://lknpd.nalog.ru/auth/login" if public else BASE+endpoint
+    headers = {"User-Agent": AGENT, "Accept": "text/html" if public else "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
-    else:
+    elif not public:
         headers["Referer"] = headers["Referrer"] = "https://lknpd.nalog.ru/auth/login"
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as client:
-            async with client.request("GET" if body is None else "POST", BASE + endpoint,
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=13,connect=6)) as client:
+            async with client.request("GET" if body is None else "POST", url,
                                       headers=headers, json=body, params=query,
                                       allow_redirects=False) as r:
-                if r.status in (401, 403):
-                    raise Reconnect()
-                if not 200 <= r.status < 300:
-                    raise Unavailable()
-                result = await r.json()
-                if not isinstance(result, dict) or result.get("error"):
-                    raise Unavailable()
+                pause = retry_after(r.headers.get("Retry-After", ""))
+                if public:
+                    if not 200 <= r.status < 300:
+                        raise http_failure(r.status,pause)
+                    return {}
+                # FNS gateways may label a valid JSON response as text/plain.
+                try:
+                    result = await r.json(content_type=None,encoding="utf-8")
+                except (ValueError,UnicodeError):
+                    result = None
+                if not 200 <= r.status < 300 or (isinstance(result,dict) and result.get("error")):
+                    raise http_failure(r.status,pause,result)
+                if not isinstance(result,dict):
+                    raise Unavailable("format",r.status)
                 return result
-    except (aiohttp.ClientError, TimeoutError, ValueError, OSError):
-        raise Unavailable() from None
+    except (aiohttp.ClientSSLError, ssl.SSLError):
+        raise Unavailable("tls") from None
+    except TimeoutError:
+        raise Unavailable("timeout") from None
+    except aiohttp.ClientConnectorError:
+        raise Unavailable("network") from None
+    except (aiohttp.ClientError,ValueError,OSError):
+        raise Unavailable("unknown") from None
+
+
+async def call(endpoint, body=None, *, token=None, query=None):
+    return await exchange(endpoint,body,token=token,query=query)
 
 
 async def accept(reply, key, previous=None):
@@ -109,7 +187,7 @@ async def accept(reply, key, previous=None):
     if not profile.get("inn"):
         profile = await call("v1/user", token=token)
     if str(profile.get("inn")) != SELLER or profile.get("restrictedMode"):
-        raise Reconnect()
+        raise Reconnect("account")
     try:
         expiry = datetime.fromisoformat(reply["tokenExpireIn"].replace("Z", "+00:00")).timestamp()
     except (KeyError, AttributeError, ValueError, OverflowError):
@@ -137,6 +215,106 @@ def stamp(now):
     return datetime.fromtimestamp(now, MSK).isoformat(timespec="seconds")
 
 
+# Rate limits are shared by both owner interfaces and survive service restarts.
+def cooldown(db, now, verify=False):
+    timed = {"npd-code":(5,300)} if verify else {"npd-sms":(1,60),"npd-sms-daily":(8,86400)}
+    waits = [(0,"")]
+    rows = db.execute("SELECT bucket,started,count FROM api_limits WHERE user_id=? AND bucket LIKE 'npd-%'",
+                      (config.ADMIN_ID,))
+    for key,started,count in rows:
+        if key in timed and count>=timed[key][0]:
+            title = {"npd-code":"Пауза после попыток ввода кода.",
+                     "npd-sms":"Пауза между запросами СМС.",
+                     "npd-sms-daily":"Достигнут суточный лимит запросов СМС в мастерской."}[key]
+            waits.append((started+timed[key][1]-now,title))
+        if key=="npd-remote" or (key=="npd-sms-valid" and not verify):
+            waits.append((started+count-now,"Пауза ФНС." if key=="npd-remote" else "Предыдущий код ещё действует."))
+    left,note=max(waits)
+    return {"wait":max(0,left),"note":note if left>0 else ""}
+
+
+def reserve(verify=False):
+    import shop
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(time.time())
+        state = cooldown(db,now,verify)
+        if state["wait"]:
+            raise web.HTTPTooManyRequests(text=state["note"],headers={"Retry-After":str(state["wait"])})
+        if verify:
+            shop.take_limit(db,config.ADMIN_ID,"npd-code",5,300,now)
+        else:
+            shop.take_limit(db,config.ADMIN_ID,"npd-sms",1,60,now)
+            shop.take_limit(db,config.ADMIN_ID,"npd-sms-daily",8,86400,now)
+
+
+def pause(db, key, seconds):
+    db.execute("INSERT OR REPLACE INTO api_limits(user_id,bucket,started,count) VALUES(?,?,?,?)",
+               (config.ADMIN_ID,key,int(time.time()),seconds))
+
+
+def failed(error, verify=False):
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        # A definite refusal or a failure before connecting did not send an SMS.
+        # Keep the short anti-spam pause. Count uncertain results conservatively.
+        if not verify and (error.reason in {"network","tls","throttle","pending","phone","captcha"}
+                           or (error.status and 400<=error.status<500 and error.status!=408)):
+            db.execute("""UPDATE api_limits SET count=max(0,count-1)
+                          WHERE user_id=? AND bucket='npd-sms-daily'""",(config.ADMIN_ID,))
+        if error.retry:
+            pause(db,"npd-remote",error.retry)
+        elif not verify and error.reason in {"timeout","format","unknown"}:
+            pause(db,"npd-sms-valid",120)
+        state = cooldown(db,int(time.time()),verify)
+    cls = web.HTTPTooManyRequests if error.reason=="throttle" else web.HTTPConflict
+    raise cls(text=reason_text(error,verify=verify),headers={"Retry-After":str(state["wait"])}) from None
+
+
+def session_state(owner):
+    import receipts
+    state = receipts.summary()
+    with closing(database.get_connection()) as db:
+        state["sms"] = cooldown(db,int(time.time()))
+        state["verification"] = cooldown(db,int(time.time()),True)
+    item = _challenges.get((str(database.DB_PATH),owner))
+    if item and item[3]>time.monotonic():
+        state.update(challenge=item[0],expires_in=math.ceil(item[3]-time.monotonic()))
+    return state
+
+
+async def begin(owner, data):
+    phone = re.sub(r"[\s()\-\u2010-\u2015]", "", str(data.get("phone","")))
+    if not re.fullmatch(r"(?:\+?7|8)?9[0-9]{9}", phone):
+        raise web.HTTPBadRequest(text="Введи мобильный номер из «Моего налога» в формате +7 900 000-00-00.")
+    phone = "7"+phone[-10:]
+    try:
+        vault()
+    except Reconnect:
+        raise web.HTTPConflict(text=reason_text(Unavailable("vault"))) from None
+    reserve()
+    try:
+        reply = await call("v2/auth/challenge/sms/start", dict(phone=phone, requireTpToBeActive=True))
+        challenge = reply.get("challengeToken")
+        if not isinstance(challenge,str) or not challenge:
+            raise Unavailable("format")
+    except Unavailable as error:
+        failed(error)
+    ttl = reply.get("expireIn")
+    ttl = ttl if type(ttl) is int and 0<ttl<=600 else 120
+    with closing(database.get_connection()) as db,db:
+        pause(db,"npd-sms-valid",ttl)
+    nonce = secrets.token_urlsafe(24)
+    _challenges.clear()
+    key=(str(database.DB_PATH),owner)
+    _challenges[key] = (nonce,phone,challenge,time.monotonic()+ttl)
+    def forget():
+        if _challenges.get(key,(None,))[0]==nonce:
+            _challenges.pop(key,None)
+    asyncio.get_running_loop().call_later(ttl,forget)
+    return web.json_response({"challenge":nonce,"expires_in":ttl})
+
+
 async def configure(request):
     import shop
     import receipts
@@ -145,49 +323,45 @@ async def configure(request):
     op = data.get("op")
     owner = request.get("web_session", config.ADMIN_ID)
     if op == "status":
-        return web.json_response(receipts.summary())
-    if op == "start":
-        phone = re.sub(r"[ ()+\-]", "", str(data.get("phone", "")))
-        if not re.fullmatch(r"[78][0-9]{10}", phone):
-            raise web.HTTPBadRequest(text="Введи номер, привязанный к «Моему налогу», начиная с +7.")
-        phone = "7" + phone[1:]
-        shop.limit_requests(config.ADMIN_ID, "npd-sms", 1, 60)
-        shop.limit_requests(config.ADMIN_ID, "npd-sms-daily", 8, 86400)
+        return web.json_response(session_state(owner))
+    if op == "diagnose":
+        shop.limit_requests(config.ADMIN_ID,"npd-diagnose",3,60)
         try:
             vault()
-            reply = await call("v2/auth/challenge/sms/start", dict(phone=phone, requireTpToBeActive=True))
-            challenge = reply.get("challengeToken")
-            if not isinstance(challenge, str) or not challenge:
-                raise Unavailable()
-        except Unavailable:
-            raise web.HTTPConflict(text="Не удалось запросить СМС. Проверь номер в «Моём налоге» и повтори позже.") from None
-        nonce = secrets.token_urlsafe(24)
-        _challenges.clear()
-        _challenges[owner] = (nonce, phone, challenge, time.monotonic()+300)
-        def forget():
-            if _challenges.get(owner,(None,))[0] == nonce:
-                _challenges.pop(owner,None)
-        asyncio.get_running_loop().call_later(300,forget)
-        return web.json_response({"challenge":nonce})
+        except Reconnect:
+            raise web.HTTPConflict(text=reason_text(Unavailable("vault"))) from None
+        try:
+            await exchange(None)
+        except Unavailable as error:
+            raise web.HTTPConflict(text=reason_text(error)) from None
+        return web.json_response({"note":"Сервер открыл страницу входа ФНС. СМС не запрашивали, вход и отправку кода не проверяли."})
+    if op == "start":
+        async with LOCK:
+            return await begin(owner,data)
     if op == "verify":
-        shop.limit_requests(config.ADMIN_ID, "npd-code", 5, 300)
-        item = _challenges.get(owner)
+        session_key=(str(database.DB_PATH),owner)
+        item = _challenges.get(session_key)
         if not item or item[0] != data.get("challenge") or item[3] <= time.monotonic():
             raise web.HTTPConflict(text="Срок запроса истёк. Запроси новый код.")
         code = data.get("code")
         if not isinstance(code, str) or not re.fullmatch("[0-9]{4,8}", code) or data.get("manual_only") is not True:
             raise web.HTTPBadRequest(text="Проверь код и подтверди настройки ручной оплаты.")
         async with LOCK:
-            if _challenges.get(owner) != item:
+            if _challenges.get(session_key) != item or item[3]<=time.monotonic():
                 raise web.HTTPConflict(text="Запроси новый код.")
+            reserve(True)
             key = secrets.token_urlsafe(16)[:21]
             try:
                 reply = await call("v1/auth/challenge/sms/verify", dict(
                     phone=item[1], challengeToken=item[2], code=code, deviceInfo=device(key)))
                 await accept(reply, key)
-            except (Unavailable, OSError):
-                raise web.HTTPConflict(text="Вход не подтверждён. Проверь код и аккаунт владельца мастерской. При необходимости запроси код заново.") from None
+            except Unavailable as error:
+                failed(error,True)
+            except OSError:
+                raise web.HTTPConflict(text="Не удалось сохранить подключение на сервере.") from None
             _challenges.clear()
+            with closing(database.get_connection()) as db,db:
+                db.execute("DELETE FROM api_limits WHERE user_id=? AND bucket='npd-sms-valid'",(config.ADMIN_ID,))
     elif op == "disconnect":
         async with LOCK:
             _challenges.clear()
@@ -203,4 +377,4 @@ async def configure(request):
                 raise web.HTTPConflict(text="Не удалось подтвердить доступ. Если ошибка повторится, подключи заново.") from None
     else:
         raise web.HTTPBadRequest()
-    return web.json_response(receipts.summary())
+    return web.json_response(session_state(owner))

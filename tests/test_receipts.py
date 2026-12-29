@@ -178,3 +178,52 @@ class Fiscal(unittest.IsolatedAsyncioTestCase):
             item=(await r.json())["items"][0]
             self.assertEqual(item["number"],3)
             self.assertEqual(item.get("manager_ref"),5 if uid==42 else None)
+
+    async def test_seconds_and_restore_pending_sms(self):
+        self.tax.side_effect=None
+        self.tax.return_value={"challengeToken":"secret-response","expireIn":93}
+        start=await self.post("/api/npd",dict(op="start",phone="8\xa0(900) 000‑00‑00"))
+        self.assertEqual(self.tax.await_args.args[1]["phone"],"79000000000")
+        st=await self.post("/api/npd",dict(op="status"))
+        self.assertEqual(start["challenge"],st["challenge"])
+        self.assertNotIn("secret-response",str(st))
+        self.assertNotIn("790000",str(st))
+        self.assertIn(st["expires_in"],(92,93))
+        again=await self.client.post("/api/npd",headers=self.admin,json=dict(op="start",phone="9000000000"))
+        self.assertEqual(again.status,429)
+        self.assertIn(int(again.headers["Retry-After"]),(92,93))
+        self.tax.assert_awaited_once()
+        await self.post("/api/npd",{"op":"status"},403,43)
+
+    async def test_network_failure_not_charged_as_sms(self):
+        self.tax.side_effect=npd.Unavailable("tls")
+        r=await self.client.post("/api/npd",headers=self.admin,json=dict(op="start",phone="9000000000"))
+        self.assertEqual(r.status,409)
+        self.assertIn("соединение",await r.text())
+        self.assertGreater(int(r.headers["Retry-After"]),0)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(db.execute("SELECT count FROM api_limits WHERE bucket='npd-sms-daily'").fetchone()[0],0)
+        await self.post("/api/npd",dict(op="start",phone="9000000000"),429)
+        self.tax.assert_awaited_once()
+
+    async def test_remote_limit_overrides_short_timeout(self):
+        self.tax.side_effect=npd.http_failure(429,401,{"message":"secret-response"})
+        r=await self.client.post("/api/npd",headers=self.admin,json=dict(op="start",phone="9000000000"))
+        self.assertEqual(r.status,429)
+        self.assertEqual(r.headers["Retry-After"],"401")
+        self.assertNotIn("secret-response",await r.text())
+        st=await self.post("/api/npd",dict(op="status"))
+        self.assertIn("ФНС",st["sms"]["note"])
+        self.assertGreater(st["sms"]["wait"],390)
+        await self.post("/api/npd",dict(op="start",phone="9000000000"),429)
+        self.tax.assert_awaited_once()
+
+    async def test_public_page_check_no_sms(self):
+        with patch.object(npd,"exchange",return_value={}) as check:
+            await self.post("/api/npd",dict(op="diagnose"),403,43)
+            check.assert_not_called()
+            result=await self.post("/api/npd",dict(op="diagnose"))
+            check.assert_awaited_once_with(None)
+            self.assertIn("СМС не запрашивали",result["note"])
+            self.assertEqual((await self.post("/api/npd",dict(op="status")))["sms"]["wait"],0)
+        self.tax.assert_not_called()
