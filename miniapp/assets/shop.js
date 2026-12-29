@@ -2205,6 +2205,58 @@ $("npdCheck").onclick=()=>npdRequest("check");
 $("npdOff").onclick=()=>{
   if(confirm("Удалить доступ к кабинету ФНС с сервера? Новые ручные оплаты останутся без автоматических чеков."))npdRequest("disconnect");
 };
+function bankReader(){
+  return website && catalog?.admin && document.documentElement.dataset.kroogChecks==="1";
+}
+function bankDate(o){
+  return new Date(o.paid_at?o.paid_at*1000:Date.now()).toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
+}
+async function matchBankReceipt(o,preview=false){
+  if(!bankReader())throw Error("Открой сайт в Chrome с расширением «Круг · Чеки».");
+  const day=bankDate(o), amount=Math.round(o.total*100), id=crypto.randomUUID();
+  const dialog=document.createElement("dialog");dialog.className="bank-match";
+  const heading=part(dialog,"h2",preview?"Проверка без отправки":"Перевод на Сбер");
+  heading.id="bankMatchTitle";dialog.setAttribute("aria-labelledby",heading.id);
+  part(dialog,"p",orderTag(o)+" · "+money(o.total)+" · "+day);
+  const note=part(dialog,"p","Ищем чек в «Моём налоге»…");note.setAttribute("role","status");
+  const close=button("Закрыть",()=>dialog.close());
+  dialog.append(close);document.body.append(dialog);dialog.showModal();
+  return new Promise(resolve=>{
+    let result=null, timer;
+    function cleanup(){clearTimeout(timer);window.removeEventListener("kroog-check-result",receive);}
+    dialog.onclose=()=>{cleanup();dialog.remove();resolve(result);};
+    async function receive(event){
+      const data=event.detail;
+      if(data?.id!==id||!dialog.open)return;
+      cleanup();
+      try{
+        if(data.error)throw Error(data.error);
+        if(data.amount!==amount||data.day!==day||!/^https:\/\/lknpd\.nalog\.ru\/api\/v1\/receipt\/[0-9]{12}\/[a-zA-Z0-9_-]{6,64}\/print$/.test(data.link)||
+           !/^data:image\/png;base64,/.test(data.image)||data.image.length>3500000)throw Error("Не удалось проверить чек.");
+        const link=data.link;
+        const check=document.createElement("img");check.src=data.image;check.alt="Чек из «Моего налога»";
+        await check.decode();
+        if(!dialog.open)return;
+        if(preview){
+          const test=await api("orders/"+o.id+"/receipt",{op:"preview_bank",amount,link});
+          if(!dialog.open)return;
+          note.textContent="Найден чек за эту дату на сумму заказа. Канал отправки — "+test.channel+". Сверь чек ниже. Заказ не изменён, клиенту ничего не отправлено.";
+          close.before(check);return;
+        }
+        note.textContent="Сверь время, сумму и покупателя. Подтверди, только если деньги поступили и это чек по этому заказу.";
+        const approve=button("Оплачено · отправить чек "+(o.user_id>0?"в Telegram":"на почту"),event=>{
+          if(!event.isTrusted)return;
+          result={link,amount,checked:true};dialog.close();
+        });
+        approve.className="action";
+        close.before(check,approve);close.textContent="Отмена";
+      }catch(e){note.textContent=e.message;}
+    }
+    window.addEventListener("kroog-check-result",receive);
+    timer=setTimeout(()=>{cleanup();note.textContent="Нет ответа. Проверь вход в «Мой налог» в этом профиле Chrome.";},30000);
+    window.dispatchEvent(new CustomEvent("kroog-check-find",{detail:{id,amount,day,preview}}));
+  });
+}
 function bankReceipt(check,o){
   const form=part(check,"div","");
   form.className="bank-receipt";
@@ -2252,7 +2304,22 @@ function fiscalPanel(root,o,count=0){
   }
   const link=part(check,"a",f?.link?"Открыть чек ↗":"Открыть «Мой налог» ↗");
   link.href=f?.link||"https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
-  if(f?.sber&&f.state==="sber"&&!f.link)bankReceipt(check,o);
+  if(bankReader()&&!f?.link&&(!f||f.state==="sber")&&!["paid","review"].includes(o.rk_state)){
+    const retry=!!f?.sber;
+    const search=button(retry?"Найти чек и отправить":"Проверить чек без отправки",async()=>{
+      if(search.disabled)return;
+      search.disabled=true;
+      try{
+        const receipt=await matchBankReceipt(o,!retry);
+        if(!receipt||!check.isConnected)return;
+        await api("orders/"+o.id+"/receipt",{op:"send_sber",...receipt});
+        await detail(o.id);
+      }catch(e){note.textContent=e.message;}
+      finally{search.disabled=false;}
+    });
+    search.dataset.bankFind="1";check.append(search);
+    note.textContent=retry?"«Круг» найдёт готовый чек в «Моём налоге». Новый чек не создаётся.":"Можно проверить поиск чека на дату оплаты. Проверка не создаст чек и не отправит его клиенту.";
+  }else if(f?.sber&&f.state==="sber"&&!f.link)bankReceipt(check,o);
   function act(text,op,confirmText){
     const b=button(text,async()=>{
       if(confirmText&&!confirm(confirmText))return;
@@ -2940,6 +3007,8 @@ async function detail(id) {
   };
   manual.hidden=!waiting;
   bank.hidden=!waiting||!o.total;
+  bank.textContent=bankReader()?"Перевод на Сбер · найти чек":"Перевод на Сбер";
+  bank.dataset.bankFind="1";
   bank.disabled=manual.disabled=false;
   const fiscal=!!o.npd_enabled&&o.total>0;
   manual.textContent=fiscal?"Наличные и другие оплаты · выдать чек":"Другая оплата вручную";
@@ -2968,10 +3037,18 @@ async function detail(id) {
       (sber?" Проверь чек в Сбере. «Круг» только отметит оплату, новый чек не создаст.":
        fiscal?" Убедись, что банк не выдал чек. «Круг» оформит новый чек и отправит "+channel+".":" «Круг» чек не создаст.")+
       (!o.pickup&&!o.oz_fee&&!o.deferred?" Клиент получит форму доставки.":"");
-    if(!confirm(question))return;
+    const auto=sber&&bankReader();
+    if(!auto&&!confirm(question))return;
     manual.disabled=bank.disabled=issue.disabled=true;
+    const selected=bank.onclick;
     try{
-      await api("orders/"+id+"/paid",{method:sber?"sber":"manual",issue_receipt:!sber&&fiscal,total:o.total,invoice:o.rk_number});
+      const payload={method:sber?"sber":"manual",issue_receipt:!sber&&fiscal,total:o.total,invoice:o.rk_number};
+      if(auto){
+        const matched=await matchBankReceipt(o);
+        if(!matched||selected!==bank.onclick||$("receipt").hidden){issue.disabled=!!reason;return;}
+        payload.bank_check=matched;
+      }
+      await api("orders/"+id+"/paid",payload);
       await detail(id);
     }catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
     finally{manual.disabled=bank.disabled=false;}

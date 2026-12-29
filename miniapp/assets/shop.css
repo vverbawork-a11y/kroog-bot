@@ -1001,3 +1001,9 @@ header .support-open + #profileNav{margin-left:0}
 #receiptFiles .bank-receipt input {width:100%;min-width:0;font-size:16px}
 #receiptFiles .bank-receipt a {margin:0}
 #receiptFiles .bank-receipt button {min-height:44px;width:100%;margin:0}
+.bank-match{background:#fffaf8;color:var(--kroog-burgundy);border:0;border-radius:20px;padding:22px;width:min(440px,94vw);max-height:92dvh;overflow:auto;text-align:left}
+.bank-match::backdrop{background:#18050875}
+.bank-match h2{margin:0 0 8px;font-size:21px}
+.bank-match p{margin:8px 0;font-size:15px;line-height:1.45}
+.bank-match img{display:block;width:auto;max-width:100%;margin:16px auto}
+.bank-match button{display:block;width:100%;white-space:normal;margin-top:12px;min-height:44px}

@@ -54,7 +54,7 @@ import receipts
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-29-125"
+RELEASE = "2026-12-29-126"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -1190,6 +1190,9 @@ async def mark_paid(request):
     if method not in ("manual","sber"):
         raise web.HTTPBadRequest(text="Неизвестный способ оплаты.")
     via_sber = method == "sber"
+    attached = data.get("bank_check")
+    if "bank_check" in data and (not via_sber or not isinstance(attached,dict)):
+        raise web.HTTPBadRequest(text="Проверь способ оплаты и чек.")
     if via_sber and data.get("issue_receipt") is not False:
         raise web.HTTPConflict(text="Для перевода на Сбер выпуск чека в «Круге» отключён.")
     with closing(database.get_connection()) as db, db:
@@ -1224,6 +1227,15 @@ async def mark_paid(request):
                 raise web.HTTPConflict(text="Заказ уже оплачен другим способом. Проверь чек.")
         apply_payment(db,row)
         receipts.enqueue(db,row,"manual",sber=via_sber)
+        if attached is not None:
+            job=db.execute("SELECT * FROM fiscal_receipts WHERE ref=?",(row["id"],)).fetchone()
+            if not job or not job["sber"] or not receipts.eligible(db,job):
+                raise web.HTTPConflict(text="Заказ или оплата изменились. Обнови карточку.")
+            # One transaction for the payment and its delivery job, including on retry.
+            if row["paid_at"] is None:
+                receipts.check_bank_link(db,job,attached,queue=True)
+            elif not job["receipt"] or receipts.url(job["receipt"])!=attached.get("link"):
+                raise web.HTTPConflict(text="Заказ уже оплачен. Проверь чек в карточке.")
     return web.json_response({"ok": True})
 
 

@@ -277,6 +277,50 @@ async def process(bot):
                         0 if ok else int(time.time())+5,job["ref"]))
 
 
+def check_bank_link(db, job, data, *, queue=False):
+    """Check a receipt selected by the owner. Never request the URL or register a sale."""
+    link = data.get("link")
+    rid = link.strip().removesuffix("/print").rsplit("/",1)[-1] if isinstance(link,str) and len(link)<256 else ""
+    if not rid or url(rid) != link.strip():
+        raise web.HTTPBadRequest(text="Нужна прямая ссылка на чек мастерской из «Моего налога».")
+    if type(data.get("amount")) is not int or data["amount"] != job["amount"]:
+        raise web.HTTPConflict(text="Сумма заказа изменилась. Обнови карточку.")
+    taken = db.execute("SELECT ref FROM fiscal_receipts WHERE lower(receipt)=lower(?)",(rid,)).fetchone()
+    if taken and (queue or taken["ref"]!=job["ref"]):
+        raise web.HTTPConflict(text="Этот чек уже привязан к заказу.")
+    if not queue:
+        return
+    if data.get("checked") is not True:
+        raise web.HTTPConflict(text="Сверь заказ, сумму и чек в «Моём налоге».")
+    updated = db.execute("""UPDATE fiscal_receipts SET state='deliver',receipt=?,due=0,attempts=0
+                         WHERE ref=? AND source='manual' AND sber=1 AND state='sber' AND receipt IS NULL""",
+                         (rid,job["ref"])).rowcount
+    if updated != 1:
+        raise web.HTTPConflict(text="Проверь заказ и статус отправки чека.")
+
+
+def dry_run(db, ref, data):
+    """Owner-only preview. No order changes, fiscal submissions or delivery jobs."""
+    row = db.execute("""SELECT * FROM live_orders WHERE id=? AND paid_at IS NOT NULL AND cancelled=0
+                        AND personal_erased_at IS NULL""",(ref,)).fetchone()
+    if not row:
+        raise web.HTTPConflict(text="Для проверки нужен оплаченный заказ.")
+    details=json.loads(row["details"])
+    amount=finance.cents(details.get("total") or 0)
+    if not amount:
+        raise web.HTTPConflict(text="Проверь сумму заказа.")
+    check_bank_link(db,dict(ref=ref,amount=amount),data)
+    if row["user_id"]>0:
+        channel="Telegram"
+    elif row["user_id"]<=-(1<<61):
+        from website import contact
+        contact(details)
+        channel="почта"
+    else:
+        raise web.HTTPConflict(text="Для заказа нет канала отправки.")
+    return web.json_response({"preview":True,"channel":channel})
+
+
 async def action(request):
     import shop
     shop.admin(request)
@@ -284,23 +328,15 @@ async def action(request):
     op = data.get("op")
     ref = int(request.match_info["id"])
     with closing(database.get_connection()) as db, db:
+        if op=="preview_bank":
+            return dry_run(db,ref,data)
         db.execute("BEGIN IMMEDIATE")
         job = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?",(ref,)).fetchone()
         if not job or not eligible(db,job):
             raise web.HTTPConflict(text="Проверь заказ и статус платежа.")
         if op=="send_sber" and job["sber"] and job["source"]=="manual" and job["state"]=="sber" and not job["receipt"]:
-            # Only an owner-reviewed FNS link issued to this workshop can be forwarded.
-            # Rebuild it on delivery, never store/fetch a client-provided URL.
-            link = data.get("link")
-            rid = link.strip().removesuffix("/print").rsplit("/",1)[-1] if isinstance(link,str) and len(link)<256 else ""
-            if not rid or url(rid) != link.strip():
-                raise web.HTTPBadRequest(text="Нужна прямая ссылка на чек мастерской из «Моего налога».")
-            if data.get("checked") is not True or data.get("amount")!=job["amount"]:
-                raise web.HTTPConflict(text="Сверь заказ, сумму и чек в «Моём налоге».")
-            if db.execute("SELECT 1 FROM fiscal_receipts WHERE lower(receipt)=lower(?)",(rid,)).fetchone():
-                raise web.HTTPConflict(text="Этот чек уже привязан к заказу.")
-            db.execute("UPDATE fiscal_receipts SET receipt=? WHERE ref=?",(rid,ref))
-            target="deliver"
+            check_bank_link(db, job, data, queue=True)
+            return web.json_response({"ok":True})
         elif op=="resend" and job["receipt"] and job["state"] in ("sent","failed","provider"):
             target="deliver"
         elif job["sber"]:
