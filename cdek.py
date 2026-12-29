@@ -269,7 +269,7 @@ async def lookup(request):
     data=await shop.payload(request)
     with closing(database.get_connection()) as db:
         row=db.execute("""SELECT o.* FROM live_orders o JOIN shop_delivery d ON d.order_id=o.id
-            WHERE o.id=? AND o.user_id=? AND o.paid_at IS NOT NULL AND o.pickup=0 AND o.cancelled=0
+            WHERE o.id=? AND o.user_id=? AND (o.paid_at IS NOT NULL OR o.deferred_at IS NOT NULL) AND o.pickup=0 AND o.cancelled=0
             AND o.completed_at IS NULL AND o.personal_erased_at IS NULL""",(request.match_info["id"],uid)).fetchone()
         if not row:
             raise web.HTTPNotFound()

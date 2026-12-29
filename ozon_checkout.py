@@ -265,7 +265,7 @@ async def track(uid,data):
     shop.limit_requests(uid,"oz-status",12)
     with closing(database.get_connection()) as db:
         raw = db.execute("""SELECT s.* FROM oz_shipping s JOIN live_orders o ON o.id=s.ref
-            WHERE s.ref=? AND s.idem NOT LIKE 'post-%' AND o.user_id=? AND o.paid_at IS NOT NULL AND o.cancelled=0""",(ref,uid)).fetchone()
+            WHERE s.ref=? AND s.idem NOT LIKE 'post-%' AND o.user_id=? AND (o.paid_at IS NOT NULL OR o.deferred_at IS NOT NULL) AND o.cancelled=0""",(ref,uid)).fetchone()
         if not raw or not raw["order_number"]:
             raise web.HTTPNotFound()
         packages = json.loads(raw["packages"])
@@ -299,7 +299,7 @@ async def dispatch(ref,data,postal=False):
     with closing(database.get_connection()) as db:
         row = db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
         raw = record(db,ref)
-        if not raw or not row or not row["paid_at"] or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
+        if not raw or not row or not (row["paid_at"] or row["deferred_at"]) or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]:
             raise web.HTTPConflict(text="Нужен действующий оплаченный заказ.")
         if op=="create" and profiles.stage(db,row)!="production":
             raise web.HTTPConflict(text="Сначала возьмите заказ в производство.")
@@ -325,7 +325,7 @@ async def dispatch(ref,data,postal=False):
                 with closing(database.get_connection()) as db, db:
                     db.execute("BEGIN IMMEDIATE")
                     if not db.execute("""UPDATE oz_shipping SET cutoff=? WHERE ref=? AND cutoff IS NULL
-                            AND EXISTS(SELECT 1 FROM live_orders WHERE id=? AND cancelled=0 AND paid_at IS NOT NULL
+                            AND EXISTS(SELECT 1 FROM live_orders WHERE id=? AND cancelled=0 AND (paid_at IS NOT NULL OR deferred_at IS NOT NULL)
                             AND completed_at IS NULL AND personal_erased_at IS NULL)""",(date,ref,ref)).rowcount:
                         raise web.HTTPConflict(text="Обновите карточку заказа.")
                     db.execute("UPDATE finance_orders SET freight=?,revision=revision+1 WHERE ref=?",

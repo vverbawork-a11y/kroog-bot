@@ -91,7 +91,7 @@
     finally{if(data)busy=false;}
   }
   function order(o,r){
-    const box=folder(root,"№ "+o.number+" · "+label(o.paid)+" · "+rub(o.sale)+(o.cancelled?" · отменён":""));
+    const box=folder(root,o.number+" · "+label(o.paid)+" · "+rub(o.sale)+(o.cancelled?" · отменён":""));
     line(box,"Тираж",o.qty+" шт.");
     line(box,"Скидка",rub(o.discount));
     line(box,"Прибыль за весь заказ",rub(o.profit));

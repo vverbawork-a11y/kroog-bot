@@ -87,7 +87,7 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         if status<300:
             return await res.json()
 
-    async def start(self, browser=False):
+    async def start(self, browser=False, defer=False):
         user=self.user
         client=self.client
         order=self.params()|dict(quantity=1,cdek_point="T2")
@@ -102,8 +102,14 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         await self.post("/api/orders",order,201,user,client)
         await self.post("/api/orders/1/pickup",{"pickup":True},409)
         await self.post(self.path,dict(op="preview",origin="T1"),409)
-        await self.post("/api/orders/1/paid",{})
-        await self.post("/api/orders/1/stage",dict(stage="production"))
+        if defer:
+            body=dict(total=order["expected_total"])
+            await self.post("/api/orders/1/defer",body,403,self.user)
+            await self.post("/api/orders/1/defer",body)
+            await self.post("/api/orders/1/defer",body)
+        else:
+            await self.post("/api/orders/1/paid",{})
+            await self.post("/api/orders/1/stage",dict(stage="production"))
         await self.post("/api/delivery/1/cdek",dict(op="quote",code="T2"),409,user,client)
         self.fields=dict(name="Тест Получатель",city="Test",pickup="Test 2",phone="8 (999) 000 00 00",
                          pvz="T2",consent_version=shop.DELIVERY_CONSENT)
@@ -119,6 +125,28 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
         self.confirm=dict(op="create",token=p["token"])
         self.buyer,self.auth=client,user
         return p
+
+    async def test_defer_then_pay_without_restarting_production(self):
+        await self.start(defer=True)
+        await self.post("/api/orders/1/withdraw",{},409,self.user)
+        await self.post("/api/orders/1/complete",{},409)
+        await self.post("/api/orders/1/stage",dict(stage="sent"),409)
+        await self.post(self.path,self.confirm)
+        self.assertEqual(self.posted[0]["delivery_recipient_cost"]["value"],0)
+        self.assertEqual(self.posted[0]["packages"][0]["items"][0]["payment"]["value"],0)
+        await self.post("/api/orders/1/stage",dict(stage="sent"))
+        with closing(database.get_connection()) as db:
+            row=db.execute("SELECT * FROM live_orders").fetchone()
+            self.assertIsNone(row["paid_at"])
+            self.assertIsNone(row["completed_no"])
+            self.assertIsNone(row["expires_at"])
+            self.assertIsNone(db.execute("SELECT * FROM fiscal_receipts").fetchone())
+        await self.post("/api/orders/1/paid",{})
+        with closing(database.get_connection()) as db:
+            row=db.execute("SELECT * FROM live_orders").fetchone()
+            self.assertTrue(row["paid_at"])
+            self.assertEqual(profiles.stage(db,row),"sent")
+        self.assertEqual(len(self.posted),1)
 
     async def test_prepaid_freight_documents_and_tracking(self):
         p=await self.start()

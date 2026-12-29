@@ -5,7 +5,12 @@ const website=document.body.dataset.website==="true";
 const launchData=!website && new URLSearchParams(location.hash.slice(1)).get("tgWebAppData");
 let tg=website ? null : window.Telegram?.WebApp;
 if(!tg?.initData && launchData)tg={initData:launchData};
-const orderNumber = id => Number(id)-Number(document.body.dataset.orderBase||0);
+function orderCode(id){
+  let n=Number(id),code="";
+  do{code=String.fromCharCode(65+n%26)+code;n=Math.floor(n/26);}while(n>0||code.length<4);
+  return "K-"+code;
+}
+const orderTag = o => o.completed_no?"№"+o.completed_no:orderCode(o.id);
 const money = n => n.toLocaleString("ru-RU") + " ₽";
 const panels = ["shop","finance","inventory","about","receipt","inquiry","works","faq","delivery","deliveryReceipt","review","profile"];
 let catalog, color, requestId, busy = false, choosing = true;
@@ -43,9 +48,9 @@ function display(panel) {
   delete $("receipt").dataset.manager;
   $("otherActions").open=false;$("otherActions").hidden=true;$("parcelEditor").open=false;
   if(panel!=="shop")orderGuide.stop();
-  if(panel!=="inventory"){$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
+  if(panel!=="inventory"){$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
-  $("changeHold").hidden=true;
+  $("markMade").hidden=$("deferPayment").hidden=$("changeHold").hidden=true;
   $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
@@ -288,7 +293,7 @@ function cdekActions(o,d){
     const states={CREATED:"Накладная создана",PENDING:"Ожидаем номер",RECEIVED_AT_SHIPMENT_WAREHOUSE:"Принято СДЭК",DELIVERED:"Вручено",ACCEPTED_AT_PICK_UP_POINT:"В пункте выдачи",DELIVERY_FAILURE:"Не вручено",RETURNED:"Возврат"};
     part(box,"strong",n?"СДЭК · "+n:"СДЭК · "+s.im);
     part(box,"p",[states[s.status]||s.status,"Сдача · "+s.origin,"Мест · "+s.places].join(" · "));
-    part(box,"p",o.cdek_fee?"Доставка оплачена · при выдаче 0 ₽":"К получению за доставку "+money(s.fee/100)+" · комиссия ≈ "+money(s.commission/100));
+    part(box,"p",o.deferred?"Доставка за счёт мастерской · при выдаче 0 ₽":o.cdek_fee?"Доставка оплачена · при выдаче 0 ₽":"К получению за доставку "+money(s.fee/100)+" · комиссия ≈ "+money(s.commission/100));
     if(!n)part(box,"p","Если ответ задержался, обновите статус. Повторно создавать накладную не нужно.");
     if(n&&o.stage==="production")part(box,"p","После сдачи отметьте «Отправлен». Трек-номер появится в уведомлении, если покупатель их включил.");
     const controls=part(box,"div","");
@@ -299,7 +304,7 @@ function cdekActions(o,d){
     async function download(op,fit){
       output.replaceChildren();
       const {pdf}=await post(op,{number:n});
-      const blob=fit?await (await import("/assets/labels.js?v=89")).makeLabels([{kind:"ship",carrier:"cdek",number:n,pdf,places:s.places}]):
+      const blob=fit?await (await import("/assets/labels.js?v=123")).makeLabels([{kind:"ship",carrier:"cdek",number:n,pdf,places:s.places}]):
         new Blob([Uint8Array.from(atob(pdf),c=>c.charCodeAt(0))],{type:"application/pdf"});
       if(!alive())return;
       const link=part(output,"a","Скачать PDF ещё раз");
@@ -343,8 +348,8 @@ function cdekActions(o,d){
         part(result,"p",r.sender+" → "+d.fields.city+", "+r.destination);
         part(result,"p",r.boxes.map((b,i)=>"№ "+(i+1)+" · "+b.weight+" г · "+[b.length,b.width,b.height].join(" × ")+" см").join("\n")).style.whiteSpace="pre-line";
         part(result,"p",r.rate.name+" · тариф "+money(r.rate.cost)+(r.prepaid?"":" · комиссия 5% ≈ "+money(r.commission/100)));
-        part(result,"p","Товар оплачен · объявленная стоимость "+money(r.goods));
-        part(result,"strong",r.prepaid?"Доставка оплачена · "+money(r.prepaid/100)+" · при выдаче 0 ₽":"При получении только доставка · "+money(r.fee/100));
+        part(result,"p",(o.deferred?"Оплата отложена":"Товар оплачен")+" · объявленная стоимость "+money(r.goods));
+        part(result,"strong",o.deferred?"Мастерская платит за доставку · при выдаче 0 ₽":r.prepaid?"Доставка оплачена · "+money(r.prepaid/100)+" · при выдаче 0 ₽":"При получении только доставка · "+money(r.fee/100));
         if(!r.agreed)part(result,"p","Сумма ещё не подтверждена покупателем. Согласуйте её до создания накладной.");
         else if((r.prepaid||r.fee)!==r.rate.fee)part(result,"p","Тариф изменился. Для покупателя сохранена подтверждённая сумма.");
         action(result,"Создать накладную СДЭК",async()=>{
@@ -558,7 +563,7 @@ function shipmentActions(o){
   $("orderInfo").textContent+="\n\n"+carrierName(z)+" · "+money(z.fee/100)+(postal?" · до востребования":" со страховкой")+"\n"+z.address+" · "+z.point+"\n"+z.name+" · "+z.phone+
     "\n"+o.boxes.map(b=>b.length+" × "+b.width+" × "+b.height+" см · "+b.weight+" г").join("\n")+
     (z.order?"\nЗаказ · "+carrierName(z)+" "+z.order+"\n"+packageText(z.packages):"");
-  if(!o.paid||o.cancelled||o.completed_at)return;
+  if((!o.paid&&!o.deferred)||o.cancelled||o.completed_at)return;
   const path="orders/"+o.id+(postal?"/postal":"/ozon");
   const note=part(root,"p","");
   note.role="status";
@@ -579,7 +584,7 @@ function shipmentActions(o){
         }else{
           const r=await api(path,{op});
           if(r.changed){
-            if(!confirm("Новый тариф "+money(r.changed/100)+". Покупатель оплатил "+money(z.fee/100)+". Оставить цену покупателя и создать отправление по новому тарифу?")){note.textContent="Отправление не создано.";return;}
+            if(!confirm("Новый тариф "+money(r.changed/100)+". В заказе за доставку "+money(z.fee/100)+". Оставить цену покупателя и создать отправление по новому тарифу?")){note.textContent="Отправление не создано.";return;}
             const again=await api(path,{op,accepted:r.changed});
             if(again.changed)throw Error("Тариф снова изменился. Повторите проверку.");
           }
@@ -735,7 +740,8 @@ async function load() {
   $("printManager").hidden = $("productionManager").hidden = $("ordersManager").hidden = $("postalManager").hidden = !catalog.admin;
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
-  $("rkSettings").hidden=!catalog.admin;
+  $("npdManager").hidden=$("rkSettings").hidden=!catalog.admin;
+  if(!catalog.admin){$("npdManager").open=false;resetNpd();}
   $("rkStatus").textContent=catalog.rk_status||"";
   $("rkTest").hidden=!catalog.rk_test;
   $("rkTest").textContent=catalog.rk_test==="test"?"Тест подтверждён · повторить":catalog.rk_test==="open"?"Тест ожидает оплаты · новый счёт":"Тест оплаты";
@@ -2031,7 +2037,7 @@ async function openStudio(order,quickPrint=null){
         const crops=Object.fromEntries(Object.keys(files).map(key=>[key,order.files[key].crop]));
         const print=await app.open({files,crops,atlas,speed,black,manager,savePDF,proof:!!order.proof});
         if(!live())return;
-        msg.textContent=order.proof?"Пробная печать":"Заказ №"+orderNumber(order.id);
+        msg.textContent=order.proof?"Пробная печать":"Заказ "+orderTag(order);
         studioFrame.style.visibility="visible";
         if(quickPrint!==null)await print(quickPrint);
       }catch{if(live())msg.textContent="Ошибка загрузки. Откройте конструктор заново.";}
@@ -2061,10 +2067,108 @@ async function saveOrderFile(id,key,name,feedback){
   telegramDownload(link,result.key,result.name,status);
   link.click();
 }
+let npdChallenge="";
+function resetNpd(){
+  npdChallenge="";
+  $("npdPhoneForm").reset();$("npdCodeForm").reset();
+  $("npdPhoneForm").hidden=$("npdCodeForm").hidden=$("npdControls").hidden=true;
+  $("npdNote").textContent="";
+  $("npdIssues").replaceChildren();
+}
+function loginNpd(){
+  resetNpd();
+  $("npdPhoneForm").hidden=false;
+}
+async function npdRequest(op,params={}){
+  const panel=$("npdManager"),note=$("npdNote");
+  if(!catalog?.admin||panel.dataset.busy)return;
+  panel.dataset.busy="1";
+  note.textContent=op==="status"?"":"Подожди…";
+  panel.querySelectorAll("button").forEach(b=>b.disabled=true);
+  try{
+    const data=await api("npd",{op,...params});
+    if(!panel.open||!catalog?.admin)return;
+    if(op==="start"){
+      npdChallenge=data.challenge;
+      $("npdPhoneForm").reset();$("npdPhoneForm").hidden=true;
+      $("npdCodeForm").hidden=false;
+      note.textContent="Введи код здесь. В чат его не отправляй.";
+      $("npdCode").focus();return;
+    }
+    resetNpd();
+    $("npdState").textContent=data.connected?"Авточеки для ручных оплат включены":"Авточеки для ручных оплат выключены";
+    $("npdControls").hidden=!data.connected;
+    $("npdPhoneForm").hidden=data.connected;
+    $("rkStatus").textContent=data.rk;
+    if(op==="check"||op==="verify")note.textContent="ФНС подтвердила вход. Чек не создавался.";
+    for(const item of data.problems){
+      $("npdIssues").append(button(item.number+" · "+item.note,()=>detail(item.id).catch(e=>note.textContent=e.message)));
+    }
+  }catch(e){note.textContent=e.status===429?"Лимит запросов. Попробуй чуть позже.":e.message;}
+  finally{
+    $("npdCode").value="";delete panel.dataset.busy;
+    panel.querySelectorAll("button").forEach(b=>b.disabled=false);
+  }
+}
+$("npdManager").ontoggle=()=>{
+  if($("npdManager").open)npdRequest("status");else resetNpd();
+};
+$("npdPhoneForm").onsubmit=e=>{e.preventDefault();npdRequest("start",{phone:$("npdPhone").value});};
+$("npdCodeForm").onsubmit=e=>{
+  e.preventDefault();
+  npdRequest("verify",{code:$("npdCode").value,challenge:npdChallenge,manual_only:$("npdConfirm").checked});
+};
+$("npdAgain").onclick=$("npdBack").onclick=loginNpd;
+$("npdCheck").onclick=()=>npdRequest("check");
+$("npdOff").onclick=()=>{
+  if(confirm("Удалить доступ к кабинету ФНС с сервера? Новые ручные оплаты останутся без автоматических чеков."))npdRequest("disconnect");
+};
+function fiscalPanel(root,o,count=0){
+  const f=o.fiscal;
+  const label=f?.state==="sent"?"Чек отправлен "+(o.user_id>0?"в бот":"на почту"):f?.note||"Чек";
+  const check=part(root,"details","");check.className="order-details";
+  part(check,"summary",label+" · "+money(o.total));
+  const note=part(check,"p","");
+  note.textContent=f?.source==="rk"||o.rk_state==="paid"?
+    "Чек создаёт Робокасса. Письмо направляется на адрес из платёжной формы. Повторно доход не регистрируем.":
+    f?"Ручная оплата. Чек для физлица.":"На момент оплаты авточеки не были подключены. Проверь продажу в «Моём налоге».";
+  if(f?.state==="review"){
+    check.open=true;
+    part(check,"p","Подтверждение ФНС не получено. Проверь продажи перед любым ручным оформлением. Сверка только ищет уже созданный чек.");
+  }
+  const link=part(check,"a",f?.link?"Открыть чек ↗":"Открыть «Мой налог» ↗");
+  link.href=f?.link||"https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
+  function act(text,op,confirmText){
+    const b=button(text,async()=>{
+      if(confirmText&&!confirm(confirmText))return;
+      b.disabled=true;
+      try{await api("orders/"+o.id+"/receipt",{op});await detail(o.id);}
+      catch(e){note.textContent=e.message;b.disabled=false;}
+    });check.append(b);
+  }
+  if(f?.link&&["sent","failed","provider"].includes(f.state))
+    act("Отправить чек ещё раз","resend","Отправить клиенту тот же чек? Новый чек не создастся.");
+  if(!f?.link&&o.npd_enabled&&["review","provider"].includes(f?.state))act("Сверить с ФНС","lookup");
+  if(f?.state==="auth"&&o.npd_enabled)act("Продолжить выпуск","resume","Проверь, что эта оплата не зарегистрирована вручную. Продолжить?");
+  if(count<12&&["new","issuing","lookup","deliver","sending"].includes(f?.state)){
+    setTimeout(async()=>{
+      if(!check.isConnected||$("receipt").hidden||!catalog?.admin)return;
+      try{
+        const fresh=await api("orders/"+o.id);
+        if(!check.isConnected||$("receipt").hidden||!fresh.fiscal)return;
+        const holder=document.createDocumentFragment();
+        fiscalPanel(holder,fresh,count+1);
+        if(check.open)holder.firstChild.open=true;
+        check.replaceWith(holder);
+      }catch{}
+    },count<4?2600:15000);
+  }
+}
+
 function printFiles(o){
   const root=$("receiptFiles");root.replaceChildren();
   const files=o.files||{},keys=Object.keys(files);
-  const number=o.proof?"PRINT02":orderNumber(o.id),rows=[
+  const number=o.proof?"PRINT02":orderCode(o.id),rows=[
     ["label_a","Яблоко A"],["label_b","Яблоко B"],
     ["sleeve_front","Конверт A"],["sleeve_back","Конверт B"],
     ["audio_a","Музыка A"],["audio_b","Музыка B"]
@@ -2131,15 +2235,7 @@ function printFiles(o){
     if(keys.some(k=>files[k].crop))part(more,"small","Кнопки скачивают оригиналы. В PDF для печати применяется кадрирование заказчика.");
   }
   const extra=part(more,"p","");extra.id="orderInfo";
-  if(o.paid&&!o.cancelled){
-    const check=part(root,"details","");check.className="order-details";
-    part(check,"summary","Чек · "+money(o.total));
-    part(check,"p",o.rk_state==="paid"?
-      "Оплата через Робокассу. Если подключены «Робочеки СМЗ», проверьте готовый чек в «Моём налоге».":
-      "Оплату отметили вручную. Проверьте, есть ли чек в «Моём налоге». Если его нет, оформите продажу и передайте чек покупателю.");
-    const link=part(check,"a","Открыть «Мой налог» ↗");
-    link.href="https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
-  }
+  if(o.paid&&!o.cancelled&&!o.personal_erased_at&&o.total>0)fiscalPanel(root,o);
 }
 
 $("rpmFaqLink").onclick=()=>{
@@ -2244,7 +2340,7 @@ $("form").onsubmit=async e=>{
     const orderEmail=$("contact").value;
     if(result.cancelled)throw Error("Этот заказ уже отменён.");
     extras=[];
-    display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(result.id);
+    display("receipt");$("receiptTitle").textContent="Заявка "+orderCode(result.id);
     $("receiptText").textContent=(website?"Заказ оформлен.\n\nМенеджер напишет на почту, чтобы согласовать материалы, оплату и получение заказа.":"Заказ оформлен.\n\nМенеджер свяжется с вами в Telegram для согласования деталей и оплаты.")+"\n\n"+(result.paid?"Оплата подтверждена.":(result.reserved?"Резерв до ":"Без резерва. Заявка действует до ")+new Date(result.expires_at*1000).toLocaleString("ru-RU")+".");
     if(payload.cdek_point)$("receiptText").textContent+="\n"+$("buyerAddress").textContent;
     if(usingPickup()){
@@ -2326,7 +2422,7 @@ const printQueue=(()=>{
     clear();
     const work=mode.value==="work";
     $("batchInfo").textContent=work?
-      "По одной этикетке на оплаченный заказ в очереди производства. QR-код открывает заказ для администратора.":
+      "По одной этикетке на заказ в очереди производства. QR-код открывает заказ для администратора.":
       "По одному ярлыку на оформленную коробку, готовую к сдаче. Все места одной накладной СДЭК печатаются вместе.";
     for(const o of items){
       if(work?o.kind!=="work":o.kind!=="ship"||(mode.value!=="ship"&&o.carrier!==mode.value))continue;
@@ -2334,7 +2430,7 @@ const printQueue=(()=>{
       const label=part(row,"label","");
       const box=part(label,"input","");box.type="checkbox";box.value=o.key;
       box.checked=box.defaultChecked=!o.printed;box.onchange=clear;
-      part(label,"span",["№ "+orderNumber(o.ref),o.rush&&"Вне очереди",work?o.color:null,
+      part(label,"span",[orderCode(o.ref),o.rush&&"Вне очереди",work?o.color:null,
         work?o.quantity+" шт.":o.number,o.places>1&&o.places+" мест",names[o.carrier],o.printed&&"Напечатано"].filter(Boolean).join(" · "));
       row.append(button(o.printed?"Повторить PDF":"PDF",()=>{
         inputs().forEach(x=>x.checked=x===box);download();
@@ -2366,7 +2462,7 @@ const printQueue=(()=>{
         headers:{"Content-Type":"application/json","X-Telegram-Init-Data":tg?.initData||""},
         body:JSON.stringify({op:"pdf",keys})});
       if(!response.ok)throw Error(response.status>=500?"Ошибка подготовки PDF. Повторите попытку.":(await response.text()).slice(0,240));
-      const {makeLabels}=await import("/assets/labels.js?v=89");
+      const {makeLabels}=await import("/assets/labels.js?v=123");
       const blob=await makeLabels((await response.json()).items);
       const name="KROOG-"+mode.value+"-100x150.pdf";
       const link=document.createElement("a");
@@ -2516,7 +2612,7 @@ function renderProduction(queue,labels=[]){
   $("productionCount").textContent=queue.length?String(queue.length):"";
   $("productionStatus").textContent=queue.length?
     "Пластинок всего · "+queue.reduce((sum,o)=>sum+o.quantity,0)+(rush?" · вне очереди ждут "+rush:""):
-    "Нет оплаченных заказов для производства.";
+    "Очередь производства пуста.";
   const delivery={pickup:"Самовывоз",cdek:"СДЭК",postal:"Почта России",ozon:"Ozon"};
   for(const [heading,group] of [["В производстве",running],["Ждут запуска",waiting]]){
     if(!group.length)continue;
@@ -2530,11 +2626,11 @@ function renderProduction(queue,labels=[]){
       const line=part(row,"span","");
       if(o.stage==="paid")part(line,"b",i===0?"Следующий":"В очереди · "+(i+1));
       if(o.rush)part(line,"b","Вне очереди");
-      part(row,"strong","№"+orderNumber(o.id)+" · "+o.color+" · "+o.quantity+" шт.");
+      part(row,"strong",orderTag(o)+" · "+o.color+" · "+o.quantity+" шт.");
       const sides=["A","B"].map((side,j)=>side+" "+(o.durations[j]||"—"));
       part(row,"small",[(o.rpm===33?"33⅓":"45")+" об/мин",...sides,o.sleeve&&"Конверт",o.label&&"Яблоко"].filter(Boolean).join(" · "));
-      const paid=new Date(o.paid_at*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
-      part(row,"small",[delivery[o.carrier],"Оплата "+paid+" МСК"].filter(Boolean).join(" · "));
+      const paid=new Date((o.paid_at||o.deferred_at)*1000).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+      part(row,"small",[delivery[o.carrier],(o.paid_at?"Оплата ":"Отсрочка ")+paid+" МСК"].filter(Boolean).join(" · "));
       const packages=labels.filter(x=>x.ref===o.id&&x.kind==="ship");
       if(packages.length)part(row,"small","Коробок к сдаче · "+packages.length+" · ярлыков напечатано "+packages.filter(x=>x.printed).length);
       list.append(row);
@@ -2559,14 +2655,18 @@ async function loadOrders(reset=true) {
           try {await detail(o.id);}catch(e){$("status").textContent=e.message;}
         });
       row.className="journal-order";
-      const title=document.createElement("strong");title.textContent="№"+orderNumber(o.id)+" · "+o.color+" · всего "+o.quantity+" шт.";
+      const title=document.createElement("strong");title.textContent=orderTag(o)+" · "+o.color+" · всего "+o.quantity+" шт.";
       const sub=document.createElement("small");sub.textContent=(typeof o.total==="number"?money(o.total):"—")+" · "+status+(!o.cancelled&&!o.paid&&o.reserved===false?" · без резерва":"")+(!o.notified&&!o.cancelled?" · без уведомления":"");
-      if(o.indefinite&&!o.paid&&!o.cancelled)sub.textContent+=" · Бессрочная бронь";
+      if(o.deferred&&!o.cancelled)sub.textContent+=" · Оплата отложена";
+      else if(o.indefinite&&!o.paid&&!o.cancelled)sub.textContent+=" · Бессрочная бронь";
+      if(o.made&&!o.cancelled&&!o.completed_at&&!["ready","sent"].includes(o.stage))sub.textContent+=" · Изготовлено";
+      if(o.receipt_note&&!o.cancelled)sub.textContent+=" · "+o.receipt_note;
       row.append(title,sub);$("ordersList").append(row);
     }
-    $("ordersCount").title="Активных заказов · "+result.active+" из "+result.count;
-    $("orderTotals").textContent="Активных заказов · "+result.active+" из "+result.count+". ";
-    $("ordersCount").textContent=result.active?String(result.active):"";
+    $("doneTotal").textContent="Изготовлено · "+(result.made??0)+"   /   Выполнено и оплачено · "+(result.fulfilled??0);
+    $("ordersCount").title="Выполнено и оплачено";
+    $("orderTotals").textContent="В работе и ожидают оплаты · "+result.active+". ";
+    $("ordersCount").textContent="Выполнено · "+(result.fulfilled??0);
     $("cancelTests").hidden=!result.can_cancel_tests;
     ordersCursor=result.next_before;
     $("ordersMore").hidden=!ordersCursor;
@@ -2601,7 +2701,7 @@ async function detail(id) {
   const o=await api("orders/"+id);
   if(queueOrderId!==o.id)queueOrderId=null;
   $("ordersBack").textContent=queueOrderId!==null?"К производственной очереди":"К списку заказов";
-  display("receipt");$("receiptTitle").textContent="Заказ №"+orderNumber(o.id);
+  display("receipt");$("receiptTitle").textContent=(o.completed_no?"Заказ ":"Заявка ")+orderTag(o);
   $("ordersBack").hidden=false;$("back").hidden=true;$("orderActions").hidden=false;
   if(o.proof){
     $("receiptTitle").textContent="Тестовый заказ · PRINT 02";
@@ -2624,7 +2724,8 @@ async function detail(id) {
       const link=part(summary,"a",value);link.href=href;link.rel="noopener noreferrer";link.target="_blank";
     }
   }
-  if(o.indefinite&&!o.paid&&!o.cancelled)part(summary,"strong","Бессрочная бронь");
+  if(o.deferred&&!o.cancelled)part(summary,"strong","Оплата отложена · доставка за счёт мастерской");
+  else if(o.indefinite&&!o.paid&&!o.cancelled)part(summary,"strong","Бессрочная бронь");
   if(o.rk_state==="review")part(summary,"strong","Нужно сверить оплату в Робокассе");
   printFiles(o);
   $("orderInfo").textContent=[
@@ -2646,7 +2747,7 @@ async function detail(id) {
     const advance=$("advance");advance.hidden=false;
     advance.textContent=next==="production"?"Взять в производство":"Отметить «"+stageNames[next]+"»";
     advance.onclick=async()=>{
-      if(!confirm("Заказ №"+orderNumber(id)+" · "+stageNames[next]+"?"))return;
+      if(!confirm("Заказ "+orderCode(id)+" · "+stageNames[next]+"?"))return;
       advance.disabled=true;
       try{await api("orders/"+id+"/stage",{stage:next});await detail(id);}
       catch(e){$("status").textContent=e.message;}finally{advance.disabled=false;}
@@ -2664,7 +2765,7 @@ async function detail(id) {
   };
   const emailOrder=o.user_id<0;
   if(!o.cs&&!o.oz_fee&&!o.pickup&&!o.cancelled&&!o.completed_at&&!o.personal_erased_at)setupParcel(o);
-  if(!o.oz_fee&&!o.pickup && o.paid && !o.cancelled && !o.personal_erased_at){
+  if(!o.oz_fee&&!o.pickup && (o.paid||o.deferred) && !o.cancelled && !o.personal_erased_at){
     $("deliveryManager").hidden=false;
     $("deliverySummary").textContent="Загружаем данные доставки…";
     $("requestDelivery").hidden=true;
@@ -2695,17 +2796,36 @@ async function detail(id) {
   hint.textContent=reason||(o.rk_url?progress:"");
   if(o.indefinite&&!reason)hint.textContent+=" Счёт действует до 24 часов. Бронь сохранится и после этого.";
   hint.hidden=issue.hidden||!hint.textContent;
+  const made=$("markMade");
+  made.hidden=!!(o.proof||o.cancelled||o.completed_at||o.personal_erased_at||["ready","sent"].includes(o.stage));
+  made.textContent=o.made?"Изготовлено · снять отметку":"Отметить «Изготовлено»";
+  made.onclick=async()=>{
+    if(!confirm((o.made?"Снять отметку об изготовлении?":"Заказ изготовлен?")+" Это изменит только твой счётчик. Срок брони и оплата останутся прежними. Клиенту ничего не отправим."))return;
+    made.disabled=true;
+    try{await api("orders/"+id+"/made",{made:!o.made});await detail(id);}
+    catch(e){$("status").textContent=e.message;}finally{made.disabled=false;}
+  };
   const hold=$("changeHold");
-  hold.hidden=!waiting||o.reserved===false||!(o.expires_at||o.indefinite);
+  const defer=$("deferPayment");
+  defer.hidden=!waiting||o.deferred||o.pickup||o.reserved===false||!(o.cdek_fee||o.oz_fee)||!!o.rk_url;
+  defer.onclick=async()=>{
+    if(!confirm("Начать работу с отсрочкой? Бронь станет бессрочной. Доставку пока оплачивает мастерская. Сумма для клиента останется "+money(o.total)+". Чек и счёт сейчас не создаются."+(o.cdek_fee?" Покупатель получит форму СДЭК.":"")))return;
+    defer.disabled=true;
+    try{await api("orders/"+id+"/defer",{total:o.total});await detail(id);}
+    catch(e){alert(e.message);}finally{defer.disabled=false;}
+  };
+  hold.hidden=!waiting||o.deferred||o.reserved===false||!(o.expires_at||o.indefinite);
   hold.textContent=o.indefinite?"Вернуть бронь на "+(o.reserve_hours||24)+" ч":"Продлить бронь бессрочно";
   hold.onclick=async()=>{
     const notice=o.indefinite?"Вернуть обычный срок с текущего момента? Действующий счёт останется доступен до конца его срока.":"Сохранить бронь до оплаты или отмены? Счёт клиенту сейчас не отправится.";
-    if(!confirm("Заказ №"+orderNumber(id)+". "+notice))return;
+    if(!confirm("Заказ "+orderCode(id)+". "+notice))return;
     hold.disabled=true;
     try{await api("orders/"+id+"/reservation",{indefinite:!o.indefinite});await detail(id);}
     catch(e){alert(e.message);}finally{hold.disabled=false;}
   };
   manual.hidden=!waiting;
+  const fiscal=!!o.npd_enabled&&o.total>0;
+  manual.textContent=fiscal?"Оплачено вручную · выдать чек":"Подтвердить оплату вручную";
   $("manualHint").hidden=!waiting||!o.pickup||!o.total;
   manual.classList.toggle("action",!!reason);
   issue.classList.toggle("action",!reason);
@@ -2715,7 +2835,7 @@ async function detail(id) {
     if(issue.disabled)return;
     if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
     const change=o.pickup&&o.pickup_payment==="cash"?"Покупатель выбрал наличные. Согласовали переход на онлайн-оплату?\n":"";
-    if(!confirm(change+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа №"+orderNumber(id)+" на "+money(o.total)+"?"))return;
+    if(!confirm(change+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
     issue.disabled=manual.disabled=true;
     try{await api("orders/"+id+"/invoice",{total:o.total});await detail(id);}
     catch(e){alert(e.message);issue.disabled=false;}
@@ -2723,18 +2843,19 @@ async function detail(id) {
   };
   manual.onclick=async()=>{
     if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверьте, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
-    const question=o.pickup?"Получили "+money(o.total)+" за заказ №"+orderNumber(o.id)+" наличными или переводом?":
-      "Вы получили оплату за заказ №"+orderNumber(o.id)+(o.oz_fee||o.cdek_fee?" с доставкой?":"? Клиенту будет отправлена форма доставки.");
+    const question="Получил "+money(o.total)+" за "+orderCode(id)+" наличными или переводом?"+
+      (fiscal?" Выпустим чек физлицу и отправим "+channel+".":" Автоматический чек не подключён.")+
+      (!o.pickup&&!o.oz_fee&&!o.deferred?" Клиент получит форму доставки.":"");
     if(!confirm(question))return;
     manual.disabled=issue.disabled=true;
-    try{await api("orders/"+id+"/paid",{});await detail(id);}
+    try{await api("orders/"+id+"/paid",{issue_receipt:fiscal,total:o.total,invoice:o.rk_number});await detail(id);}
     catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
     finally{manual.disabled=false;}
   };
   $("markComplete").textContent=o.pickup?"Забран самовывозом":"Отметить выполненным";
   $("markComplete").hidden=!!(o.cs&&(o.stage!=="sent"||o.cs.status!=="DELIVERED"))||o.cancelled||!o.paid||!!o.completed_at||!!(o.oz_fee&&(!o.oz?.order||o.oz.packages.some(p=>p.status!=="delivered")));
   $("markComplete").onclick=async()=>{
-    if(!confirm("Отметить заказ №"+orderNumber(o.id)+" выполненным?"+(emailOrder?"":" Клиент получит приглашение оставить отзыв.")))return;
+    if(!confirm("Отметить заказ "+orderTag(o)+" выполненным?"+(emailOrder?"":" Клиент получит приглашение оставить отзыв.")))return;
     try{await api("orders/"+id+"/complete",{});await detail(id);}catch(e){$("status").textContent=e.message;}
   };
   $("privacyActions").hidden=!!o.personal_erased_at;
@@ -2755,8 +2876,8 @@ async function detail(id) {
   $("restockDeleted").checked=deducted&&!o.cancelled&&!o.paid;
   $("restockDeleted").parentElement.hidden=!!o.cancelled||!deducted;
   $("deleteOrder").onclick=async()=>{
-    const number=orderNumber(id),restock=$("restockDeleted").checked;
-    if(!confirm("Убрать заказ №"+number+" из профиля, списка заказов и отчётов вместе с отзывом? "+(restock?"Вернём на склад "+o.quantity+" шт.":"Остатки не изменятся.")+" Деньги автоматически не возвращаются. В приложении отменить удаление нельзя."))return;
+    const number=Number(id)-Number(document.body.dataset.orderBase||0),restock=$("restockDeleted").checked;
+    if(!confirm("Убрать заказ "+orderTag(o)+" из профиля, списка заказов и отчётов вместе с отзывом? "+(restock?"Вернём на склад "+o.quantity+" шт.":"Остатки не изменятся.")+" Деньги автоматически не возвращаются. В приложении отменить удаление нельзя."))return;
     $("deleteOrder").disabled=true;
     try{await api("orders/"+id+"/hide",{number,restock,stage:o.stage});$("ordersBack").click();}
     catch(e){$("status").textContent=e.message;}
@@ -2802,7 +2923,7 @@ $("privacyExport").onclick=async()=>{
   }catch(e){$("privacyStatus").textContent=e.message;}
 };
 async function openDelivery(id){
-  display("delivery");$("deliveryOrder").textContent="Заказ №"+orderNumber(id);
+  display("delivery");$("deliveryOrder").textContent="Заказ "+orderCode(id);
   $("deliveryForm").hidden=true;
   const d=await api("delivery/"+id);
   const preferred=!d.fields&&d.preferred?{city:d.preferred.city,pickup:d.preferred.address,pvz:d.preferred.code}:null;
@@ -2832,7 +2953,7 @@ async function openDelivery(id){
         if(selection.token&&e.message.includes("Расчёт устарел"))selection.price();
         throw e;
       }
-      $("deliveryReceiptOrder").textContent="Заказ №"+orderNumber(id);
+      $("deliveryReceiptOrder").textContent="Заказ "+orderCode(id);
       display("deliveryReceipt");
     }catch(e){$("deliverySaved").textContent=e.message;}
     finally{$("deliverySubmit").disabled=false;$("deliverySubmit").textContent="Подтвердить данные доставки";}
@@ -2954,7 +3075,7 @@ function reviewGallery(parent,files,pending=false,remove=null){
 function reviewResponse(card,item,canEdit=catalog?.admin){
   if(!canEdit&&!item.reply)return;
   const box=part(card,"div","");box.className="reviewResponse";
-  const path="reviews/"+(item.number+Number(document.body.dataset.orderBase||0))+"/reply";
+  const path="reviews/"+(item.manager_ref||item.order_id)+"/reply";
   function draw(editing=false){
     box.replaceChildren();
     const reply=item.reply;
@@ -3026,7 +3147,7 @@ async function openReview(id){
   clearReviewFiles();form.hidden=true;note.textContent="";
   const order=await api("reviews/"+id);
   $("reviewName").value=order.default_name||"";
-  $("reviewOrder").textContent="Заказ №"+orderNumber(order.id)+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
+  $("reviewOrder").textContent="Заказ "+orderTag(order)+" от "+new Date(order.created_at.replace(" ","T")+"Z").toLocaleDateString("ru-RU",{timeZone:"Europe/Moscow"});
   function show(state){
     form.hidden=state!=="invited";
     note.textContent=({pending:"Спасибо! Проверим отзыв в течение 24 часов. После публикации в профиле появится личный промокод на скидку 5%.",published:"Спасибо! Ваш отзыв опубликован.",rejected:"Отзыв не прошёл проверку."})[state]||"";
@@ -3100,19 +3221,19 @@ async function loadReviews(pending=false,before="",focus=""){
       card.className="reviewCard";
       title.className="reviewByline";
       part(title,"span",item.name);
-      part(title,"small",dateRU(item.submitted)+" · №"+item.number);
+      part(title,"small",dateRU(item.submitted)+" · "+(typeof item.number==="number"?"№":"")+item.number);
       const score=document.createElement("div"),body=document.createElement("p");
       score.className="reviewScore";score.setAttribute("role","img");score.setAttribute("aria-label",item.rating+" из 5");
       for(let i=0;i<item.rating;i++)score.append(reviewStar());
       body.textContent=item.body;card.append(title,score,body);list.append(card);
       reviewGallery(card,item.media||item.photos.map(id=>({id,kind:"photo"})),pending);
-      if(!pending)reviewResponse(card,item);
-      if(!pending && catalog?.admin){
+      if(!pending)reviewResponse(card,item,!!(catalog?.admin && item.manager_ref));
+      if(!pending && catalog?.admin && item.manager_ref){
         const remove=button("Удалить отзыв",async()=>{
           if(!confirm("Удалить отзыв к заказу №"+item.number+" вместе с вложениями и ответом? Выданный промокод сохранится."))return;
           remove.disabled=true;
           try{
-            await api("reviews/"+(item.number+Number(document.body.dataset.orderBase||0))+"/moderate",{decision:"delete"});
+            await api("reviews/"+(item.manager_ref||item.order_id)+"/moderate",{decision:"delete"});
             card.remove();
             if(!list.children.length)await loadReviews();
           }catch(e){remove.disabled=false;part(card,"small",e.message);}
@@ -3168,21 +3289,26 @@ function profileOrders(page){
       const img=part(card,"img","");img.alt="";img.loading="lazy";
       img.src=item.photo||"/assets/supplier/"+String(item.atlas).padStart(2,"0")+".jpg";
     }
-    part(card,"small","№"+orderNumber(order.id)+" · "+dateRU(order.created_at)+(page.shared?" · "+order.channel:""));
+    part(card,"small",orderTag(order)+" · "+dateRU(order.created_at)+(page.shared?" · "+order.channel:""));
     part(card,"strong",stageNames[order.stage]);
     part(card,"p",[order.color+" · всего "+order.quantity+" шт.",order.total!=null?money(order.total):""].join(" · "));
     if(order.pickup&&!order.paid_at&&!order.cancelled_at&&pickupPaymentName(order.pickup_payment)&&!order.payment_url)
       part(card,"small","Самовывоз · "+pickupPaymentName(order.pickup_payment).toLowerCase());
     if(!order.external&&!order.paid_at&&!order.cancelled_at&&!order.completed_at){
-      if(order.indefinite)part(card,"small","Бессрочная бронь");
+      if(order.deferred)part(card,"small","Оплата отложена. При получении платить не нужно.");
+      else if(order.indefinite)part(card,"small","Бессрочная бронь");
       else if(order.expires_at)part(card,"small",(order.reserved?"Резерв до ":"Без резерва · заявка до ")+new Date(order.expires_at*1000).toLocaleString("ru-RU"));
       if(order.payment_url)card.append(button("Оплатить · "+money(order.total),()=>openCheckout(order.payment_url)));
-      const cancel=button("Отменить заказ",async()=>{
-        if(!confirm("Отменить неоплаченный заказ №"+orderNumber(order.id)+"?"))return;
+      if(!order.deferred){const cancel=button("Отменить заказ",async()=>{
+        if(!confirm("Отменить неоплаченный заказ "+orderTag(order)+"?"))return;
         cancel.disabled=true;
         try{await api("orders/"+order.id+"/withdraw",{});$("profileNav").click();}
         catch(e){cancel.disabled=false;part(card,"small",e.message);}
-      });card.append(cancel);
+      });card.append(cancel);}
+    }
+    if(order.receipt_url){
+      const receipt=part(card,"a","Открыть чек ↗");
+      receipt.href=order.receipt_url;receipt.target="_blank";receipt.rel="noopener noreferrer";
     }
     showTracking(card,order);
     if(order.delivery_form)card.append(button(order.delivery_form==="edit"?"Изменить доставку":"Указать доставку",()=>openDelivery(order.id).catch(e=>$("status").textContent=e.message)));
@@ -3781,8 +3907,8 @@ Promise.all([start(),Promise.race([window.kroogStyles,new Promise(resolve=>setTi
     const panel=$(backups?"backupManager":"colorManager");
     panel.open=true;panel.scrollIntoView();
   }
-  if(website&&catalog?.admin&&["#cdek","#mail"].includes(location.hash)){
-    const panel=$(location.hash==="#mail"?"outgoingMail":"cdekManager");
+  if(website&&catalog?.admin&&["#cdek","#mail","#receipts","#robokassa"].includes(location.hash)){
+    const panel=$(({"#mail":"outgoingMail","#receipts":"npdManager","#robokassa":"rkSettings"})[location.hash]||"cdekManager");
     history.replaceState(null,"",location.pathname);
     $("stockNav").click();
     $("stockSettings").open=true;
@@ -3949,7 +4075,7 @@ $("mailSetup").onsubmit=async event=>{
 };
 $("stockSettings").ontoggle=()=>{
   if(!$("stockSettings").open)$("outgoingMail").open=false;
-  if(!$("stockSettings").open){$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
+  if(!$("stockSettings").open){$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
 };
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
 $("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};

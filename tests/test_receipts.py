@@ -1,0 +1,180 @@
+"""Offline checks. All calls to tax, Telegram and email are intercepted."""
+from contextlib import closing
+import os
+import unittest
+from unittest.mock import AsyncMock,patch
+import database
+import numbering
+import npd_client as npd
+import receipts
+import test_robopay
+
+
+class Fiscal(unittest.IsolatedAsyncioTestCase):
+    fixture=test_robopay.PaymentTests
+    asyncTearDown=fixture.asyncTearDown
+    headers=fixture.headers
+    params=fixture.params
+    create=fixture.create
+    callback=fixture.callback
+
+    async def asyncSetUp(self):
+        await self.fixture.asyncSetUp(self)
+        self.enterContext(patch.dict(os.environ,KROOG_WEB_SECRET="z"*64))
+        self.tax=self.enterContext(patch.object(npd,"call",side_effect=self.fake))
+        self.mail=self.enterContext(patch("verification.mail_message"))
+        self.bot=AsyncMock()
+        self.sales=[]
+        self.lost=False
+        self.incomes=[]
+        self.seller=npd.SELLER
+        self.pay=dict(issue_receipt=True,total=self.total)
+
+    async def fake(self,endpoint,body=None,**kwargs):
+        if endpoint=="v2/auth/challenge/sms/start":
+            return {"challengeToken":"private"}
+        if endpoint=="v1/auth/challenge/sms/verify":
+            return dict(token="fake-access",refreshToken="fake-refresh",profile={"inn":self.seller})
+        if endpoint=="v1/income":
+            self.sales.append(body)
+            if self.lost:
+                raise npd.Unavailable()
+            return dict(approvedReceiptUuid="abc123456")
+        if endpoint=="v1/incomes":
+            self.assertIsNone(body)
+            return dict(content=self.incomes)
+        raise AssertionError(endpoint)
+
+    def job(self):
+        with closing(database.get_connection()) as db:
+            return dict(db.execute("SELECT * FROM fiscal_receipts").fetchone())
+
+    async def post(self,path,data,status=200,uid=42):
+        r=await self.client.post(path,headers=self.headers(uid),json=data)
+        self.assertEqual(r.status,status,await r.text())
+        if status==200:
+            return await r.json()
+
+    async def connect(self,ok=True):
+        start=await self.post("/api/npd",dict(op="start",phone="+79000000000"))
+        self.assertNotIn("private",str(start))
+        r=await self.post("/api/npd",dict(op="verify",code="123456",manual_only=True,
+                            challenge=start["challenge"]),200 if ok else 409)
+        if ok:
+            self.assertTrue(r["connected"])
+            self.assertNotIn(b"fake-access",npd.path().read_bytes())
+            self.assertNotIn("fake-refresh",str(r))
+
+    async def test_auth(self):
+        await self.post("/api/npd",dict(op="start",phone="+79000000000"),403,43)
+        self.tax.assert_not_called()
+        self.seller="wrong"
+        await self.connect(False)
+        self.assertFalse(npd.path().exists())
+
+    async def test_manual_once_and_resend(self):
+        await self.connect()
+        await self.post(self.url+"/paid",{},409)
+        await self.post(self.url+"/paid",self.pay,403,43)
+        await self.post(self.url+"/paid",dict(self.pay,total=1),409)
+        await self.post(self.url+"/paid",self.pay)
+        await self.post(self.url+"/paid",self.pay)
+        for _ in range(3):
+            await receipts.process(self.bot)
+        self.assertEqual(len(self.sales),1)
+        self.assertEqual(float(self.sales[0]["totalAmount"]),self.total)
+        self.assertEqual(self.job()["state"],"sent")
+        self.bot.send_message.assert_awaited_once()
+        uid,body=self.bot.send_message.await_args.args
+        self.assertEqual(uid,43)
+        self.assertIn(receipts.url("abc123456"),body)
+        for uid in (43,44):
+            r=await self.client.get("/api/profile",headers=self.headers(uid))
+            self.assertEqual("abc123456" in await r.text(),uid==43)
+        await self.post(self.url+"/receipt",dict(op="resend"),403,43)
+        await self.post(self.url+"/receipt",dict(op="resend"))
+        await receipts.process(self.bot)
+        self.assertEqual(len(self.sales),1)
+        self.assertEqual(self.bot.send_message.await_count,2)
+        self.mail.assert_not_called()
+        await self.post("/api/npd",dict(op="disconnect"))
+        self.assertFalse(npd.path().exists())
+
+    async def test_web_mail(self):
+        await self.connect()
+        with closing(database.get_connection()) as db,db:
+            db.execute("UPDATE shop_orders SET user_id=?,details=json_set(details,'$.contact','buyer@example.com')",(-(1<<61)-123,))
+        await self.post(self.url+"/paid",self.pay)
+        await receipts.process(self.bot)
+        await receipts.process(self.bot)
+        self.mail.assert_called_once()
+        self.assertEqual(self.mail.call_args.args[0],"buyer@example.com")
+        self.assertIn("abc123456",self.mail.call_args.args[2])
+        self.bot.send_message.assert_not_called()
+
+    def match(self):
+        job=self.job()
+        return dict(name=job["title"],operationTime=npd.stamp(job["paid"]),totalAmount=self.total,
+                    approvedReceiptUuid="found123")
+
+    async def test_lost_response_no_replay(self):
+        await self.connect()
+        self.lost=True
+        await self.post(self.url+"/paid",self.pay)
+        await receipts.process(self.bot)
+        self.assertEqual(self.job()["state"],"lookup")
+        await self.post(self.url+"/receipt",dict(op="resume"),409)
+        for rows in ([dict(self.match(),name="different")],
+                     [self.match(),dict(self.match(),approvedReceiptUuid="other123")],[self.match()]):
+            self.incomes=rows
+            with closing(database.get_connection()) as db,db:
+                db.execute("UPDATE fiscal_receipts SET due=0")
+            await receipts.process(self.bot)
+            self.assertEqual(bool(self.job()["receipt"]),rows==[self.match()])
+        await receipts.process(self.bot)
+        self.assertEqual(len(self.sales),1)
+        self.assertEqual(self.job()["state"],"sent")
+
+    async def test_robokassa_only_lookup(self):
+        await self.connect()
+        await self.create()
+        await self.callback()
+        await self.callback()
+        self.incomes=[self.match()]
+        await receipts.process(self.bot)
+        await receipts.process(self.bot)
+        self.assertFalse(self.sales)
+        self.assertEqual(self.job()["source"],"rk")
+        self.assertEqual(self.job()["state"],"sent")
+        self.bot.send_message.assert_awaited_once()
+
+    async def test_private_count_and_completed_only(self):
+        async def counts():
+            r=await self.client.get("/api/orders",headers=self.admin)
+            data=await r.json()
+            return data["made"],data["fulfilled"]
+        self.assertEqual(await counts(),(0,0))
+        await self.post(self.url+"/made",dict(made=True),403,43)
+        await self.post(self.url+"/made",dict(made=True))
+        await self.post(self.url+"/complete",{},409)
+        self.assertEqual(await counts(),(1,0))
+        await self.post(self.url+"/paid",{})
+        self.assertEqual(await counts(),(1,0))
+        for _ in range(2):
+            self.assertEqual((await self.post(self.url+"/complete",{}))["completed_no"],1)
+        self.assertEqual(await counts(),(1,1))
+        with closing(database.get_connection()) as db,db:
+            for i,paid,cancelled,done in [(2,1,1,1),(3,None,0,1),(4,1,0,None),(5,1,0,5),(6,1,0,3),(7,1,0,2)]:
+                db.execute("""INSERT INTO shop_orders(id,user_id,request_id,color_id,quantity,details,
+                    paid_at,cancelled,completed_at) VALUES(?,111,?,1,1,'{}',?,?,?)""",(i,str(i),paid,cancelled,done))
+            db.execute("INSERT INTO hidden_orders VALUES(7,1)")
+            numbering.assign_completed(db)
+            numbering.assign_completed(db)
+            self.assertEqual([tuple(r) for r in db.execute("SELECT id,completed_no FROM shop_orders WHERE completed_no IS NOT NULL ORDER BY completed_no")],[(1,1),(6,2),(5,3)])
+        with closing(database.get_connection()) as db,db:
+            db.execute("INSERT INTO reviews(order_id,state,name,rating,submitted,body) VALUES(5,'published','test',5,1,'ok')")
+        for uid in (42,43):
+            r=await self.client.get("/api/reviews",headers=self.headers(uid))
+            item=(await r.json())["items"][0]
+            self.assertEqual(item["number"],3)
+            self.assertEqual(item.get("manager_ref"),5 if uid==42 else None)

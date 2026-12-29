@@ -8,6 +8,7 @@ from contextlib import closing
 
 from aiohttp import web
 import database
+import numbering
 import ozon_checkout
 import cdek_shipping
 
@@ -76,7 +77,7 @@ def work_data(db, ref):
         shipping=ozon_checkout.view(db,ref,True)
         name=shipping and shipping["name"]
     contact=data.get("contact") or ""
-    return dict(display=r["display_no"], buyer=name or (contact if contact.startswith("@") else "Заказ с сайта"),
+    return dict(display=numbering.code(ref), buyer=name or (contact if contact.startswith("@") else "Заказ с сайта"),
                 rpm=data.get("rpm",33), durations=data.get("durations") or [],
                 label=data.get("label"),sleeve=data.get("sleeve"))
 

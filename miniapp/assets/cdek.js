@@ -34,7 +34,7 @@ function setupPickup(id,d){
     abort.abort();clearTimeout(postTimer);clearTimeout(timer);clearTimeout(refresh);clearTimeout(geoTimer);root.replaceChildren();city.oninput=address.oninput=null;
   }};
   root.replaceChildren();
-  if(!oz)$("deliveryRate").textContent=d.prepaid?"Доставка СДЭК оплачена · "+money(d.prepaid/100):"";
+  if(!oz)$("deliveryRate").textContent=d.deferred?"СДЭК · при получении 0 ₽. Оплата заказа отложена.":d.prepaid?"Доставка СДЭК оплачена · "+money(d.prepaid/100):"";
   if(d.readonly||d.prepaid)return state;
   function btn(parent,text,action){
     const b=part(parent,"button",text);b.type="button";b.onclick=action;return b;

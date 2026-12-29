@@ -275,7 +275,7 @@ def accept(data, fields, row):
 def snapshot(db, ref, origin, keys):
     import shop
     r = db.execute("SELECT * FROM live_orders WHERE id=?", (ref,)).fetchone()
-    if not r or not r["paid_at"] or r["pickup"] or r["personal_erased_at"] or -(1<<61) < r["user_id"] <= 0 or profiles.stage(db,r) != "production":
+    if not r or not (r["paid_at"] or r["deferred_at"]) or r["pickup"] or r["personal_erased_at"] or -(1<<61) < r["user_id"] <= 0 or profiles.stage(db,r) != "production":
         raise web.HTTPConflict(text="Нужен оплаченный заказ в производстве с доставкой СДЭК.")
     guard(db, r)
     order = json.loads(r["details"])
@@ -287,6 +287,8 @@ def snapshot(db, ref, origin, keys):
     fields = json.loads(d["fields"])
     boxes = packs(db, r)
     prepaid = order.get("cdek_fee",0)
+    if r["deferred_at"] and not prepaid:
+        raise web.HTTPConflict(text="Проверь тариф доставки за счёт мастерской.")
     if prepaid and fields.get("pvz") != order.get("cdek_point",{}).get("code"):
         raise web.HTTPConflict(text="Пункт отличается от оплаченного.")
     delivery = check_point(fields.get("pvz"), boxes, prepaid=bool(prepaid))

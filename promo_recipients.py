@@ -11,6 +11,7 @@ from aiohttp import web
 
 import config
 import database
+import numbering
 import account_links
 import verification
 from promotions import PromoError, site_pass
@@ -129,7 +130,7 @@ def phone_key(value):
 def by_phone(db, request, number):
     # Only the buyer's optional contact. A parcel may be addressed to somebody else.
     matches = {}
-    for row in db.execute("""SELECT display_no,user_id,json_extract(details,'$.contact') AS contact,
+    for row in db.execute("""SELECT id,completed_no,user_id,json_extract(details,'$.contact') AS contact,
             json_extract(details,'$.extra_contact') AS phone FROM live_orders
             WHERE personal_erased_at IS NULL AND cancelled=0 AND json_valid(details)
             AND json_type(details,'$.extra_contact')='text' ORDER BY id DESC"""):
@@ -152,7 +153,7 @@ def by_phone(db, request, number):
             raise PromoError("Не удалось подтвердить профиль. Введите почту покупателя.")
         contact = mask_mail(contact)
     source = "Сайт" if uid < 0 else "Telegram"
-    label = f"{source} · заказ №{order['display_no']}"
+    label = f"{source} · заказ {numbering.label(order)}"
     return Recipient(uid, label, f"{label} · контакт {contact}. Сверьте получателя.")
 
 

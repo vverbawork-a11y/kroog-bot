@@ -16,7 +16,7 @@ async function production(out,item,logo){
   g.drawImage(logo,48,48,232,84);
   text(46,137,"ПРОИЗВОДСТВО",12,true,47);
   rule(130);
-  text(6,116,"№ "+item.display,32,true,51);
+  text(6,116,item.display,32,true,51);
   if(item.rush){
     g.fillRect(464,200,288,80);g.fillStyle="white";
     text(60,118.3,"ВНЕ ОЧЕРЕДИ",11,true,32);

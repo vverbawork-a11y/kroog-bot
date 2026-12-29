@@ -17,6 +17,8 @@ import config
 import database
 import finance
 import profiles
+import receipts
+import numbering
 
 BASE = "https://kroogvinyl.ru/robokassa/"
 HEADERS = {"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer",
@@ -147,10 +149,10 @@ async def issue(request):
         return web.json_response({"url":link(inv)})
 
 
-def params(inv, shipping=0, carrier=None):
+def params(inv, shipping=0, carrier=None, number=None):
     test=inv["ref"] is None
     amount=f'{Decimal(inv["amount"])/100:.2f}'
-    title="Тестовый платёж" if test else "Изготовление виниловых пластинок по индивидуальному заказу"
+    title="Тестовый платёж" if test else receipts.name(number or inv["ref"])
     items=[{"name":title,"quantity":1,"sum":(inv["amount"]-shipping)/100,"tax":"none"}]
     if shipping:
         items.append({"name":"Доставка СДЭК" if carrier=="cdek" else "Доставка Почтой России" if carrier=="postal" else "Доставка Ozon с учётом страхования","quantity":1,"sum":shipping/100,"tax":"none"})
@@ -183,8 +185,8 @@ async def start(request):
                 raise web.HTTPGone(text="Заказ уже закрыт.")
         details=json.loads(o["details"]) if o else {}
         shipping=finance.delivery_fee(details)
-        return web.json_response(dict(fields=params(inv,shipping,details.get("carrier")),
-                                      shipping=shipping,number=o["display_no"] if o else None),headers=HEADERS)
+        return web.json_response(dict(fields=params(inv,shipping,details.get("carrier"),numbering.code(o["id"]) if o else None),
+                                      shipping=shipping,number=numbering.code(o["id"]) if o else None),headers=HEADERS)
 
 
 async def result(request):
@@ -218,6 +220,7 @@ async def result(request):
                 order=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
                 if current(order,inv) and invoice(db,inv["ref"])["id"]==inv["id"] and now<=inv["deadline"] and mode()=="live":
                     shop.apply_payment(db,order)
+                    receipts.enqueue(db,order,"rk")
                     state="paid"
                 else:
                     state="review"
@@ -249,12 +252,12 @@ async def notify(bot):
     if issue:
         status="Оплата учтена" if issue["state"]=="paid" else "Проверьте платёж вручную. Заказ не изменён"
         with closing(database.get_connection()) as db:
-            order=db.execute("SELECT display_no FROM live_orders WHERE id=?",(issue["ref"] or issue["retired_ref"],)).fetchone()
-        await bot.send_message(config.ADMIN_ID,f'{status}. Заказ №{order[0] if order else "—"}. Robokassa №{issue["id"]}, {issue["amount"]/100:.2f} ₽.',parse_mode=None)
+            order=db.execute("SELECT id,completed_no FROM live_orders WHERE id=?",(issue["ref"] or issue["retired_ref"],)).fetchone()
+        await bot.send_message(config.ADMIN_ID,f'{status}. Заказ {numbering.label(order) if order else "—"}. Robokassa №{issue["id"]}, {issue["amount"]/100:.2f} ₽.',parse_mode=None)
         with closing(database.get_connection()) as db,db:
             db.execute("UPDATE rk_invoice SET alerted=1 WHERE id=?",(issue["id"],))
     if inv and link(inv):
-        body=f'Круг · заказ №{o["display_no"]}. К оплате {inv["amount"]/100:.2f} ₽.\nОплатить через Робокассу\n'+link(inv)
+        body=f'Круг · заказ {numbering.code(o["id"])}. К оплате {inv["amount"]/100:.2f} ₽.\nОплатить через Робокассу\n'+link(inv)
         if o["user_id"]>0:
             await bot.send_message(o["user_id"],body,parse_mode=None,disable_web_page_preview=True)
         else:

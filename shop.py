@@ -48,11 +48,13 @@ import aiohttp
 import numbering
 import finance
 import robopay
+import npd_client
+import receipts
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-29-122"
+RELEASE = "2026-12-29-123"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -114,7 +116,7 @@ def setup():
                     seen.add(key)
         columns = {row[1] for row in db.execute("PRAGMA table_info(shop_orders)")}
         for name, declaration in (("pickup","INTEGER NOT NULL DEFAULT 0"), ("paid_at", "INTEGER"), ("expires_at", "INTEGER"),
-                                  ("cancel_reason", "TEXT"), ("cancelled_at", "INTEGER"),
+                                  ("deferred_at", "INTEGER"), ("cancel_reason", "TEXT"), ("cancelled_at", "INTEGER"),
                                   ("completed_at", "INTEGER"), ("materials_erased_at", "INTEGER"),
                                   ("personal_erased_at", "INTEGER"), ("privacy_hold", "INTEGER NOT NULL DEFAULT 0")):
             if name not in columns:
@@ -165,9 +167,12 @@ def setup():
         db.execute("CREATE INDEX IF NOT EXISTS api_limits_started ON api_limits(started)")
         db.execute("CREATE TABLE IF NOT EXISTS web_code_sends(sent_at REAL NOT NULL)")
         numbering.setup(db)
+        numbering.assign_completed(db)
         finance.setup(db)
         robopay.setup(db)
         reservations.install_holds(db)
+        numbering.install_production(db)
+        receipts.setup(db)
         cdek.setup(db)
         cdek_shipping.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (
@@ -235,6 +240,7 @@ def erase_order_personal(db, row, now, reason):
     erase_materials(db,row,now,reason)
     erase_delivery(db,row,now,reason)
     review_media.remove(db, row["id"])
+    db.execute("DELETE FROM fiscal_receipts WHERE ref=?", (row["id"],))
     db.execute("DELETE FROM order_progress WHERE order_id=?", (row["id"],))
     db.execute("DELETE FROM label_prints WHERE ref=?", (row["id"],))
     db.execute("DELETE FROM reviews WHERE order_id=?", (row["id"],))
@@ -456,7 +462,7 @@ async def api_security(request, handler):
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
-                        if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup"):
+                        if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup", "/api/npd"):
                             limit = 4096
                         if request.path in ("/api/drafts/save","/api/drafts/remove"):
                             limit = 128*1024
@@ -953,7 +959,7 @@ async def cancel_test_orders(request):
         rows = db.execute("SELECT * FROM live_orders WHERE id BETWEEN 1 AND 7 ORDER BY id").fetchall()
         if len(rows) != 7:
             raise web.HTTPConflict(text="Не найдены все семь тестовых заказов. Отмените их по отдельности.")
-        if any(row["paid_at"] is not None and not row["cancelled"] for row in rows):
+        if any((row["paid_at"] is not None or row["deferred_at"]) and not row["cancelled"] for row in rows):
             raise web.HTTPConflict(text="Есть оплаченный заказ. Проверьте возврат оплаты и отмените его отдельно.")
         sweep_count = 0
         for row in rows:
@@ -970,12 +976,12 @@ async def cancel_test_orders(request):
 
 def production_queue(db):
     """Paid work across all journal pages. Never send customer contacts or files."""
-    rows = db.execute("""SELECT o.id,o.quantity,o.paid_at,o.pickup,o.details,
+    rows = db.execute("""SELECT o.id,o.quantity,o.paid_at,o.deferred_at,o.pickup,o.details,
         COALESCE((SELECT stage FROM order_progress WHERE order_id=o.id
                   ORDER BY changed DESC,rowid DESC LIMIT 1),'paid') AS current_stage
         FROM live_orders o WHERE o.cancelled=0 AND o.completed_at IS NULL
-        AND o.personal_erased_at IS NULL AND o.paid_at IS NOT NULL
-        ORDER BY o.paid_at,o.id""")
+        AND o.personal_erased_at IS NULL AND (o.paid_at IS NOT NULL OR o.deferred_at IS NOT NULL)
+        ORDER BY coalesce(o.deferred_at,o.paid_at),o.id""")
     queue = []
     for row in rows:
         stage = row["current_stage"]
@@ -989,7 +995,7 @@ def production_queue(db):
             d = {}
         carrier = ("pickup" if row["pickup"] else
                    d.get("carrier","ozon") if d.get("oz_fee") else "cdek")
-        queue.append(dict(id=row["id"],stage=stage,paid_at=row["paid_at"],quantity=row["quantity"],
+        queue.append(dict(id=row["id"],stage=stage,paid_at=row["paid_at"],deferred_at=row["deferred_at"],quantity=row["quantity"],
                           color=d.get("color") or "Цвет не указан",rpm=d.get("rpm") or 33,
                           durations=d.get("durations") if isinstance(d.get("durations"),list) else [],
                           rush=bool(d.get("rush",d.get("urgent"))),sleeve=bool(d.get("sleeve")),
@@ -1010,13 +1016,17 @@ async def manager_orders(request):
     sweep_expired_orders()
     with closing(database.get_connection()) as db:
         rows = db.execute(
-            "SELECT id,quantity,details,cancelled,paid_at,expires_at,indefinite,notified,created_at,cancel_reason,completed_at "
+            "SELECT id,completed_no,made,quantity,details,cancelled,paid_at,deferred_at,expires_at,indefinite,notified,created_at,cancel_reason,completed_at "
             "FROM live_orders WHERE (?=0 OR id<?) ORDER BY id DESC LIMIT 6",
             (before, before)).fetchall()
         stages = {r["id"]:profiles.stage(db,r) for r in rows}
+        fiscal = {r["id"]:receipts.view(db,r["id"]) for r in rows}
         queue = production_queue(db) if not before else None
         print_queue = print_labels.queue(db,queue) if not before else None
         count = db.execute("SELECT COUNT(*) FROM live_orders").fetchone()[0]
+        made=numbering.production_counts(db)
+        fulfilled = db.execute("""SELECT count(*) FROM live_orders
+            WHERE completed_no IS NOT NULL AND paid_at IS NOT NULL AND completed_at IS NOT NULL AND cancelled=0""").fetchone()[0]
         active = db.execute("SELECT COUNT(*) FROM live_orders WHERE cancelled=0 AND completed_at IS NULL").fetchone()[0]
         test_count = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7").fetchone()[0]
         test_pending = db.execute("SELECT COUNT(*) FROM live_orders WHERE id BETWEEN 1 AND 7 AND cancelled=0").fetchone()[0]
@@ -1028,13 +1038,14 @@ async def manager_orders(request):
                 details = {}
         except (ValueError, TypeError):
             details = {}
-        orders.append(dict(id=row["id"], indefinite=bool(row["indefinite"]), quantity=row["quantity"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
+        orders.append(dict(id=row["id"], made=bool(row["made"]), completed_no=row["completed_no"], indefinite=bool(row["indefinite"]), quantity=row["quantity"],reserved=details.get("reserved",True),expires_at=row["expires_at"],
                            color=details.get("color", "Цвет не указан"),
                            total=details.get("total"), created_at=row["created_at"],
                            cancelled=bool(row["cancelled"]), paid=bool(row["paid_at"]),
+                           deferred=bool(row["deferred_at"] and not row["paid_at"]),receipt_note=(fiscal[row["id"]] or {}).get("note"),
                            stage=stages[row["id"]], notified=bool(row["notified"]), cancel_reason=row["cancel_reason"],
                            completed_at=row["completed_at"]))
-    return web.json_response({"orders": orders, "production_queue":queue, "print_queue":print_queue, "count": count, "active": active,
+    return web.json_response({"orders": orders, "made":made, "fulfilled":fulfilled, "production_queue":queue, "print_queue":print_queue, "count": count, "active": active,
                               "can_cancel_tests": test_count == 7 and test_pending > 0,
                               "next_before": orders[-1]["id"] if len(rows) > 5 else None})
 
@@ -1048,8 +1059,8 @@ async def withdraw(request):
                          (request.match_info["id"],uid)).fetchone()
         if not row:
             raise web.HTTPNotFound(text="Заказ не найден.")
-        if row["paid_at"] is not None or row["completed_at"] is not None:
-            raise web.HTTPConflict(text="Оплаченный заказ нельзя отменить самостоятельно.")
+        if row["paid_at"] is not None or row["deferred_at"] or row["completed_at"] is not None:
+            raise web.HTTPConflict(text="Для отмены принятого в работу заказа напиши в мастерскую.")
         if not row["cancelled"]:
             reservations.close(db,row,"customer",int(time.time()))
     return web.json_response({"ok":True})
@@ -1090,13 +1101,64 @@ async def manager_order(request):
         reason=robopay.unavailable(row,details,inv)
         return web.json_response(dict(details, id=row["id"], cancelled=cancelled, rk_reason=reason, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
                                       boxes=cdek.boxes(row["quantity"]),
+                                      made=bool(row["made"]),deferred=bool(row["deferred_at"] and not row["paid_at"]),fiscal=receipts.view(db,row["id"]),npd_enabled=npd_client.path().is_file(),
                                       rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
                                       rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
                                       rk_url=robopay.link(inv) if not reason else None,
                                       stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
-                                      indefinite=bool(row["indefinite"]), expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
+                                      completed_no=row["completed_no"],indefinite=bool(row["indefinite"]), expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
                                       materials_erased_at=row["materials_erased_at"], privacy_hold=bool(row["privacy_hold"])))
+
+
+async def set_made(request):
+    """Private production note for work finished before dispatch or payment."""
+    admin(request)
+    flag=(await payload(request)).get("made")
+    if type(flag) is not bool:
+        raise web.HTTPBadRequest()
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_orders(db)
+        row=db.execute("SELECT * FROM live_orders WHERE id=?",(request.match_info["id"],)).fetchone()
+        if (not row or row["cancelled"] or row["completed_at"] or row["personal_erased_at"]
+                or profiles.stage(db,row) in ("ready","sent")):
+            raise web.HTTPConflict(text="Обнови карточку заказа.")
+        db.execute("UPDATE shop_orders SET made=? WHERE id=?",(int(flag),row["id"]))
+    return web.json_response({"ok":True})
+
+
+async def defer_payment(request):
+    """Explicit owner action. No carrier call, invoice or revenue is created here."""
+    admin(request)
+    data = await payload(request)
+    ref = int(request.match_info["id"])
+    with closing(database.get_connection()) as db,db:
+        db.execute("BEGIN IMMEDIATE")
+        expire_orders(db)
+        row = db.execute("SELECT * FROM live_orders WHERE id=?", (ref,)).fetchone()
+        if (not row or row["cancelled"] or row["pickup"] or row["paid_at"] or row["completed_at"]
+                or row["personal_erased_at"] or -(1<<61)<row["user_id"]<=0):
+            raise web.HTTPConflict(text="Нужна действующая неоплаченная заявка с доставкой.")
+        details=json.loads(row["details"])
+        fee=finance.delivery_fee(details)
+        if not fee or data.get("total")!=details["total"] or not details.get("reserved",True):
+            raise web.HTTPConflict(text="Проверь бронь, сумму заказа и выбранный тариф доставки.")
+        if row["deferred_at"]:
+            return web.json_response({"ok":True})
+        inv=robopay.invoice(db,ref)
+        if inv and (inv["state"]!="open" or inv["deadline"]>time.time()):
+            raise web.HTTPConflict(text="Дождись закрытия текущего счёта и проверь оплату в Робокассе.")
+        if profiles.stage(db,row)!="waiting":
+            raise web.HTTPConflict(text="Обнови статус заказа.")
+        now=int(time.time())
+        db.execute("UPDATE shop_orders SET deferred_at=?,indefinite=1,expires_at=NULL WHERE id=?",(now,ref))
+        # Costs can change when a label is bought. Finance recognises income only on actual payment.
+        db.execute("INSERT OR IGNORE INTO finance_orders(ref,shipping,freight) VALUES(?,?,?)",(ref,fee,fee))
+        profiles.record(db,row,"production")
+        if details.get("cdek_fee"):
+            db.execute("INSERT OR IGNORE INTO shop_delivery(order_id,requested_at) VALUES(?,?)",(ref,now))
+    return web.json_response({"ok":True})
 
 
 def apply_payment(db,row):
@@ -1107,11 +1169,11 @@ def apply_payment(db,row):
         db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
         finance.snapshot(db,row["id"])
         shipping = finance.delivery_fee(details)
-        if shipping:
+        if shipping and not row["deferred_at"]:
             db.execute("INSERT OR IGNORE INTO finance_orders(ref) VALUES(?)",(row["id"],))
             db.execute("UPDATE finance_orders SET shipping=?,freight=? WHERE ref=?",
                        (shipping,shipping,row["id"]))
-        if row["pickup"] or details.get("oz_fee"):
+        if not row["deferred_at"] and (row["pickup"] or details.get("oz_fee")):
             profiles.record(db,row,"paid")
     # Atomic with payment confirmation: retries must not enqueue duplicate requests.
     if json.loads(row["details"]).get("oz_fee"):
@@ -1123,6 +1185,7 @@ def apply_payment(db,row):
 
 async def mark_paid(request):
     admin(request)
+    data = await payload(request) if isinstance(request,web.Request) and request.get("body_size") else {}
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         expire_orders(db)
@@ -1136,7 +1199,18 @@ async def mark_paid(request):
         inv=robopay.invoice(db,row["id"])
         if inv and inv["state"]=="review":
             raise web.HTTPConflict(text="Сначала сверьте поступление в Робокассе.")
+        if row["paid_at"] is None:
+            if row["personal_erased_at"] or row["completed_at"] or (inv and inv["state"]=="paid"):
+                raise web.HTTPConflict(text="Заказ закрыт. Обнови карточку.")
+            if npd_client.path().is_file() and json.loads(row["details"]).get("total"):
+                if data.get("issue_receipt") is not True or data.get("total") != json.loads(row["details"])["total"]:
+                    raise web.HTTPConflict(text="Обнови заказ и подтверди сумму для чека.")
+                if inv and inv["state"]=="open" and data.get("invoice") != inv["id"]:
+                    raise web.HTTPConflict(text="У заказа есть счёт. Сначала проверь оплату в Робокассе.")
+            elif data.get("issue_receipt"):
+                raise web.HTTPConflict(text="Настройки чеков изменились. Обнови карточку.")
         apply_payment(db,row)
+        receipts.enqueue(db,row,"manual")
     return web.json_response({"ok": True})
 
 
@@ -1191,7 +1265,9 @@ async def complete_order(request):
             if (row["user_id"] > 0 or row["user_id"] <= -(1<<61)) and not reviewed(db,row["user_id"]):
                 db.execute("INSERT OR IGNORE INTO reviews(order_id,state) VALUES(?,'invited')", (row["id"],))
             db.execute("UPDATE shop_orders SET completed_at=? WHERE id=?", (int(time.time()),row["id"]))
-    return web.json_response({"ok":True})
+        numbering.assign_completed(db)
+        serial=db.execute("SELECT completed_no FROM live_orders WHERE id=?",(row["id"],)).fetchone()[0]
+    return web.json_response({"ok":True,"completed_no":serial})
 
 
 DELIVERY_CONSENT = "2026-12-12-delivery"
@@ -1273,7 +1349,7 @@ async def manager_delivery(request):
         if row["cancelled"] or row["personal_erased_at"] is not None:
             return web.json_response({"requested": False, "fields": None})
         if request.method == "POST":
-            if json.loads(row["details"]).get("oz_fee") or row["pickup"] or not row["paid_at"] or row["completed_at"] or -(1<<61)<row["user_id"]<=0:
+            if json.loads(row["details"]).get("oz_fee") or row["pickup"] or not (row["paid_at"] or row["deferred_at"]) or row["completed_at"] or -(1<<61)<row["user_id"]<=0:
                 raise web.HTTPConflict(text="Доставку можно запросить только для оплаченного активного заказа.")
             if not d:
                 db.execute("INSERT INTO shop_delivery(order_id,requested_at) VALUES(?,?)",
@@ -1295,7 +1371,7 @@ async def customer_delivery(request):
         if not row or row["cancelled"] or row["personal_erased_at"] is not None:
             raise web.HTTPNotFound(text="Форма доставки недоступна.")
         d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        if not d or row["pickup"] or not row["paid_at"]:
+        if not d or row["pickup"] or not (row["paid_at"] or row["deferred_at"]):
             raise web.HTTPNotFound(text="Менеджер ещё не запросил данные доставки.")
         locked=bool(cdek_shipping.record(db,row["id"])) or profiles.stage(db,row)=="sent"
         if request.method == "POST":
@@ -1330,7 +1406,7 @@ async def customer_delivery(request):
                 db.execute("UPDATE shop_delivery SET fields=?,consent_version=?,submitted_at=?,revision=revision+1,notice_attempt=0 WHERE order_id=?",
                            (encoded,DELIVERY_CONSENT,int(time.time()),row["id"]))
             d = db.execute("SELECT * FROM shop_delivery WHERE order_id=?", (row["id"],)).fetchone()
-        return web.json_response(dict(delivery_state(d),prepaid=json.loads(row["details"]).get("cdek_fee"),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=locked or bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
+        return web.json_response(dict(delivery_state(d),deferred=bool(row["deferred_at"] and not row["paid_at"]),prepaid=json.loads(row["details"]).get("cdek_fee"),preferred=json.loads(row["details"]).get("cdek_point"),parcel=cdek.parcel(db,row),rates=cdek.rates_ready(),readonly=locked or bool(row["completed_at"]),id=row["id"],manager_url=manager_telegram_url()))
 
 
 async def order_privacy(request):
@@ -1380,7 +1456,7 @@ async def serve_order_file(request, order_id, field):
         raise web.HTTPNotFound(text="Заказ не найден.")
     details = json.loads(row["details"])
     if field in ("audio_a", "audio_b"):
-        return await artwork.side_archive(request, order_id, details.get("files", {}), field[-1], row["display_no"])
+        return await artwork.side_archive(request, order_id, details.get("files", {}), field[-1], numbering.code(order_id))
     path, original = artwork.stored_file(order_id, details.get("files", {}), field)
     return web.FileResponse(path, headers={
         "Content-Disposition": "attachment; filename*=UTF-8''" + quote(original),
@@ -1399,14 +1475,14 @@ async def notify_once(bot):
             "WHERE notified=0 AND cancelled=0 ORDER BY id LIMIT 50").fetchall()
     for order in orders:
         ref = order["id"]
-        number = order["display_no"]
+        number = numbering.code(ref)
         try:
             o = json.loads(order["details"])
             options = ", ".join(title for k,title in (
                 ("sleeve","конверт с дизайном заказчика"),
                 ("label","яблоко с дизайном заказчика"),
                 ("rush","вне очереди")) if o.get(k)) or "без доплат"
-            message = (f"Заказ №{number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
+            message = (f"Заявка {number}\n{o.get('color', 'Цвет не указан')} · всего {order['quantity']} шт.\n{options}\n"
                        f"Итого {o.get('total', '—')} ₽")
             if o.get("carrier")=="pickup":
                 preference={"cash":"наличными","online":"онлайн по ссылке"}.get(o.get("pickup_payment"))
@@ -1447,7 +1523,7 @@ async def notify_once(bot):
     # Retry delivery messages independently. Never include recipient details in Telegram.
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        deliveries = db.execute("SELECT o.display_no,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,o.details,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
+        deliveries = db.execute("SELECT o.display_no,o.paid_at,o.deferred_at,d.requested_at,d.order_id,d.request_rev,d.revision,d.fields,o.user_id,o.details,d.request_sent,d.notice_sent,d.request_attempt,d.notice_attempt "
                                 "FROM shop_delivery d JOIN live_orders o ON o.id=d.order_id "
                                 "WHERE o.cancelled=0 AND o.completed_at IS NULL AND o.personal_erased_at IS NULL AND "
                                 "((d.fields IS NULL AND d.request_sent<d.request_rev AND d.request_attempt<=?) OR "
@@ -1456,7 +1532,7 @@ async def notify_once(bot):
     from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
     for d in deliveries:
         ref=d["order_id"]
-        number=d["display_no"]
+        number=numbering.code(ref)
         customer=d["fields"] is None
         col="request" if customer else "notice"
         rev=d["request_rev"] if customer else d["revision"]
@@ -1472,14 +1548,18 @@ async def notify_once(bot):
             query["delivery" if customer else "order"]=str(ref)
             link=WebAppInfo(url=urlunsplit(parts._replace(query=urlencode(query))))
             title="Заполнить данные доставки" if customer else "Открыть заказ"
-            message=(f"Оплата заказа №{number} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
-                     if customer else f"Клиент заполнил или обновил данные доставки для заказа №{number}.")
+            message=(f"Оплата заказа {number} подтверждена! Заполните данные для будущей доставки СДЭК в приложении."
+                     if customer else f"Клиент заполнил или обновил данные доставки для заказа {number}.")
+            deferred=bool(d["deferred_at"] and not d["paid_at"])
+            if customer and deferred:
+                message=f"Заказ {number} принят в работу с отсрочкой оплаты. Заполните данные доставки СДЭК в приложении. При получении платить не нужно."
             if customer and d["user_id"]<0:
                 await asyncio.to_thread(verification.mail_message,json.loads(d["details"])["contact"],
-                    f"Круг · Доставка заказа №{number}",
-                    f"Заказ №{number} оплачен. Откройте https://kroogvinyl.ru/?profile=orders и войдите по этой почте. "
+                    f"Круг · Доставка заказа {number}",
+                    (f"Заказ {number} принят с отсрочкой оплаты. " if deferred else f"Заказ {number} оплачен. ")+
+                    "Откройте https://kroogvinyl.ru/?profile=orders и войдите по этой почте. "
                     "В профиле нажмите «Указать доставку» и заполните данные получателя. " +
-                    ("Доставка СДЭК оплачена." if json.loads(d["details"]).get("cdek_fee")
+                    ("При получении платить не нужно." if deferred else "Доставка СДЭК оплачена." if json.loads(d["details"]).get("cdek_fee")
                      else "Доставка оплачивается при получении."))
             else:
                 await bot.send_message(d["user_id"] if customer else config.ADMIN_ID,message,parse_mode=None,
@@ -1532,12 +1612,15 @@ async def my_profile(request):
             # The other channel can display the order, never its private billing or address forms.
             if o["external"]:
                 continue
+            fiscal=receipts.view(db,o["id"])
+            if fiscal and fiscal["link"] and not o["cancelled_at"]:
+                o["receipt_url"]=fiscal["link"]
             if o.get("oz_fee"):
                 o["oz"]=ozon_checkout.view(db,o["id"])
             cs=cdek_shipping.view(db,o["id"])
             if cs:
                 o["cs"]=cs
-            if not cs and o["stage"]!="sent" and o["paid_at"] and not (o["pickup"] or o["completed_at"] or o["cancelled_at"]):
+            if not cs and o["stage"]!="sent" and (o["paid_at"] or o["deferred"]) and not (o["pickup"] or o["completed_at"] or o["cancelled_at"]):
                 delivery=db.execute("SELECT fields IS NOT NULL FROM shop_delivery WHERE order_id=?",(o["id"],)).fetchone()
                 if delivery:
                     o["delivery_form"]="edit" if delivery[0] else "new"
@@ -1553,9 +1636,11 @@ async def advance_order(request):
     with closing(database.get_connection()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT * FROM live_orders WHERE id=?", (request.match_info["id"],)).fetchone()
-        if not row or not row["paid_at"] or row["completed_at"] or row["cancelled"] or (-(1 << 61) < row["user_id"] <= 0):
+        if not row or not (row["paid_at"] or row["deferred_at"]) or row["completed_at"] or row["cancelled"] or (-(1 << 61) < row["user_id"] <= 0):
             raise web.HTTPConflict(text="Требуется активный оплаченный заказ.")
         shipment=cdek_shipping.record(db,row["id"])
+        if target=="sent" and row["deferred_at"] and json.loads(row["details"]).get("cdek_fee") and not shipment:
+            raise web.HTTPConflict(text="Сначала создай накладную СДЭК.")
         if target=="sent" and shipment and not shipment["track"]:
             raise web.HTTPConflict(text="Дождитесь трек-номера СДЭК.")
         if target=="sent" and json.loads(row["details"]).get("oz_fee"):
@@ -1678,14 +1763,15 @@ async def review_list(request):
     pending = request.query.get("pending") == "1"
     if pending:
         admin(request)
+    manager = isinstance(request,web.Request) and is_manager(request)
     state = "pending" if pending else "published"
     focus = request.query.get("focus") if pending else None
     before = request.query.get("before", "9223372036854775807")
     if not re.fullmatch("[0-9]{1,19}", before):
         raise web.HTTPBadRequest()
     with closing(database.get_connection()) as db:
-        rows = db.execute("""SELECT order_id,name,body,rating,submitted FROM reviews
-            WHERE order_id IN (SELECT id FROM live_orders) AND state=? AND order_id<? AND (? IS NULL OR order_id=?)
+        rows = db.execute("""SELECT r.order_id,r.name,r.body,r.rating,r.submitted,o.completed_no FROM reviews r
+            JOIN live_orders o ON r.order_id=o.id WHERE r.state=? AND r.order_id<? AND (? IS NULL OR r.order_id=?)
             ORDER BY order_id DESC LIMIT 20""", (state, before, focus, focus)).fetchall()
         items = []
         for row in rows:
@@ -1694,7 +1780,10 @@ async def review_list(request):
             reply = db.execute("SELECT body,created,updated,revision FROM review_replies WHERE order_id=?",
                                (row["order_id"],)).fetchone()
             item = dict(row, photos=[x["id"] for x in media if x["kind"]=="photo"], media=media,
-                        reply=dict(reply) if reply else None, number=row["order_id"]-numbering.offset(db))
+                        reply=dict(reply) if reply else None, number=row["completed_no"] or numbering.code(row["order_id"]))
+            item.pop("completed_no")
+            if manager:
+                item["manager_ref"]=row["order_id"]
             if not pending:
                 item.pop("order_id")
             items.append(item)
@@ -1794,7 +1883,7 @@ async def review_notifications(bot):
     from urllib.parse import urlencode, urlunsplit
     now = int(time.time())
     with closing(database.get_connection()) as db:
-        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code,o.display_no FROM reviews r
+        rows = db.execute("""SELECT r.order_id,r.state,o.user_id,p.code,o.completed_no FROM reviews r
             JOIN live_orders o ON o.id=r.order_id LEFT JOIN promotions p ON p.id=r.promo_id
             WHERE r.sent=0 AND r.attempt<=? AND o.cancelled=0
             AND (o.user_id>0 OR (r.state='pending' AND o.user_id<=-2305843009213693952))
@@ -1812,7 +1901,8 @@ async def review_notifications(bot):
         else:
             if state == "pending":
                 target = config.ADMIN_ID
-                message = f"Новый отзыв о заказе №{number} ждёт проверки."
+                label = "№"+str(number) if number else numbering.code(ref)
+                message = f"Новый отзыв о заказе {label} ждёт проверки."
                 title, key = "Проверить отзыв", "moderate"
             else:
                 message = f"Спасибо, что выбрали KROOG!\n\nПоделитесь впечатлениями о пластинке. После публикации отзыва пришлём промокод на скидку 5% на следующий заказ."
@@ -1916,6 +2006,8 @@ def application(bot=None, *, website=None):
         app.cleanup_ctx.append(privacy_worker)
         if bot is not None and os.getenv("KROOG_WEB_SECRET"):
             app.cleanup_ctx.append(recovery.worker)
+        if bot is not None:
+            app.cleanup_ctx.append(receipts.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)
@@ -2010,6 +2102,8 @@ def application(bot=None, *, website=None):
         app.router.add_post("/robokassa/start",robopay.start)
         for path in ("pay","success","fail"):
             app.router.add_get("/robokassa/"+path,robopay.page)
+    app.router.add_post("/api/npd",npd_client.configure)
+    app.router.add_post(r"/api/orders/{id:\d+}/receipt",receipts.action)
     app.router.add_post("/api/robokassa/test",robopay.issue)
     app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
     if website and os.getenv("KROOG_COMMIT"):
@@ -2107,6 +2201,8 @@ def application(bot=None, *, website=None):
     app.router.add_get("/api/orders/0", print_proof)
     app.router.add_get(r"/api/orders/{id:\d+}", manager_order)
     app.router.add_post(r"/api/orders/{id:\d+}/cancel", manager_order)
+    app.router.add_post(r"/api/orders/{id:\d+}/made", set_made)
+    app.router.add_post(r"/api/orders/{id:\d+}/defer", defer_payment)
     app.router.add_post(r"/api/orders/{id:\d+}/reservation", reservations.change_hold)
     app.router.add_post(r"/api/orders/{id:\d+}/paid", mark_paid)
     app.router.add_post(r"/api/orders/{id:\d+}/complete", complete_order)

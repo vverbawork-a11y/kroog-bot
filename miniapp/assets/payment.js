@@ -20,7 +20,7 @@
    msg.textContent="Проверьте статус заказа в профиле. Если срок резерва истёк, свяжитесь с мастерской до оплаты.";
  }
  details().then(({fields,number,shipping})=>{
-   heading.textContent=number?"Заказ №"+number:"Проверка оплаты";
+   heading.textContent=number?"Заказ "+number:"Проверка оплаты";
    msg.textContent=number?"Изготовление виниловых пластинок по индивидуальному заказу."+(shipping?" В том числе доставка · "+(shipping/100).toLocaleString("ru-RU")+" ₽.":""):"Тестовый платёж без списания денег. Чек в ФНС не передаётся.";
    btn.textContent=(number?"Оплатить ":"Тест · ")+Number(fields.OutSum).toLocaleString("ru-RU")+" ₽";
    form.hidden=false;

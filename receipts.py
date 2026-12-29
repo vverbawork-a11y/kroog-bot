@@ -1,0 +1,306 @@
+"""Durable receipts for retail orders. Only the manual path may POST income.
+
+A committed 'issuing' marker precedes the tax request. A timeout or a crash
+beyond this boundary leads to read-only reconciliation, never another sale.
+Sending and re-sending a receipt are separate, independent operations.
+"""
+import asyncio
+from contextlib import closing, suppress
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+import json
+import logging
+import re
+import time
+
+from aiohttp import web
+
+import database
+import numbering
+import finance
+import npd_client as npd
+import verification
+
+STATES = {
+    "new": "Готовим чек",
+    "auth": "Проверь подключение «Моего налога»",
+    "issuing": "Ждём ответ ФНС",
+    "lookup": "Ищем готовый чек в ФНС",
+    "review": "Нужна сверка с «Моим налогом»",
+    "deliver": "Чек готов, отправляем",
+    "sending": "Отправляем чек",
+    "failed": "Чек готов, проверь доставку",
+    "sent": "Чек отправлен",
+    "provider": "Отправка чека на почту через Робокассу",
+    "hold": "Автоматическая обработка остановлена",
+}
+RID = re.compile(r"[A-Za-z0-9_-]{6,64}")
+
+
+def setup(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS fiscal_receipts(
+        ref INTEGER PRIMARY KEY, source TEXT NOT NULL CHECK(source IN ('manual','rk')),
+        amount INTEGER NOT NULL CHECK(amount>0), paid INTEGER NOT NULL,
+        title TEXT NOT NULL, state TEXT NOT NULL, receipt TEXT UNIQUE,
+        attempts INTEGER DEFAULT 0, due INTEGER NOT NULL DEFAULT 0, sent INTEGER)""")
+    db.execute("CREATE INDEX IF NOT EXISTS fiscal_due ON fiscal_receipts(state,due)")
+
+
+def summary():
+    import robopay
+    with closing(database.get_connection()) as db:
+        issues = db.execute("""SELECT f.ref, o.display_no, f.state FROM fiscal_receipts f
+                        JOIN live_orders o ON o.id=f.ref WHERE f.state IN ('auth','review','failed')
+                        AND NOT o.cancelled AND o.personal_erased_at IS NULL ORDER BY f.paid LIMIT 20""")
+        return dict(connected=npd.path().is_file(), rk=robopay.settings()[1],
+                    problems=[dict(id=r[0],number=numbering.code(r[0]),note=STATES[r[2]]) for r in issues])
+
+
+def pause():
+    with closing(database.get_connection()) as db, db:
+        db.execute("UPDATE fiscal_receipts SET state='auth' WHERE state='new'")
+        db.execute("UPDATE fiscal_receipts SET state='review' WHERE state='lookup'")
+
+
+def name(number):
+    return f"Изготовление виниловых пластинок по индивидуальному заказу {number}"
+
+
+def enqueue(db, row, source):
+    # Caller has just set paid_at in the SAME write transaction.
+    total = finance.cents(json.loads(row["details"]).get("total") or 0)
+    if not total or row["paid_at"] is not None:
+        return
+    connected = npd.path().is_file()
+    if source == "manual" and not connected:
+        return
+    state = "new" if source == "manual" else ("lookup" if connected else "provider")
+    db.execute("""INSERT OR IGNORE INTO fiscal_receipts(ref,source,amount,paid,title,state)
+                  SELECT id,?,?,paid_at,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
+                  AND cancelled=0 AND personal_erased_at IS NULL""",
+               (source,total,name(numbering.code(row["id"])),state,row["id"]))
+
+
+def url(rid):
+    if rid and RID.fullmatch(rid):
+        return f"{npd.BASE}v1/receipt/{npd.SELLER}/{rid}/print"
+
+
+def view(db, ref):
+    r = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?", (ref,)).fetchone()
+    if r:
+        return dict(source=r["source"], state=r["state"], note=STATES[r["state"]],
+                    link=url(r["receipt"]), sent=r["sent"])
+
+
+def sale(job, details):
+    amount = job["amount"]
+    shipping = finance.delivery_fee(details)
+    if not 0 <= shipping < amount:
+        raise ValueError("Invalid breakdown")
+    lines = [dict(name=job["title"], quantity=1, amount=(amount-shipping)/100)]
+    if shipping:
+        carrier = {"cdek":"СДЭК", "postal":"Почтой России", "ozon":"Ozon"}.get(details.get("carrier"),"")
+        lines.append(dict(name=("Доставка "+carrier).strip(), quantity=1, amount=shipping/100))
+    return dict(operationTime=npd.stamp(job["paid"]), requestTime=npd.stamp(time.time()),
+                services=lines, totalAmount=f"{Decimal(amount)/100:.2f}",
+                client=dict(contactPhone=None, displayName=None, incomeType="FROM_INDIVIDUAL", inn=None),
+                paymentType="CASH", ignoreMaxTotalIncomeRestriction=False)
+
+
+async def find_receipt(job, token):
+    # Never match a customer's fiscal link by amount alone. Keep only the ID.
+    window = 3600
+    result = await npd.call("v1/incomes", token=token, query={
+        "from":npd.stamp(job["paid"]-window), "to":npd.stamp(min(time.time(),job["paid"]+window)),
+        "limit":100, "offset":0})
+    if result.get("hasMore") or not isinstance(result.get("content"),list):
+        raise npd.Unavailable()
+    matches = set()
+    for entry in result["content"]:
+        if not isinstance(entry,dict) or entry.get("cancellationInfo"):
+            continue
+        names = [s.get("name") for s in entry.get("services") or [] if isinstance(s,dict)]
+        if job["title"] not in names and entry.get("name") != job["title"]:
+            continue
+        try:
+            occurred = datetime.fromisoformat(entry["operationTime"].replace("Z","+00:00"))
+            if not occurred.tzinfo or abs(occurred.timestamp()-job["paid"]) > window:
+                continue
+            if Decimal(str(entry["totalAmount"]))*100 != job["amount"]:
+                continue
+        except (KeyError, AttributeError, ValueError, InvalidOperation):
+            continue
+        rid = entry.get("approvedReceiptUuid")
+        if isinstance(rid,str) and RID.fullmatch(rid):
+            matches.add(rid)
+    return next(iter(matches)) if len(matches)==1 else None
+
+
+def eligible(db, job):
+    row = db.execute("""SELECT * FROM live_orders WHERE id=? AND cancelled=0
+                      AND paid_at=? AND personal_erased_at IS NULL""",(job["ref"],job["paid"])).fetchone()
+    if not row or finance.cents(json.loads(row["details"])["total"]) != job["amount"]:
+        return None
+    import robopay
+    inv = robopay.invoice(db,job["ref"])
+    if (inv and inv["state"]=="review") or bool(inv and inv["state"]=="paid") != (job["source"]=="rk"):
+        return None
+    return row
+
+
+def move(job, state, *, rid=None, wait=0, attempts=0):
+    now = int(time.time())
+    with closing(database.get_connection()) as db, db:
+        return db.execute("""UPDATE fiscal_receipts SET state=?, receipt=COALESCE(?,receipt),
+                     due=?, attempts=?,sent=CASE WHEN ?='sent' THEN ? ELSE sent END
+                     WHERE ref=? AND state=? AND due=?""",
+                     (state,rid,now+wait,attempts,state,now,job["ref"],job["state"],job["due"])).rowcount
+
+
+def claim():
+    now = int(time.time())
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        # Lost response or process restart. Never replay the non-idempotent call.
+        db.execute("UPDATE fiscal_receipts SET state='lookup' WHERE state='issuing' AND due<=?",(now,))
+        db.execute("UPDATE fiscal_receipts SET state='failed' WHERE state='sending' AND due<=?",(now,))
+        job = db.execute("""SELECT * FROM fiscal_receipts WHERE state IN ('new','lookup','deliver')
+                         AND due<=? ORDER BY due,ref LIMIT 1""",(now,)).fetchone()
+        if not job:
+            return None
+        row = eligible(db,job)
+        if not row:
+            db.execute("UPDATE fiscal_receipts SET state='hold' WHERE ref=?",(job["ref"],))
+            return None
+        state = "sending" if job["state"]=="deliver" else job["state"]
+        db.execute("UPDATE fiscal_receipts SET state=?,due=? WHERE ref=?",(state,now+90,job["ref"]))
+        return dict(job, state=state, due=now+90),row
+
+
+async def deliver(bot, job, row):
+    link = url(job["receipt"])
+    if not link:
+        move(job,"review")
+        return
+    body = f'Круг · заказ {numbering.label(row)}\nЧек на {job["amount"]/100:.2f} ₽\n{link}'
+    uid = row["user_id"]
+    try:
+        if uid > 0:
+            await bot.send_message(uid, body, parse_mode=None, disable_web_page_preview=True)
+        elif uid <= -(1<<61):
+            from website import contact
+            email = contact(json.loads(row["details"]))
+            await asyncio.to_thread(verification.mail_message,email,
+                                    f'Круг · чек по заказу {numbering.label(row)}',body)
+        else:
+            move(job,"hold")
+            return
+    except Exception:
+        count = job["attempts"]+1
+        move(job,"deliver" if count<3 else "failed",wait=60*count,attempts=count)
+        return
+    move(job,"sent")
+
+
+async def process(bot):
+    picked = claim()
+    if not picked:
+        return
+    job,row = picked
+    if job["state"]=="sending":
+        await deliver(bot,job,row)
+        return
+    async with npd.LOCK:
+        try:
+            token = await npd.access()
+        except (npd.Unavailable,OSError):
+            move(job,"auth" if job["state"]=="new" else "review")
+            return
+        if job["state"]=="lookup":
+            try:
+                rid = await find_receipt(job,token)
+            except npd.Reconnect:
+                npd.expire()
+                rid = None
+            except npd.Unavailable:
+                rid = None
+            if rid:
+                # Robokassa already sends its own email. Only mirror to Telegram.
+                state = "provider" if job["source"]=="rk" and row["user_id"]<0 else "deliver"
+                move(job,state,rid=rid)
+            else:
+                n = job["attempts"]
+                delays = (10,30,120,300,900)
+                move(job,"lookup" if n<len(delays) else "review",
+                     wait=delays[n] if n<len(delays) else 0,attempts=n+1)
+            return
+        if job["source"]!="manual" or job["state"]!="new" or job["receipt"]:
+            move(job,"hold")
+            return
+        try:
+            payload = sale(job,json.loads(row["details"]))
+        except (ValueError, TypeError):
+            move(job,"review")
+            return
+        with closing(database.get_connection()) as db:
+            if not eligible(db,job):
+                move(job,"hold")
+                return
+        if not move(job,"issuing",wait=90):
+            return
+        # On ambiguous failures only read back. No submission from the lookup branch.
+        try:
+            reply = await npd.call("v1/income",payload,token=token)
+            rid = reply.get("approvedReceiptUuid")
+        except npd.Reconnect:
+            npd.expire()
+            rid = None
+        except npd.Unavailable:
+            rid = None
+        with closing(database.get_connection()) as db, db:
+            ok = isinstance(rid,str) and RID.fullmatch(rid)
+            db.execute("""UPDATE fiscal_receipts SET state=?,receipt=?,due=?
+                          WHERE ref=? AND state='issuing'""",
+                       ("deliver" if ok else "lookup",rid if ok else None,
+                        0 if ok else int(time.time())+5,job["ref"]))
+
+
+async def action(request):
+    import shop
+    shop.admin(request)
+    op = (await shop.payload(request)).get("op")
+    ref = int(request.match_info["id"])
+    with closing(database.get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        job = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?",(ref,)).fetchone()
+        if not job or not eligible(db,job):
+            raise web.HTTPConflict(text="Проверь заказ и статус платежа.")
+        if op=="resend" and job["receipt"] and job["state"] in ("sent","failed","provider"):
+            target="deliver"
+        elif op=="lookup" and not job["receipt"] and job["state"] in ("review","provider") and npd.path().is_file():
+            target="lookup"
+        elif op=="resume" and job["source"]=="manual" and job["state"]=="auth" and npd.path().is_file():
+            target="new"
+        else:
+            raise web.HTTPConflict(text="Обнови заказ и проверь подключение «Моего налога».")
+        db.execute("UPDATE fiscal_receipts SET state=?,due=0,attempts=0 WHERE ref=?",(target,ref))
+    return web.json_response({"ok":True})
+
+
+async def worker(app):
+    import promo_recipients
+    async def loop():
+        while True:
+            try:
+                await process(app[promo_recipients.BOT])
+            except Exception as error:
+                logging.warning("Receipt worker paused (%s)",type(error).__name__)
+            await asyncio.sleep(2)
+    task = asyncio.create_task(loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task

@@ -126,7 +126,7 @@ async def change_hold(request):
         now = int(time.time())
         shop.expire_orders(db,now)
         row = db.execute("""SELECT * FROM live_orders WHERE id=? AND cancelled=0 AND paid_at IS NULL
-            AND completed_at IS NULL AND personal_erased_at IS NULL AND (expires_at>? OR indefinite=1)""",
+            AND completed_at IS NULL AND personal_erased_at IS NULL AND deferred_at IS NULL AND (expires_at>? OR indefinite=1)""",
             (ref,now)).fetchone()
         inv = robopay.invoice(db,ref)
         if not row or not json.loads(row["details"]).get("reserved",True) or (inv and inv["state"]!="open"):

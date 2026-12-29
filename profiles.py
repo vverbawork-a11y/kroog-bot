@@ -1,6 +1,7 @@
 """Private customer history, preferences and production progress."""
 import asyncio
 import json
+import numbering
 import re
 import time
 from contextlib import closing
@@ -121,9 +122,9 @@ def read(db, user, before):
         AND o.personal_erased_at IS NULL ORDER BY o.id DESC LIMIT 21""",(uid,other,before)).fetchall()
     for row in rows[:20]:
         details = json.loads(row["details"])
-        item = {key:row[key] for key in ("id","created_at","quantity","pickup","paid_at","completed_at",
+        item = {key:row[key] for key in ("id","completed_no","created_at","quantity","pickup","paid_at","completed_at",
             "cancelled_at","review","rating","body","color_id")}
-        item.update(external=row["user_id"]!=uid,channel="Telegram" if row["user_id"]>0 else "Сайт",reserved=details.get("reserved",True),indefinite=bool(row["indefinite"]),expires_at=row["expires_at"])
+        item.update(deferred=bool(row["deferred_at"] and not row["paid_at"]),external=row["user_id"]!=uid,channel="Telegram" if row["user_id"]>0 else "Сайт",reserved=details.get("reserved",True),indefinite=bool(row["indefinite"]),expires_at=row["expires_at"])
         item.update({k:details.get(k) for k in ("carrier","pickup_payment","oz_fee","cdek_fee","color","rpm","total","label","rush","sleeve",
                                                  "tracklist_a","tracklist_b","durations")})
         orders.append(dict(item, stage=stage(db,row), history=progress(db,row)))
@@ -152,16 +153,16 @@ async def notify(bot):
                 AND sent=0 AND attempt<=?""",(now,ref,key,now-300)).rowcount:
                 continue
         try:
-            message = f"Заказ №{row['display_no']} · {labels[key]}"
+            message = f"Заказ {numbering.label(row)} · {labels[key]}"
             if ship and ship["track"]:
                 amount = f"{ship['fee']/100:.2f}".replace(".",",").removesuffix(",00")
                 message += f"\nСДЭК · трек-номер {ship['track']}"
-                message += ("\nДоставка уже оплачена." if json.loads(row["details"]).get("cdek_fee")
+                message += ("\nПри получении платить не нужно." if row["deferred_at"] and not row["paid_at"] else "\nДоставка уже оплачена." if json.loads(row["details"]).get("cdek_fee")
                             else f"\nПри получении только доставка · {amount} ₽")
             if mail:
                 import verification
                 await asyncio.to_thread(verification.mail_message, json.loads(row["details"])["contact"],
-                                        f"Круг · Заказ №{row['display_no']} отправлен", message)
+                                        f"Круг · Заказ {numbering.label(row)} отправлен", message)
             else:
                 await bot.send_message(row["user_id"], message, parse_mode=None)
         except Exception:

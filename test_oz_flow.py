@@ -20,7 +20,7 @@ class Req(dict):
         return self.data
 
 
-async def run():
+async def run(deferred=False):
     database.init_db()
     shop.setup()
     shop.setup()
@@ -74,13 +74,18 @@ async def run():
     with closing(database.get_connection()) as db,db:
         row=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
         assert "Иван" not in row["details"]
-        shop.apply_payment(db,row)
+        if deferred:
+            db.commit()
+            await shop.defer_payment(Req(dict(total=data["expected_total"]),uid=1,ref=ref))
+        else:
+            shop.apply_payment(db,row)
         assert not db.execute("SELECT * FROM shop_delivery").fetchone()
         assert db.execute("SELECT shipping FROM finance_orders WHERE ref=?",(ref,)).fetchone()[0]==34500
         inv=robopay.insert(db,ref,finance.cents(data["expected_total"]),int(time.time())+600)
         receipt=json.loads(unquote(robopay.params(inv,34500)["Receipt"]))
         assert sum(i["sum"] for i in receipt["items"])==data["expected_total"]
-        profiles.record(db,row,"production")
+        if not deferred:
+            profiles.record(db,row,"production")
     try:await co.dispatch(ref,{"op":"create"})
     except web.HTTPConflict:pass
     else:raise AssertionError("timeout")
@@ -93,6 +98,14 @@ async def run():
     except web.HTTPNotFound:pass
     else:raise AssertionError("privacy")
     assert len(json.loads((await co.track(42,{"ref":ref})).body)["packages"])==2
+    if deferred:
+        with closing(database.get_connection()) as db,db:
+            row=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
+            assert row["paid_at"] is None and row["deferred_at"] and row["indefinite"]
+            assert not db.execute("SELECT * FROM fiscal_receipts").fetchone()
+            assert profiles.stage(db,row)=="production"
+            shop.apply_payment(db,row)
+            assert profiles.stage(db,row)=="production"
     assert website.PUBLIC["POST"].fullmatch("/api/ozon/buyer")
     assert website.MANAGER["POST"].fullmatch("/api/orders/1/ozon")
     assert not website.PUBLIC["POST"].fullmatch("/api/orders/1/ozon")
@@ -109,3 +122,5 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp, patch.object(database,"DB_PATH",str(Path(tmp)/"test.db")), patch.object(config,"ADMIN_ID",1),patch.dict(os.environ,{"KROOG_WEB_SECRET":"x"*64}):
         with patch.object(shop,"identity",lambda r:{"id":r["uid"]}):
             asyncio.run(run())
+            database.DB_PATH=str(Path(tmp)/"deferred.db")
+            asyncio.run(run(True))

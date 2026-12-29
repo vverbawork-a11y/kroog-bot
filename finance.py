@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 from aiohttp import web
 import config
 import database
+import numbering
 import verification
 
 MSK = ZoneInfo("Europe/Moscow")
@@ -180,7 +181,7 @@ def report(db, period):
     size = 7 if len(period)==4 else 10
     def bucket(d):
         return groups.setdefault(d[:size],totals())
-    for item in db.execute("""SELECT o.id,o.display_no,o.paid_at,o.details,o.quantity,o.cancelled,f.*
+    for item in db.execute("""SELECT o.id,o.completed_no,o.paid_at,o.details,o.quantity,o.cancelled,f.*
                            FROM live_orders o LEFT JOIN finance_orders f ON f.ref=o.id
                            WHERE o.paid_at IS NOT NULL ORDER BY o.paid_at DESC,o.id DESC"""):
         paid = local(item["paid_at"])
@@ -210,7 +211,7 @@ def report(db, period):
             b = bucket(returned)
             b["refund"] += refund
             b["tax"] -= correction
-        rows.append(dict(ref=item["id"],number=item["display_no"],qty=item["quantity"],paid=paid,
+        rows.append(dict(ref=item["id"],number=numbering.label(item),qty=item["quantity"],paid=paid,
                          cancelled=bool(item["cancelled"]),rate=rate,sale=sale,discount=discount,
                          actual=item["actual"],estimate=item["estimate"],cost=cost,shipping=shipping,
                          fee=fee,freight=freight,refund=refund,returned=returned,revision=item["revision"] or 0,

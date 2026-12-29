@@ -982,3 +982,16 @@ header .support-open + #profileNav{margin-left:0}
 #myDrafts button:first-of-type{background:var(--kroog-lilac);border-color:transparent}
 #myDrafts small:empty,#draftStatus:empty{display:none}
 #draftStatus,#linkOffline{font-size:14px;line-height:1.42}
+
+/* Owner receipt setup */
+#npdManager {overflow-wrap:anywhere}
+#npdManager :is(form, #npdControls, #npdIssues):not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-block:14px}
+#npdManager form label {display:grid;gap:6px;margin:0}
+#npdManager input:not([type=checkbox]) {width:100%;min-width:0;font-size:16px}
+#npdManager .npd-ack {grid-template-columns:20px 1fr;gap:10px;align-items:start}
+#npdManager .npd-ack input {width:19px;height:19px;margin:2px 0}
+#npdManager small {line-height:1.45}
+#npdState, #doneTotal {font-weight:650}
+#npdNote:empty,#npdIssues:empty {display:none!important}
+#npdManager button,#receipt .order-details button {white-space:normal;overflow-wrap:anywhere}
+#receipt .order-details a+button {display:block;margin-top:12px}

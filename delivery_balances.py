@@ -45,13 +45,13 @@ class Reading:
 
 
 def needs(db):
-    """Only unfulfilled paid orders. Never read a customer address, attachment or token."""
+    """Only unfulfilled paid or explicitly deferred orders. Never read a customer address, attachment or token."""
     result = {"postal": Need(), "ozon": Need(), "cdek": Need()}
     rows = db.execute("""SELECT o.details, f.freight, f.refund, s.packages, s.cutoff, s.order_number,
         s.idem LIKE 'post-%' AS mail
         FROM live_orders o LEFT JOIN oz_shipping s ON s.ref=o.id
         LEFT JOIN finance_orders f ON f.ref=o.id
-        WHERE o.paid_at IS NOT NULL AND o.cancelled=0 AND o.pickup=0
+        WHERE (o.paid_at IS NOT NULL OR o.deferred_at IS NOT NULL) AND o.cancelled=0 AND o.pickup=0
           AND o.completed_at IS NULL AND o.personal_erased_at IS NULL
           AND NOT EXISTS (SELECT 1 FROM order_progress p WHERE p.order_id=o.id AND p.stage='sent')""")
     for row in rows:

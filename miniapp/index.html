@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-29-122">
+<meta name="kroog-release" content="2026-12-29-123">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=120">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=123">
 
 
-<script defer src="/assets/cdek.js?v=103"></script>
+<script defer src="/assets/cdek.js?v=123"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=122"></script>
+<script defer src="/assets/shop.js?v=123"></script>
 <script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -332,7 +332,7 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details name="warehouse" id="ordersManager" class="promo-manager" hidden>
 <summary>Заказы <small id="ordersCount"></small></summary>
-<p class="help"><span id="orderTotals"></span>Последние 5 заказов. История сохраняется, даже после отмены.</p>
+<strong id="doneTotal"></strong><p class="help"><span id="orderTotals"></span>Последние 5 заказов. История сохраняется, даже после отмены.</p>
 <div class="journal-actions"><button type="button" id="ordersRefresh">Обновить</button><button type="button" id="cancelTests" hidden>Отменить тестовые №1–7</button></div>
 <p id="ordersStatus" class="help" role="status" aria-live="polite"></p>
 <button type="button" class="studio-button" id="proof">Тестовый заказ · PRINT 02</button>
@@ -344,7 +344,7 @@ window.kroogTimer=setTimeout(()=>{
 <div id="productionStats"></div>
 <p class="help" id="productionAudio"></p>
 <div class="batch-actions"><button type="button" id="workPrint">Этикетки</button><button type="button" id="shipPrint">Ярлыки доставки</button></div>
-<p class="help">Только оплаченные заказы. Первыми идут заказы с доплатой «Вне очереди». При равном приоритете первым идёт тот, кто раньше оплатил.</p>
+<p class="help">Оплаченные заказы и заказы с одобренной отсрочкой. Первыми идут заказы с доплатой «Вне очереди». При равном приоритете первым идёт тот, кто раньше оплатил.</p>
 <button type="button" id="productionRefresh">Обновить очередь</button>
 <p class="help" role="status" id="productionStatus"></p>
 <div id="productionList"></div>
@@ -518,8 +518,32 @@ window.kroogTimer=setTimeout(()=>{
 </form>
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
+<details id="npdManager" class="promo-manager" hidden>
+<summary>Чеки · Мой налог</summary>
+<p id="npdState" role="status">Проверяем настройки…</p>
+<p class="help">Для ручных оплат от физлиц. После подтверждения суммы чек уйдёт на почту заказа с сайта или в бот для заказа из Mini App. Старые оплаты не затрагиваются.</p>
+<div id="npdControls" hidden>
+<button id="npdCheck" type="button">Проверить вход без чека</button>
+<button id="npdAgain" type="button">Войти заново</button>
+<button id="npdOff" type="button">Отключить ручные авточеки</button>
+</div>
+<form id="npdPhoneForm" autocomplete="off" hidden>
+<label>Телефон из «Моего налога»<input id="npdPhone" type="tel" placeholder="+7 900 000-00-00" maxlength="22" required autocomplete="off"></label>
+<small>Сервер мастерской войдёт в твой кабинет ФНС через неофициальный интерфейс и сохранит доступ в зашифрованном виде. Вход может потребоваться повторно.</small>
+<button class="action">Получить код из СМС</button>
+</form>
+<form id="npdCodeForm" autocomplete="off" hidden>
+<label>Код от ФНС<input id="npdCode" type="text" inputmode="numeric" pattern="[0-9]{4,8}" required maxlength="8" autocomplete="one-time-code"></label>
+<label class="npd-ack"><input type="checkbox" id="npdConfirm" required>Авточеки банка отключены. Включить чеки для новых ручных оплат.</label>
+<button class="action">Подключить «Мой налог»</button>
+<button id="npdBack" type="button">Запросить новый код</button>
+</form>
+<p id="npdNote" role="status"></p><div id="npdIssues"></div>
+</details>
 <details id="rkSettings" class="promo-manager" hidden><summary>Робокасса</summary>
 <p id="rkStatus" class="help"></p>
+<p class="help">Онлайн-платежи обрабатываются отдельно. Проверь в кабинете Робокассы раздел «Фискализация» → «Самозанятые ФНС». Подтверди доступ в «Моём налоге». Чек отправит Робокасса на почту из формы оплаты.</p>
+<a href="https://login.robokassa.ru/" target="_blank" rel="noopener noreferrer">Кабинет Робокассы</a>
 <button id="rkTest" hidden>Тест оплаты</button>
 </details>
 <small id="shopVersion" class="help"></small>
@@ -529,7 +553,7 @@ window.kroogTimer=setTimeout(()=>{
 <p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
-<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><small id="rkHint" role="status" hidden></small><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
+<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><small id="rkHint" role="status" hidden></small><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="deferPayment" type="button" hidden>В работу до оплаты</button><button id="markMade" type="button" hidden>Отметить «Изготовлено»</button><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <div id="pvzPicker"></div><p class="checkout-note" id="deliveryRate" role="status"></p>

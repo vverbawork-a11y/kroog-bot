@@ -202,7 +202,7 @@ async def track(uid,ref):
     require(type(ref) is int)
     with closing(database.get_connection()) as db:
         raw=db.execute("""SELECT s.* FROM oz_shipping s JOIN live_orders o ON o.id=s.ref
-          WHERE s.ref=? AND s.idem LIKE 'post-%' AND o.user_id=? AND o.paid_at IS NOT NULL
+          WHERE s.ref=? AND s.idem LIKE 'post-%' AND o.user_id=? AND (o.paid_at IS NOT NULL OR o.deferred_at IS NOT NULL)
           AND o.cancelled=0 AND o.completed_at IS NULL""",(ref,uid)).fetchone()
     if not raw or not raw["order_number"]:
         raise web.HTTPNotFound()
@@ -254,7 +254,7 @@ async def process(ref,data,raw,rec):
         with closing(database.get_connection()) as db,db:
             db.execute("BEGIN IMMEDIATE")
             require(db.execute("""UPDATE oz_shipping SET cutoff=?,packages=? WHERE ref=? AND cutoff IS NULL
-                AND EXISTS(SELECT 1 FROM live_orders WHERE id=? AND cancelled=0 AND paid_at IS NOT NULL
+                AND EXISTS(SELECT 1 FROM live_orders WHERE id=? AND cancelled=0 AND (paid_at IS NOT NULL OR deferred_at IS NOT NULL)
                 AND completed_at IS NULL AND personal_erased_at IS NULL)""",
                 (str(int(time.time())),json.dumps(packages),ref,ref)).rowcount,"Обновите карточку заказа.")
             db.execute("UPDATE finance_orders SET freight=?,revision=revision+1 WHERE ref=?",(quote["fee"],ref))

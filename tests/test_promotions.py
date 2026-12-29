@@ -110,7 +110,7 @@ class PromotionTests(unittest.IsolatedAsyncioTestCase):
         for phone in ("+7 999 123 45 67","8 (999) 123-45-67","999 123 45 67","9991234567","+7 999 123‑45‑67"):
             hit=await self.lookup(phone)
             self.assertEqual(hit["key"],"43")
-            self.assertIn("заказ №1",hit["label"])
+            self.assertIn("заказ K-AAAB",hit["label"])
         p=await self.create(recipient="79991234567",recipient_key=hit["key"])
         self.assertEqual(p["user_id"],43)
         self.assertNotIn("9991234567",json.dumps(p))
