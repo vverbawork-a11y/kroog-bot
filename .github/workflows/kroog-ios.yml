@@ -9,15 +9,62 @@ permissions:
   contents: read
 jobs:
   build:
-    name: iPhone and simulator
-    runs-on: macos-latest
-    timeout-minutes: 14
+    name: iOS project validation
+    runs-on: macos-15
+    timeout-minutes: 16
+    defaults:
+      run:
+        working-directory: iPhone/Kroog
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: iPhone/Kroog
-      - run: bash iPhone/Kroog/verify.sh --screenshots
+      - name: Check data and quote calculations
+        run: |
+          xcodebuild -version
+          plutil -lint Kroog/Info.plist
+          xcrun --sdk macosx swiftc Kroog/Record.swift Checks/main.swift -o "$RUNNER_TEMP/verify"
+          "$RUNNER_TEMP/verify"
+      - name: Build iPhone app without signing
+        timeout-minutes: 6
+        run: |
+          xcodebuild -project Kroog.xcodeproj -scheme Kroog -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/phone" \
+            CODE_SIGNING_ALLOWED=NO -quiet build
+          test -f "$RUNNER_TEMP/phone/Build/Products/Debug-iphoneos/Kroog.app/Kroog"
+          echo "KROOG PASS iPhone build (unsigned)"
+      - name: Build iOS simulator and validate resources
+        timeout-minutes: 6
+        run: |
+          xcodebuild -project Kroog.xcodeproj -scheme Kroog -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" \
+            ARCHS="$(uname -m)" -quiet build
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Kroog.app"
+          test -f "$app/Media/Palette.json"
+          test -f "$app/Media/Onest.ttf"
+          test -f "$app/Media/Vinyl-14.jpg"
+          echo "KROOG PASS simulator build"
+      - name: Start iPhone simulator and capture offline screens
+        timeout-minutes: 6
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import sys,json
+          devices=json.load(sys.stdin)["devices"]
+          phones=[d for k,rows in devices.items() if "iOS" in k for d in rows if d["name"].startswith("iPhone")]
+          print(next((i for i in phones if i["name"] in ("iPhone 16","iPhone 17")),phones[0])["udid"])')
+          xcrun simctl boot "$device"
+          app="$RUNNER_TEMP/dd/Build/Products/Debug-iphonesimulator/Kroog.app"
+          id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
+          xcrun simctl install "$device" "$app"
+          mkdir -p shots
+          for screen in Винил Треки Расчёт; do
+            pid="$(xcrun simctl launch --terminate-running-process "$device" "$id" -KroogPreview "$screen" | awk '{print $NF}')"
+            sleep 7
+            kill -0 "$pid"
+            xcrun simctl io "$device" screenshot "shots/$screen.png"
+          done
+          echo "KROOG PASS simulator launch"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: KroogPreview
