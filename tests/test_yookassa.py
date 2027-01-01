@@ -326,3 +326,58 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(receipts.view(db,1)["state"],"auth")
             self.assertEqual(yk.invoice(db,1)["state"],"paid")
         self.assertFalse(self.charges)
+
+    async def test_external_mode_explicit_no_npd_and_checked_link_only(self):
+        await self.start(web=True)
+        npd.path().unlink()
+        change=dict(op="select",revision=2,provider="yk",auto_receipt=False)
+        await self.post("/api/checkout",change,409)
+        await self.post("/api/checkout",change|dict(external_receipt=True,auto_receipt=True),409)
+        res=await self.post("/api/checkout",change|dict(external_receipt=True))
+        self.assertTrue(res["external"] and res["ready"])
+        await self.post(self.base+"/invoice",self.intent,409)
+        self.intent["external_receipt"]=True
+        await self.pay()
+        await yk.notify(self.bot)
+        self.assertIn("Ручной чек",self.bot.send_message.await_args.args[1])
+        npd.path().write_bytes(b"fixture")
+        await self.post("/api/checkout",dict(op="select",revision=3,provider="yk",auto_receipt=True))
+        await receipts.process(self.bot)
+        order=await (await self.client.get(self.base,headers=self.owner)).json()
+        self.assertTrue(order["external_receipt"])
+        self.assertEqual(order["fiscal"]["state"],"external")
+        url=receipts.url("manual123")
+        data=dict(op="send_yk",amount=finance.cents(self.total),link=url,checked=True)
+        path=self.base+"/receipt"
+        await self.post(path,data,403,self.buyer)
+        await self.post(path,data|dict(checked=False),409)
+        await self.post(path,data|dict(amount=5),409)
+        await self.post(path,data|dict(link="https://invalid.example/"),400)
+        for op in ("resume","send_sber","lookup"):
+            await self.post(path,data|dict(op=op),409)
+        await self.post(path,data)
+        await self.post(path,data,409)
+        await receipts.process(self.bot)
+        self.assertIn(url,self.mail.call_args.args[2])
+        self.assertFalse(self.charges)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(receipts.view(db,1)["state"],"sent")
+            self.assertEqual(finance.report(db,None)["total"]["fee"],427)
+
+    async def test_auto_invoice_stays_auto_and_no_legacy_flag(self):
+        self.remote.pop("fiscalization_enabled")
+        with patch.dict(self.remote,{"fiscalization":{"provider":"yookassa"}}):
+            await self.post("/api/checkout",dict(op="connect",revision=0,**self.auth),409)
+        await self.start()
+        await self.post(self.base+"/invoice",self.intent|dict(external_receipt=True),409)
+        await self.post(self.base+"/invoice",self.intent)
+        await self.post("/api/checkout",dict(op="select",revision=2,provider="yk",auto_receipt=False,external_receipt=True))
+        self.state="succeeded"
+        self.due()
+        await yk.poll()
+        data=dict(op="send_yk",amount=finance.cents(self.total),link=receipts.url("manual123"),checked=True)
+        await self.post(self.base+"/receipt",data,409)
+        for i in range(3):
+            await receipts.process(self.bot)
+        self.assertEqual(len(self.charges),1)
+        self.assertIn("receipt123",self.bot.send_message.await_args.args[1])

@@ -403,8 +403,8 @@ async def configure(request):
     elif op == "disconnect":
         async with LOCK:
             with closing(database.get_connection()) as db:
-                if db.execute("SELECT 1 FROM checkout_settings WHERE provider='yk'").fetchone() or db.execute(
-                        "SELECT 1 FROM yk_invoice WHERE state IN ('creating','pending')").fetchone():
+                if db.execute("SELECT 1 FROM checkout_settings WHERE provider='yk' AND external_receipt=0").fetchone() or db.execute(
+                        "SELECT 1 FROM yk_invoice WHERE state IN ('creating','pending') AND external_receipt=0").fetchone():
                     raise web.HTTPConflict(text="Сначала переключи оплату с ЮKassa и дождись завершения открытых платежей.")
                 if db.execute("""SELECT 1 FROM fiscal_receipts WHERE yk_payment_id IS NOT NULL
                              AND state IN ('new','issuing','lookup')""").fetchone():

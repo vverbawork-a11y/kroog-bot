@@ -55,7 +55,7 @@ import receipts
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2027-01-01-127"
+RELEASE = "2027-01-01-128"
 REVIEW_BODY_LIMIT = 2000
 
 

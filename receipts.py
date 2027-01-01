@@ -22,6 +22,7 @@ import npd_client as npd
 import verification
 
 STATES = {
+    "external": "ЮKassa · прикрепи готовый чек",
     "sber": "Перевод на Сбер · проверь чек",
     "new": "Готовим чек",
     "auth": "Проверь подключение «Моего налога»",
@@ -57,7 +58,7 @@ def summary():
     import robopay
     with closing(database.get_connection()) as db:
         issues = db.execute("""SELECT f.ref, o.display_no, f.state FROM fiscal_receipts f
-                        JOIN live_orders o ON o.id=f.ref WHERE f.state IN ('auth','review','failed')
+                        JOIN live_orders o ON o.id=f.ref WHERE f.state IN ('auth','review','failed','external')
                         AND NOT o.cancelled AND o.personal_erased_at IS NULL ORDER BY f.paid LIMIT 20""")
         return dict(connected=npd.path().is_file(), rk=robopay.settings()[1],
                     problems=[dict(id=r[0],number=numbering.code(r[0]),note=STATES[r[2]]) for r in issues])
@@ -73,7 +74,7 @@ def name(number):
     return f"Изготовление виниловых пластинок по индивидуальному заказу {number}"
 
 
-def enqueue(db, row, source, *, sber=False, payment_id=None):
+def enqueue(db, row, source, *, sber=False, payment_id=None, external=False):
     # Caller has just set paid_at in the SAME write transaction.
     total = finance.cents(json.loads(row["details"]).get("total") or 0)
     if not total or row["paid_at"] is not None:
@@ -82,10 +83,11 @@ def enqueue(db, row, source, *, sber=False, payment_id=None):
     if source=="yk":
         if not payment_id or sber:
             raise ValueError("Missing YooKassa payment")
+        state="external" if external else ("new" if connected else "auth")
         db.execute("""INSERT INTO fiscal_receipts(ref,source,amount,paid,title,state,yk_payment_id)
                     SELECT id,'manual',?,paid_at,?,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
                     AND cancelled=0 AND personal_erased_at IS NULL""",
-                    (total,name(numbering.code(row["id"])),"new" if connected else "auth",payment_id,row["id"]))
+                    (total,name(numbering.code(row["id"])),state,payment_id,row["id"]))
         return
     if source == "manual" and not connected and not sber:
         return
@@ -310,8 +312,10 @@ def check_bank_link(db, job, data, *, queue=False):
     if data.get("checked") is not True:
         raise web.HTTPConflict(text="Сверь заказ, сумму и чек в «Моём налоге».")
     updated = db.execute("""UPDATE fiscal_receipts SET state='deliver',receipt=?,due=0,attempts=0
-                         WHERE ref=? AND source='manual' AND sber=1 AND state='sber' AND receipt IS NULL""",
-                         (rid,job["ref"])).rowcount
+                         WHERE ref=? AND source='manual' AND state=? AND receipt IS NULL AND
+                         ((sber=1 AND state='sber') OR (sber=0 AND yk_payment_id IS NOT NULL
+                         AND state IN ('external','review','auth')))""",
+                         (rid,job["ref"],job["state"])).rowcount
     if updated != 1:
         raise web.HTTPConflict(text="Проверь заказ и статус отправки чека.")
 
@@ -353,6 +357,9 @@ async def action(request):
             raise web.HTTPConflict(text="Проверь заказ и статус платежа.")
         if op=="send_sber" and job["sber"] and job["source"]=="manual" and job["state"]=="sber" and not job["receipt"]:
             check_bank_link(db, job, data, queue=True)
+            return web.json_response({"ok":True})
+        elif op=="send_yk" and job["yk_payment_id"] and job["state"] in ("external","review","auth") and not job["receipt"]:
+            check_bank_link(db,job,data,queue=True)
             return web.json_response({"ok":True})
         elif op=="resend" and job["receipt"] and job["state"] in ("sent","failed","provider"):
             target="deliver"

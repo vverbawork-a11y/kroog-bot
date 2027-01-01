@@ -62,6 +62,9 @@ def setup(db):
     db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS yk_one_order ON yk_invoice(ref)
                   WHERE state NOT IN ('canceled','rejected')""")
     db.execute("CREATE INDEX IF NOT EXISTS yk_poll ON yk_invoice(state,due)")
+    for table in ("checkout_settings","yk_invoice"):
+        if "external_receipt" not in {r[1] for r in db.execute(f"PRAGMA table_info({table})")}:
+            db.execute(f"ALTER TABLE {table} ADD COLUMN external_receipt INTEGER NOT NULL DEFAULT 0")
 
 
 def path():
@@ -134,7 +137,8 @@ async def check_store(auth):
     if (str(r.get("account_id"))!=auth[0] or r.get("test") is not False
             or r.get("status")!="enabled" or not r.get("payment_methods")):
         raise Problem("Нужен активный рабочий магазин ЮKassa с доступными способами оплаты.")
-    if r.get("fiscalization_enabled") is not False or r.get("fiscalization"):
+    # fiscalization_enabled is a deprecated, optional compatibility field.
+    if r.get("fiscalization_enabled",False) is not False or "fiscalization" in r:
         raise Problem("В ЮKassa включена фискализация. Перед подключением проверь, кто формирует чек.")
 
 
@@ -155,11 +159,15 @@ def selected(db):
     return setting or ("rk" if robopay.mode()=="live" else "off")
 
 
+def external(db):
+    return bool(db.execute("SELECT external_receipt FROM checkout_settings WHERE id=1").fetchone()[0])
+
+
 def ready(db):
     kind=selected(db)
     if kind=="rk":
         return robopay.mode()=="live"
-    return kind=="yk" and path().is_file() and npd.path().is_file()
+    return kind=="yk" and path().is_file() and (external(db) or npd.path().is_file())
 
 
 def status(db):
@@ -171,7 +179,7 @@ def status(db):
     issues=db.execute("""SELECT ref,problem FROM yk_invoice WHERE state='review'
         OR (state IN ('creating','pending') AND failures>=3)
         OR (state='paid' AND fee IS NULL) ORDER BY created DESC LIMIT 20""")
-    return dict(provider=selected(db),revision=revision,merchant=mid,npd=npd.path().is_file(),
+    return dict(provider=selected(db),revision=revision,merchant=mid,npd=npd.path().is_file(),external=external(db),
                 rk=robopay.mode()=="live",ready=ready(db),issues=[
                     dict(ref=r[0],number=numbering.code(r[0]),problem=r[1]) for r in issues])
 
@@ -194,10 +202,12 @@ async def configure(request):
                 auth=(data.get("merchant"),data.get("key"))
                 await check_store(auth)
             elif kind=="yk":
-                if data.get("auto_receipt") is not True:
-                    raise Problem("Подтверди выпуск чеков для физлиц через «Мой налог».")
+                manual=data.get("external_receipt") is True
+                if data.get("auto_receipt") is not (not manual):
+                    raise Problem("Подтверди один способ выдачи чека для физлица.")
                 await check_store(credentials())
-                await check_npd()
+                if not manual:
+                    await check_npd()
             elif kind=="rk":
                 if robopay.mode()!="live":
                     raise Problem(robopay.settings()[1])
@@ -215,6 +225,8 @@ async def configure(request):
                         raise Problem("Нельзя менять магазин при активных счетах или включённой ЮKassa.")
                     store(*auth)
                     kind=s["provider"]
+                elif kind=="yk":
+                    db.execute("UPDATE checkout_settings SET external_receipt=? WHERE id=1",(int(manual),))
                 db.execute("UPDATE checkout_settings SET provider=?,revision=revision+1 WHERE id=1",(kind,))
                 return web.json_response(status(db))
         except Problem as e:
@@ -249,14 +261,14 @@ def link(inv):
         return inv["url"]
 
 
-def blocked(row,details):
+def blocked(row,details,manual):
     if row["cancelled"] or row["paid_at"] is not None or row["completed_at"] or row["personal_erased_at"]:
         return "Заказ уже закрыт."
     if not details.get("reserved",True) or not details.get("total"):
         return "Для оплаты нужен резерв и положительная сумма."
     if not row["indefinite"] and (row["expires_at"] or 0)<=time.time()+120:
         return "Срок резерва истёк или заканчивается."
-    if not npd.path().is_file():
+    if not manual and not npd.path().is_file():
         return "Подключи «Мой налог» для автоматической выдачи чека."
     if not path().is_file():
         return "Подключи рабочий магазин ЮKassa."
@@ -272,11 +284,12 @@ def details_for(db,row,d,rk):
     inv=invoice(db,row["id"])
     provider="yk" if inv else "rk" if rk else selected(db)
     if provider=="yk":
-        reason=blocked(row,d) if not inv else {
+        manual=bool(inv["external_receipt"]) if inv else external(db)
+        reason=blocked(row,d,manual) if not inv else {
             "creating":"Уточняем создание платежа в ЮKassa.",
             "review":"Нужна сверка платежа в ЮKassa.",
             "paid":"Заказ оплачен."}.get(inv["state"])
-        return dict(provider="yk",rk_reason=reason,rk_enabled=True,rk_state=inv["state"] if inv else None,
+        return dict(provider="yk",external_receipt=manual,rk_reason=reason,rk_enabled=True,rk_state=inv["state"] if inv else None,
                     rk_sent=inv["notified"] if inv else None,rk_number=(inv["payment_id"] or "") if inv else None,
                     rk_url=link(inv),yk_pending=bool(inv and inv["state"] in PENDING),
                     yk_problem=inv["problem"] if inv else None)
@@ -393,7 +406,7 @@ def record(attempt,obj,*,is_get):
         if fee is not None:
             db.execute("UPDATE finance_orders SET fee=?,revision=revision+1 WHERE ref=?",(fee,inv["ref"]))
         finish("paid",None if fee is not None else "Проверь комиссию в отчёте ЮKassa.",fee)
-        receipts.enqueue(db,order,"yk",payment_id=pid)
+        receipts.enqueue(db,order,"yk",payment_id=pid,external=bool(inv["external_receipt"]))
 
 
 def failure(inv,message,final=False):
@@ -432,6 +445,7 @@ async def issue(request):
     ref=int(request.match_info["id"])
     with closing(database.get_connection()) as db:
         kind=selected(db)
+        manual=external(db)
         previous=invoice(db,ref)
         if previous:
             if link(previous):
@@ -442,20 +456,23 @@ async def issue(request):
     if kind=="rk":
         return await robopay.issue(request)
     if kind!="yk" or data.get("provider")!="yk" or data.get("retail") is not True:
-        raise web.HTTPConflict(text="Выбери ЮKassa и подтверди оплату физлицом с авточеком.")
+        raise web.HTTPConflict(text="Выбери ЮKassa и подтверди оплату физлицом.")
+    if data.get("external_receipt",False) is not manual:
+        raise web.HTTPConflict(text="Способ выдачи чека изменился. Обнови заказ и проверь его ещё раз.")
     try:
         auth=credentials()
         await check_store(auth)
-        await check_npd()
+        if not manual:
+            await check_npd()
         with closing(database.get_connection()) as db,db:
             db.execute("BEGIN IMMEDIATE")
-            if selected(db)!="yk" or credentials()!=auth:
+            if selected(db)!="yk" or credentials()!=auth or external(db)!=manual:
                 raise Problem("Настройки изменились. Обнови карточку.")
             order=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
             if not order:
                 raise web.HTTPNotFound()
             d=json.loads(order["details"])
-            reason=blocked(order,d)
+            reason=blocked(order,d,manual)
             if reason:
                 raise Problem(reason)
             amount=finance.cents(d["total"])
@@ -468,8 +485,8 @@ async def issue(request):
                 contact(d)
             nonce=uuid.uuid4().hex
             now=int(time.time())
-            db.execute("""INSERT INTO yk_invoice(attempt,ref,merchant,amount,created,state,due)
-                       VALUES(?,?,?,?,?,'creating',?)""",(nonce,ref,auth[0],amount,now,now+30))
+            db.execute("""INSERT INTO yk_invoice(attempt,ref,merchant,amount,created,state,due,external_receipt)
+                       VALUES(?,?,?,?,?,'creating',?,?)""",(nonce,ref,auth[0],amount,now,now+30,int(manual)))
             inv=invoice(db,ref)
         try:
             await reconcile(inv)
@@ -549,6 +566,8 @@ async def notify(bot):
         label={"paid":"Оплачено","canceled":"Платёж отменён","review":"Нужна сверка"}.get(
             alert["state"],"Нет подтверждения")
         msg=f'ЮKassa · {numbering.code(alert["ref"])} · {label} · {amount_text(alert["amount"])} ₽'
+        if alert["state"]=="paid" and alert["external_receipt"]:
+            msg+="\nРучной чек. Проверь доход в «Моём налоге» и сразу прикрепи ссылку на чек в заказе."
         if alert["problem"]:
             msg+="\n"+alert["problem"]
         await bot.send_message(config.ADMIN_ID,msg,parse_mode=None)

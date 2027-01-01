@@ -2099,25 +2099,28 @@ function renderNpdWait(){
 const checkoutNames={yk:"ЮKassa",rk:"Робокасса",off:"выключено"};
 let checkoutBusy=false;
 function checkoutOptions(){
-  const s=catalog.checkout,p=$("checkoutProvider").value;
+  const s=catalog.checkout,p=$("checkoutProvider").value,manual=$("checkoutReceipt").value==="external";
+  $("checkoutReceiptField").hidden=p!=="yk";
   $("checkoutConsent").hidden=p!=="yk";
   $("checkoutAck").required=p==="yk";
-  const hint=p==="yk"?(!s.merchant?"Сначала подключи рабочий магазин ЮKassa.":!s.npd?"Подключи «Мой налог» для выпуска чеков.":"При включении проверим магазин и доступ в ФНС."):
+  $("checkoutAckText").textContent=manual?"Сразу после каждой оплаты проверю доход в «Моём налоге», оформлю чек, если его ещё нет, и прикреплю ссылку в заказе.":"Подтверждаю выпуск чеков для физлиц через «Мой налог». Другие сервисы не регистрируют этот доход повторно.";
+  const hint=p==="yk"?(!s.merchant?"Сначала подключи рабочий магазин ЮKassa.":manual?"Оплату и комиссию запишем автоматически. За выпуск чека отвечаешь ты.":!s.npd?"Подключи «Мой налог» для авточеков. Если ФНС просит капчу, можно выбрать готовый чек вручную.":"При включении проверим магазин и доступ в ФНС."):
     p==="rk"&&!s.rk?"Робокасса недоступна. После активации проверь пароли и «Робочеки СМЗ» на сервере.":"";
   $("checkoutHint").textContent=hint;
   $("checkoutForm").querySelector("button").disabled=checkoutBusy||
-    (p==="yk"&&(!s.npd||!s.merchant))||(p==="rk"&&!s.rk);
+    (p==="yk"&&(!s.merchant||(!manual&&!s.npd)))||(p==="rk"&&!s.rk);
 }
 function drawCheckout(s){
   catalog.checkout=s;
   catalog.online_payment=s.ready;
-  $("checkoutCurrent").textContent="Новые счета · "+checkoutNames[s.provider]+(s.provider!=="off"&&!s.ready?" · требуется настройка":"");
+  $("checkoutCurrent").textContent="Новые счета · "+checkoutNames[s.provider]+(s.provider==="yk"?(s.external?" · чек вручную":" · авточек"):"")+(s.provider!=="off"&&!s.ready?" · требуется настройка":"");
   $("ykTitle").textContent=s.merchant?"ЮKassa · "+s.merchant+" · заменить ключ":"Подключить ЮKassa";
   $("ykConnect").open=!s.merchant;
   $("ykMerchant").value=s.merchant||"";
   $("checkoutProvider").value=s.provider;
+  $("checkoutReceipt").value=s.external?"external":"auto";
   $("checkoutAck").checked=false;
-  $("checkoutNpd").textContent=s.npd?"«Мой налог» подключён. Для ЮKassa «Круг» оформляет чек на всю сумму и отправляет его покупателю.":"Для ЮKassa подключи «Мой налог» в разделе чеков.";
+  $("checkoutNpd").textContent=s.npd?"«Мой налог» подключён. При выборе авточеков проверим вход в ФНС.":"Для авточеков подключи «Мой налог» в разделе чеков.";
   $("checkoutProblems").replaceChildren();
   for(const item of s.issues||[]){
     $("checkoutProblems").append(button(item.number+" · "+item.problem,()=>detail(item.ref).catch(e=>$("checkoutNote").textContent=e.message)));
@@ -2152,7 +2155,7 @@ $("checkoutTax").onclick=()=>{
   $("npdManager").open=true;
   $("npdManager").scrollIntoView();
 };
-$("checkoutProvider").onchange=()=>{$("checkoutAck").checked=false;checkoutOptions();};
+$("checkoutProvider").onchange=$("checkoutReceipt").onchange=()=>{$("checkoutAck").checked=false;checkoutOptions();};
 $("ykForm").onsubmit=e=>{
   e.preventDefault();
   const key=$("ykKey").value.trim();
@@ -2166,8 +2169,11 @@ $("ykForm").onsubmit=e=>{
 $("checkoutForm").onsubmit=e=>{
   e.preventDefault();
   const provider=$("checkoutProvider").value;
-  if(confirm("Новые счета · "+checkoutNames[provider]+". Сохранить выбор?"))
-    checkoutUpdate({op:"select",provider,auto_receipt:provider==="yk"&&$("checkoutAck").checked});
+  const yk=provider==="yk",manual=yk&&$("checkoutReceipt").value==="external";
+  if(yk&&!$("checkoutAck").checked)return;
+  const label=yk?(manual?" · чек оформляешь и прикрепляешь вручную":" · автоматический чек"):"";
+  if(confirm("Новые счета · "+checkoutNames[provider]+label+". Сохранить выбор?"))
+    checkoutUpdate({op:"select",provider,auto_receipt:yk&&!manual,external_receipt:manual});
 };
 $("checkoutProfile").onclick=()=>{$("checkoutReturn").hidden=true;$("profileNav").click();};
 $("checkoutClose").onclick=()=>{$("checkoutReturn").hidden=true;};
@@ -2294,7 +2300,7 @@ async function matchBankReceipt(o,preview=false){
   if(!bankReader())throw Error("Открой сайт в Chrome с расширением «Круг · Чеки».");
   const day=bankDate(o), amount=Math.round(o.total*100), id=crypto.randomUUID();
   const dialog=document.createElement("dialog");dialog.className="bank-match";
-  const heading=part(dialog,"h2",preview?"Проверка без отправки":"Перевод на Сбер");
+  const heading=part(dialog,"h2",preview?"Проверка без отправки":o.provider==="yk"&&o.paid?"ЮKassa · готовый чек":"Перевод на Сбер");
   heading.id="bankMatchTitle";dialog.setAttribute("aria-labelledby",heading.id);
   part(dialog,"p",orderTag(o)+" · "+money(o.total)+" · "+day);
   const note=part(dialog,"p","Ищем чек в «Моём налоге»…");note.setAttribute("role","status");
@@ -2352,7 +2358,7 @@ function bankReceipt(check,o){
     if(!confirm("Проверь, что это действующий чек по заказу "+orderCode(o.id)+" на "+money(o.total)+". Отправить его клиенту "+target+"?"))return;
     send.disabled=true;input.disabled=true;
     try{
-      await api("orders/"+o.id+"/receipt",{op:"send_sber",link,checked:true,amount:Math.round(o.total*100)});
+      await api("orders/"+o.id+"/receipt",{op:o.fiscal?.source==="yk"?"send_yk":"send_sber",link,checked:true,amount:Math.round(o.total*100)});
       await detail(o.id);
     }catch(e){status.textContent=e.message;input.disabled=send.disabled=false;}
   });
@@ -2374,6 +2380,7 @@ function fiscalPanel(root,o,count=0){
   const note=part(check,"p","");
   note.textContent=f?.sber?
     (f.link?"Перевод на Сбер. К заказу привязан готовый чек.":"Сверь авточек в Сбере или «Моём налоге». Чтобы отправить его клиенту через «Круг», вставь ссылку из «Моего налога». Новый чек здесь не создаётся."):
+    f?.source==="yk"&&o.external_receipt?(f.link?"ЮKassa · прикреплён готовый чек.":"Проверь доход в «Моём налоге». Если чека ещё нет, сразу выдай его физлицу на полную сумму заказа без вычета комиссии. Прикрепи ссылку ниже.") :
     f?.source==="yk"?"ЮKassa · чек для физлица через «Мой налог» на полную сумму заказа.":
     f?.source==="rk"||(o.provider!=="yk"&&o.rk_state==="paid")?
     "Чек создаёт Робокасса. Письмо направляется на адрес из платёжной формы. Повторно доход не регистрируем.":
@@ -2384,7 +2391,19 @@ function fiscalPanel(root,o,count=0){
   }
   const link=part(check,"a",f?.link?"Открыть чек ↗":"Открыть «Мой налог» ↗");
   link.href=f?.link||"https://lknpd.nalog.ru/";link.target="_blank";link.rel="noopener noreferrer";
-  if(bankReader()&&!f?.link&&(!f||f.state==="sber")&&!["paid","review"].includes(o.rk_state)){
+  if(f?.source==="yk"&&!f.link&&["external","auth","review"].includes(f.state)){
+    check.open=true;
+    if(f.state==="auth")part(check,"p","Проверь продажи в ФНС. Если чек уже есть, прикрепи ссылку вместо повторного выпуска.");
+    if(bankReader())check.append(button("Найти готовый чек и отправить",async()=>{
+      try{
+        const receipt=await matchBankReceipt(o);
+        if(!receipt||!check.isConnected)return;
+        await api("orders/"+o.id+"/receipt",{op:"send_yk",...receipt});
+        await detail(o.id);
+      }catch(e){note.textContent=e.message;}
+    }));
+    bankReceipt(check,o);
+  }else if(bankReader()&&!f?.link&&(!f||f.state==="sber")&&!["paid","review"].includes(o.rk_state)){
     const retry=!!f?.sber;
     const search=button(retry?"Найти чек и отправить":"Проверить чек без отправки",async()=>{
       if(search.disabled)return;
@@ -3061,7 +3080,7 @@ async function detail(id) {
     summary.append(button("Обновить статус платежа",()=>detail(id).catch(e=>alert(e.message))));
   }
   hint.textContent=reason||(o.rk_url?progress:"");
-  if(isYk&&!reason)hint.textContent+=o.yk_pending?" Статус проверяется автоматически.":" Для физлица. Чек через «Мой налог».";
+  if(isYk&&!reason)hint.textContent+=o.external_receipt?" Для физлица. Чек оформляешь и прикрепляешь вручную.":o.yk_pending?" Статус проверяется автоматически.":" Для физлица. Авточек через «Мой налог».";
   if(!isYk&&o.indefinite&&!reason)hint.textContent+=" Счёт действует до 24 часов. Бронь сохранится и после этого.";
   hint.hidden=issue.hidden||!hint.textContent;
   const made=$("markMade");
@@ -3111,9 +3130,10 @@ async function detail(id) {
     if(issue.disabled)return;
     if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
     const change=o.pickup&&o.pickup_payment==="cash"?"Покупатель выбрал наличные. Согласовали переход на онлайн-оплату?\n":"";
-    if(!confirm(change+(isYk?"ЮKassa · покупатель — физлицо. После оплаты «Круг» зарегистрирует доход в «Моём налоге» и отправит чек.\n":"")+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
+    const taxNote=o.external_receipt?"Чек оформляешь и прикрепляешь вручную сразу после оплаты.":"После оплаты «Круг» зарегистрирует доход в «Моём налоге» и отправит чек.";
+    if(!confirm(change+(isYk?"ЮKassa · покупатель — физлицо. "+taxNote+"\n":"")+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
     issue.disabled=manual.disabled=bank.disabled=true;
-    try{await api("orders/"+id+"/invoice",{total:o.total,provider:o.provider,retail:isYk});await detail(id);}
+    try{await api("orders/"+id+"/invoice",{total:o.total,provider:o.provider,retail:isYk,external_receipt:!!o.external_receipt});await detail(id);}
     catch(e){alert(e.message);await detail(id).catch(()=>{issue.disabled=false;});}
     finally{manual.disabled=bank.disabled=false;}
   };
