@@ -128,6 +128,8 @@ async def change_hold(request):
         row = db.execute("""SELECT * FROM live_orders WHERE id=? AND cancelled=0 AND paid_at IS NULL
             AND completed_at IS NULL AND personal_erased_at IS NULL AND deferred_at IS NULL AND (expires_at>? OR indefinite=1)""",
             (ref,now)).fetchone()
+        import yookassa_pay as yk
+        yk.guard(db,ref)
         inv = robopay.invoice(db,ref)
         if not row or not json.loads(row["details"]).get("reserved",True) or (inv and inv["state"]!="open"):
             db.commit()

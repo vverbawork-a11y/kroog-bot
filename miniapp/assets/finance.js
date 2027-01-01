@@ -43,8 +43,8 @@
     const headers=["Период","Оплачено, шт.","Пластинки","Скидка",...Object.values(columns)];
     const row=(p,g)=>[p,g.count,g.qty,decimal(g.discount),...Object.keys(columns).map(k=>decimal(g[k]))];
     const csv=[headers,...Object.keys(r.groups).sort().map(p=>row(p,r.groups[p])),row("Итого",r.total),[],
-      ["Заказ","Оплата","Тираж","Сумма","Скидка","Себестоимость","Комиссия","За доставку","Расход на доставку","Возврат","Дата возврата","НПД %","Прибыль за весь заказ"],
-      ...r.orders.map(o=>[o.number,o.paid,o.qty,...["sale","discount","cost","fee","shipping","freight","refund"].map(k=>decimal(o[k])),o.returned,o.rate,decimal(o.profit)]),
+      ["Заказ","Оплата","Тираж","Сумма","Скидка","Себестоимость","Комиссия","За доставку","Расход на доставку","Возврат","Дата возврата","НПД %","Прибыль за весь заказ","Способ оплаты","Платёж ЮKassa"],
+      ...r.orders.map(o=>[o.number,o.paid,o.qty,...["sale","discount","cost","fee","shipping","freight","refund"].map(k=>decimal(o[k])),o.returned,o.rate,decimal(o.profit),o.provider||"",o.payment_id||""]),
       [],["Дата","Категория","Расход"],...r.expenses.map(e=>[e.day,e.category,decimal(e.amount)])];
     const a=document.createElement("a");
     a.href=URL.createObjectURL(new Blob(["\uFEFF"+csv.map(l=>l.join(";")).join("\r\n")],{type:"text/csv;charset=utf-8"}));
@@ -91,7 +91,11 @@
     finally{if(data)busy=false;}
   }
   function order(o,r){
-    const box=folder(root,o.number+" · "+label(o.paid)+" · "+rub(o.sale)+(o.cancelled?" · отменён":""));
+    const box=folder(root,o.number+" · "+label(o.paid)+" · "+rub(o.sale)+(o.provider?" · "+o.provider:"")+(o.cancelled?" · отменён":""));
+    if(o.payment_id){
+      const line=node(box,"small","","Платёж "+o.payment_id+" · за вычетом комиссии "+rub(o.sale+o.shipping-o.fee));
+      line.style.overflowWrap="anywhere";
+    }
     line(box,"Тираж",o.qty+" шт.");
     line(box,"Скидка",rub(o.discount));
     line(box,"Прибыль за весь заказ",rub(o.profit));

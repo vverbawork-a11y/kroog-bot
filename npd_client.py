@@ -402,6 +402,13 @@ async def configure(request):
                 db.execute("DELETE FROM api_limits WHERE user_id=? AND bucket='npd-sms-valid'",(config.ADMIN_ID,))
     elif op == "disconnect":
         async with LOCK:
+            with closing(database.get_connection()) as db:
+                if db.execute("SELECT 1 FROM checkout_settings WHERE provider='yk'").fetchone() or db.execute(
+                        "SELECT 1 FROM yk_invoice WHERE state IN ('creating','pending')").fetchone():
+                    raise web.HTTPConflict(text="Сначала переключи оплату с ЮKassa и дождись завершения открытых платежей.")
+                if db.execute("""SELECT 1 FROM fiscal_receipts WHERE yk_payment_id IS NOT NULL
+                             AND state IN ('new','issuing','lookup')""").fetchone():
+                    raise web.HTTPConflict(text="Дождись завершения выпуска чеков ЮKassa.")
             _challenges.clear()
             path().unlink(missing_ok=True)
             receipts.pause()

@@ -1007,3 +1007,13 @@ header .support-open + #profileNav{margin-left:0}
 .bank-match p{margin:8px 0;font-size:15px;line-height:1.45}
 .bank-match img{display:block;width:auto;max-width:100%;margin:16px auto}
 .bank-match button{display:block;width:100%;white-space:normal;margin-top:12px;min-height:44px}
+
+#checkoutSettings,#checkoutReturn,#orderInfo{overflow-wrap:anywhere}
+#checkoutSettings form,#checkoutSettings form label:not([hidden]),#checkoutProblems:not(:empty){display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin-block:12px}
+#checkoutSettings :is(select,input:not([type=checkbox])){width:100%;min-width:0;font:inherit;font-size:16px}
+#checkoutSettings button,#checkoutReturn button{white-space:normal;overflow-wrap:anywhere}
+#checkoutSettings small{display:block;line-height:1.45}
+#checkoutSettings #checkoutConsent:not([hidden]){grid-template-columns:20px 1fr;align-items:start;line-height:1.4}
+#checkoutAck{width:18px;height:18px;margin:2px 0}
+#ykConnect{margin-block:14px}
+#checkoutReturn{background:#fffaf8;color:var(--kroog-burgundy);border-radius:20px;padding:20px;margin-block:12px}

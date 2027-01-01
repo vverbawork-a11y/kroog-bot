@@ -48,17 +48,18 @@ import aiohttp
 import numbering
 import finance
 import robopay
+import yookassa_pay as yk
 import npd_client
 import receipts
 
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2026-12-29-126"
+RELEASE = "2027-01-01-127"
 REVIEW_BODY_LIMIT = 2000
 
 
-CONSENT_VERSION = "2026-12-23-contact"
+CONSENT_VERSION = "2027-01-01-checkout"
 
 
 def require_consent(data):
@@ -170,6 +171,7 @@ def setup():
         numbering.assign_completed(db)
         finance.setup(db)
         robopay.setup(db)
+        yk.setup(db)
         reservations.install_holds(db)
         numbering.install_production(db)
         receipts.setup(db)
@@ -184,7 +186,9 @@ def expire_orders(db, now=None):
     """Caller owns BEGIN IMMEDIATE; stock/promo release is exactly once."""
     now = int(time.time()) if now is None else now
     rows = db.execute("SELECT * FROM live_orders "
-                      "WHERE cancelled=0 AND paid_at IS NULL AND expires_at <= ?", (now,)).fetchall()
+                      "WHERE cancelled=0 AND paid_at IS NULL AND expires_at <= ? "
+                      "AND NOT EXISTS (SELECT 1 FROM yk_invoice y WHERE y.ref=live_orders.id "
+                      "AND y.state IN ('creating','pending','review'))", (now,)).fetchall()
     for row in rows:
         reason = "expired" if json.loads(row["details"]).get("reserved",True) else "unreserved"
         reservations.close(db,row,reason,now)
@@ -462,7 +466,7 @@ async def api_security(request, handler):
                     else:
                         # Reading here enforces a small JSON/form limit even for chunked bodies.
                         limit = 8500000 if re.fullmatch(r"/api/reviews/[0-9]+", request.path) else artwork.MAX_PAYLOAD
-                        if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup", "/api/npd"):
+                        if request.path in ("/api/cdek/setup", "/api/delivery-balances", "/api/mail/setup", "/api/npd", "/api/checkout"):
                             limit = 4096
                         if request.path in ("/api/drafts/save","/api/drafts/remove"):
                             limit = 128*1024
@@ -529,12 +533,14 @@ async def catalog(request):
         linked = account_links.partner(db,user["id"]) is not None
         finance_access = finance.permitted(request,db)
         rk_test=False
+        online=yk.ready(db)
+        checkout=yk.status(db) if owner else None
         rk_mode,rk_status=robopay.settings()
         if owner and rk_mode=="test":
             last=db.execute("SELECT state FROM rk_invoice WHERE ref IS NULL AND retired_ref IS NULL ORDER BY deadline DESC LIMIT 1").fetchone()
             rk_test=last[0] if last else "ready"
     return web.json_response({
-        "online_payment":rk_mode=="live", "rk_status":rk_status if owner else None,
+        "online_payment":online, "checkout":checkout, "rk_status":rk_status if owner else None,
         "cdek_available":cdek_setup.path().is_file(), "postal_available":postal_checkout.connected(), "ozon_available":ozon_checkout.ready(), "rk_test":rk_test, "linked":linked, "shared":shared, "draft_space":drafts.space(request,user["id"]), "email_verified": "limit_owner" in request, "codes": codes, "finance": finance_access, "admin": owner, "channel": config.CHANNEL_URL,
         "contact": "@"+user["username"] if user.get("username") else "",
         "manager_url": manager_telegram_url(),
@@ -778,7 +784,7 @@ async def place(request):
                 if payment is not None:
                     if not pickup or payment not in ("online","cash"):
                         raise web.HTTPBadRequest(text="Проверьте способ оплаты самовывоза.")
-                    if payment=="online" and (robopay.mode()!="live" or not totals["reserved"] or not totals["total"]):
+                    if payment=="online" and (not yk.ready(db) or not totals["reserved"] or not totals["total"]):
                         raise web.HTTPConflict(text="Оплата по ссылке недоступна. Проверьте способ оплаты самовывоза.")
                 if pickup and any(data.get(k) for k in ("oz_quote","cdek_point","cdek_quote")):
                     raise web.HTTPBadRequest(text="Выберите один способ получения.")
@@ -965,6 +971,7 @@ async def cancel_test_orders(request):
         for row in rows:
             if row["cancelled"]:
                 continue
+            yk.guard(db,row["id"])
             ozon_checkout.guard(db,row)
             cdek_shipping.guard(db,row)
             reservations.restore(db,row)
@@ -1062,6 +1069,7 @@ async def withdraw(request):
         if row["paid_at"] is not None or row["deferred_at"] or row["completed_at"] is not None:
             raise web.HTTPConflict(text="Для отмены принятого в работу заказа напиши в мастерскую.")
         if not row["cancelled"]:
+            yk.guard(db,row["id"])
             reservations.close(db,row,"customer",int(time.time()))
     return web.json_response({"ok":True})
 
@@ -1090,6 +1098,7 @@ async def manager_order(request):
         if request.method == "POST" and not cancelled:
             if row["completed_at"] is not None:
                 raise web.HTTPConflict(text="Выполненный заказ нельзя вернуть в складской резерв.")
+            yk.guard(db,row["id"])
             ozon_checkout.guard(db,row)
             cdek_shipping.guard(db,row)
             reservations.restore(db,row)
@@ -1098,13 +1107,10 @@ async def manager_order(request):
             cancelled = True
         inv=robopay.invoice(db,row["id"])
         details=json.loads(row["details"])
-        reason=robopay.unavailable(row,details,inv)
-        return web.json_response(dict(details, id=row["id"], cancelled=cancelled, rk_reason=reason, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
+        billing=yk.details_for(db,row,details,inv)
+        return web.json_response(dict(details, id=row["id"], cancelled=cancelled, **billing, cs=cdek_shipping.view(db,row["id"],True), oz=ozon_checkout.view(db,row["id"],True), parcel=cdek.parcel(db,row),
                                       boxes=cdek.boxes(row["quantity"]),
                                       made=bool(row["made"]),deferred=bool(row["deferred_at"] and not row["paid_at"]),fiscal=receipts.view(db,row["id"]),npd_enabled=npd_client.path().is_file(),
-                                      rk_enabled=robopay.mode()=="live",rk_state=inv["state"] if inv else None,
-                                      rk_sent=inv["notified"] if inv else None,rk_number=inv["id"] if inv else None,
-                                      rk_url=robopay.link(inv) if not reason else None,
                                       stage=profiles.stage(db,row), pickup=bool(row["pickup"]), paid=bool(row["paid_at"]), paid_at=row["paid_at"],
                                       completed_no=row["completed_no"],indefinite=bool(row["indefinite"]), expires_at=row["expires_at"], cancel_reason=row["cancel_reason"],
                                       completed_at=row["completed_at"], personal_erased_at=row["personal_erased_at"],
@@ -1146,6 +1152,7 @@ async def defer_payment(request):
             raise web.HTTPConflict(text="Проверь бронь, сумму заказа и выбранный тариф доставки.")
         if row["deferred_at"]:
             return web.json_response({"ok":True})
+        yk.guard(db,ref)
         inv=robopay.invoice(db,ref)
         if inv and (inv["state"]!="open" or inv["deadline"]>time.time()):
             raise web.HTTPConflict(text="Дождись закрытия текущего счёта и проверь оплату в Робокассе.")
@@ -1161,12 +1168,12 @@ async def defer_payment(request):
     return web.json_response({"ok":True})
 
 
-def apply_payment(db,row):
+def apply_payment(db,row,*,paid_at=None):
     if row["paid_at"] is None:
         details = json.loads(row["details"])
         if not details.get("reserved",True):
             reservations.take(db,details["items"])
-        db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (int(time.time()), row["id"]))
+        db.execute("UPDATE shop_orders SET paid_at=? WHERE id=?", (paid_at or int(time.time()), row["id"]))
         finance.snapshot(db,row["id"])
         shipping = finance.delivery_fee(details)
         if shipping and not row["deferred_at"]:
@@ -1206,6 +1213,7 @@ async def mark_paid(request):
             db.commit()
             raise web.HTTPConflict(text="Заказ уже отменён. Оформите новый заказ перед оплатой.")
         inv=robopay.invoice(db,row["id"])
+        yk.guard(db,row["id"],include_paid=True)
         if inv and inv["state"]=="review":
             raise web.HTTPConflict(text="Сначала сверьте поступление в Робокассе.")
         if row["paid_at"] is None:
@@ -1253,6 +1261,7 @@ async def hide_order(request):
             raise web.HTTPConflict(text="Проверьте статус заказа и наличие спора.")
         ozon_checkout.guard(db,row)
         cdek_shipping.guard(db,row)
+        yk.guard(db,row["id"])
         db.execute("INSERT INTO hidden_orders VALUES(?,?)",(ref,int(time.time())))
         if not row["cancelled"] and data["restock"]:
             reservations.restore(db,row)
@@ -1649,7 +1658,10 @@ async def my_profile(request):
                 delivery=db.execute("SELECT fields IS NOT NULL FROM shop_delivery WHERE order_id=?",(o["id"],)).fetchone()
                 if delivery:
                     o["delivery_form"]="edit" if delivery[0] else "new"
-            url=robopay.link(robopay.invoice(db,o["id"]))
+            yinv=yk.invoice(db,o["id"])
+            url=yk.link(yinv) if yinv else robopay.link(robopay.invoice(db,o["id"]))
+            if yinv and not o["paid_at"]:
+                o["payment_pending"]=True
             if url and not o["paid_at"] and not o["cancelled_at"]:
                 o["payment_url"]=url
         return web.json_response(page)
@@ -1696,6 +1708,7 @@ async def set_pickup(request):
         if finance.delivery_fee(details) or details.get("carrier")=="pickup":
             raise web.HTTPConflict(text="Для изменения способа получения пересоздайте заказ с новым расчётом.")
         if bool(row["pickup"]) != pickup:
+            yk.guard(db,row["id"])
             cdek_shipping.guard(db,row)
             if profiles.stage(db,row) in ("sent","ready"):
                 raise web.HTTPConflict(text="Способ получения уже зафиксирован.")
@@ -2033,6 +2046,7 @@ def application(bot=None, *, website=None):
             app.cleanup_ctx.append(recovery.worker)
         if bot is not None:
             app.cleanup_ctx.append(receipts.worker)
+            app.cleanup_ctx.append(yk.worker)
     @lru_cache(maxsize=10)
     def packed(data):
         return gzip.compress(data, compresslevel=6, mtime=0)
@@ -2086,6 +2100,8 @@ def application(bot=None, *, website=None):
     app.router.add_get("/version.json", version)
 
     async def release(request):
+        with closing(database.get_connection()) as db:
+            online=yk.ready(db)
         status = {"enabled": False}
         status_path = os.getenv("KROOG_DEPLOY_STATUS")
         if status_path:
@@ -2096,7 +2112,7 @@ def application(bot=None, *, website=None):
                     "candidate_sha", "last_checked", "error") if key in saved}
             except (OSError, ValueError, TypeError):
                 status = {"enabled": True, "phase": "status_unavailable"}
-        return web.json_response({"release": RELEASE, "mail_ready":verification.mail_ready, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"backup_verified":recovery.healthy(),"online_payment":robopay.mode()=="live","pickup_directory":ozon_delivery.health(),
+        return web.json_response({"release": RELEASE, "mail_ready":verification.mail_ready, "postal_checkout":postal_checkout.connected(), "ozon_checkout":ozon_checkout.ready(),"backup_verified":recovery.healthy(),"online_payment":online,"pickup_directory":ozon_delivery.health(),
                                   "commit": status.get("current_sha", os.getenv("KROOG_COMMIT")),
                                   "autodeploy": status}, headers={
             "Cache-Control": "no-store, no-cache, must-revalidate",
@@ -2130,7 +2146,8 @@ def application(bot=None, *, website=None):
     app.router.add_post("/api/npd",npd_client.configure)
     app.router.add_post(r"/api/orders/{id:\d+}/receipt",receipts.action)
     app.router.add_post("/api/robokassa/test",robopay.issue)
-    app.router.add_post(r"/api/orders/{id:\d+}/invoice",robopay.issue)
+    app.router.add_post("/api/checkout",yk.configure)
+    app.router.add_post(r"/api/orders/{id:\d+}/invoice",yk.issue)
     if website and os.getenv("KROOG_COMMIT"):
         app.cleanup_ctx.append(cdek.worker)
         app.cleanup_ctx.append(cdek_shipping.monitor)

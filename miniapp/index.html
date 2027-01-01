@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2026-12-29-126">
+<meta name="kroog-release" content="2027-01-01-127">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=126">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=127">
 
 
 <script defer src="/assets/cdek.js?v=123"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=126"></script>
+<script defer src="/assets/shop.js?v=127"></script>
 <script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -63,6 +63,12 @@ window.kroogTimer=setTimeout(()=>{
 </div>
 <header><img src="/assets/kroog-logo.svg" width="88" alt="Круг"><button type="button" class="support-open">Поддержка</button><button id="profileNav" aria-label="Мой профиль"><img id="avatar" src="/assets/mascot-lilac.svg" alt=""></button><nav><button id="shopNav">Заказ</button><button id="aboutNav">О нас</button><button id="worksNav">Отзывы</button><button id="faqNav">FAQ</button><button id="stockNav" hidden>Склад</button></nav></header>
 <main>
+<aside id="checkoutReturn" hidden>
+<b>Возвращение из ЮKassa</b>
+<p>Статус появится в профиле после проверки платежа. Если заказ оформлен в Telegram, вернись в мини-приложение.</p>
+<button type="button" id="checkoutProfile">Мои заказы</button>
+<button type="button" id="checkoutClose">Закрыть</button>
+</aside>
 <button type="button" class="action" id="refreshShop" hidden>Обновить магазин</button>
 <section id="shop">
 <div id="sitePromo" hidden>
@@ -172,8 +178,8 @@ window.kroogTimer=setTimeout(()=>{
 <p class="checkout-note">После заказа менеджер свяжется с вами для согласования деталей и оплаты.</p>
 <p id="shippingNote" class="checkout-note">Изготовление и доставка оплачиваются вместе после согласования заказа.</p>
 <div class="consent-block">
-<p class="consent-links"><a href="/assets/consent.html#order">Условия согласия</a> <a href="/privacy">Политика</a> <a href="/offer">Оферта, доставка и возврат</a></p>
-<label class="consent-row"><input type="checkbox" id="orderConsent" value="2026-12-23-contact" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
+<p class="consent-links"><a href="/assets/consent.html?v=127#order">Условия согласия</a> <a href="/privacy">Политика</a> <a href="/offer">Оферта, доставка и возврат</a></p>
+<label class="consent-row"><input type="checkbox" id="orderConsent" value="2027-01-01-checkout" required aria-describedby="orderConsentError"><span>Даю согласие на обработку указанных данных</span></label>
 <p id="orderConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p>
 </div>
 <div class="orderDock">
@@ -192,7 +198,7 @@ window.kroogTimer=setTimeout(()=>{
   <p>Сейчас заготовок этого цвета нет. Когда цвет появится, мы отправим одно уведомление. Это не оплата и не бронь.</p>
   <form id="inquiryForm">
     <label class="contact">Telegram username для связи<input id="inquiryContact" required minlength="5" maxlength="33" placeholder="@username" autocomplete="off" autocapitalize="none" spellcheck="false" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
-<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2026-12-23-contact" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
+<div class="consent-block"><label class="consent-row"><input type="checkbox" id="inquiryConsent" value="2027-01-01-checkout" required aria-describedby="inquiryConsentError"><span>Даю согласие на обработку указанных данных</span></label><p class="consent-links"><a href="/assets/consent.html#inquiry">Условия согласия</a> <a href="/privacy">Политика</a></p><p id="inquiryConsentError" class="consent-error" role="alert" hidden>↑ Подтвердите согласие, чтобы продолжить.</p></div>
 <button type="submit" id="inquirySubmit" class="action">Узнать о поступлении</button>
   </form>
 </section>
@@ -518,6 +524,30 @@ window.kroogTimer=setTimeout(()=>{
 </form>
 </details>
 <details class="promo-manager" id="privacyManager" hidden><summary>Персональные данные</summary><p class="help">Автоматическая очистка и журнал действий. Выгрузка содержит технические идентификаторы; храните её в закрытом российском хранилище.</p><button type="button" id="privacyExport">Скачать журнал удаления</button><p class="help" id="privacyStatus" role="status"></p></details>
+<details id="checkoutSettings" class="promo-manager" hidden>
+<summary>Онлайн-оплата</summary>
+<p id="checkoutCurrent" role="status"></p>
+<small>Выбор действует для новых счетов. Уже отправленные ссылки остаются у прежнего оператора.</small>
+<div id="checkoutProblems"></div>
+<details id="ykConnect">
+<summary id="ykTitle">Подключить ЮKassa</summary>
+<form id="ykForm" autocomplete="off">
+<label>ShopID рабочего магазина<input id="ykMerchant" type="text" inputmode="numeric" pattern="[1-9][0-9]{0,17}" maxlength="18" required autocomplete="off"></label>
+<label>Секретный ключ ЮKassa<input id="ykKey" type="password" placeholder="live_…" autocomplete="new-password" maxlength="245" required spellcheck="false"></label>
+<small>В рабочем магазине открой «Интеграция → Ключи API». Ключ хранится на сервере в зашифрованном виде. Проверка не создаёт платёж.</small>
+<button type="submit" class="action">Проверить и сохранить</button>
+</form>
+</details>
+<p id="checkoutNpd" class="help"></p>
+<button type="button" id="checkoutTax">Открыть «Мой налог»</button>
+<form id="checkoutForm">
+<label>Для новых счетов<select id="checkoutProvider"><option value="yk">ЮKassa</option><option value="rk">Робокасса</option><option value="off">Выключить онлайн-оплату</option></select></label>
+<label id="checkoutConsent" hidden><input type="checkbox" id="checkoutAck">Подтверждаю выпуск чеков для физлиц через «Мой налог». Другие сервисы не регистрируют этот доход повторно.</label>
+<button type="submit" class="action">Применить</button>
+</form>
+<small id="checkoutHint"></small>
+<p id="checkoutNote" role="status" aria-live="polite"></p>
+</details>
 <details id="npdManager" class="promo-manager" hidden>
 <summary>Чеки · Мой налог</summary>
 <p><strong>Переводы на Сбер</strong></p>
@@ -527,11 +557,11 @@ window.kroogTimer=setTimeout(()=>{
 <p class="help">В Chrome с расширением «Круг · Чеки» войди в «Мой налог». После перевода нажми «Перевод на Сбер · найти чек». Сверь чек и подтверди оплату. «Круг» отправит его клиенту. Без расширения отметка платежа сама по себе чек не отправляет. Второй чек не создаётся.</p>
 <p><a href="https://www.sberbank.ru/ru/svoedelo/sms" target="_blank" rel="noopener noreferrer">Как подключить Сбер к «Моему налогу»</a></p>
 <p id="npdState" role="status">Проверяем настройки…</p>
-<p class="help" id="npdHelp" hidden>Для наличных и других оплат от физлиц без чека банка. После подтверждения суммы чек уйдёт на почту для заказа с сайта или в бот для заказа из Mini App.</p>
+<p class="help" id="npdHelp" hidden>Для ЮKassa и оплат от физлиц без чека банка. После подтверждения суммы чек уйдёт на почту для заказа с сайта или в бот для заказа из Mini App.</p>
 <div id="npdControls" hidden>
 <button id="npdCheck" type="button">Проверить вход без чека</button>
 <button id="npdAgain" type="button">Войти заново</button>
-<button id="npdOff" type="button">Отключить ручные авточеки</button>
+<button id="npdOff" type="button">Отключить «Мой налог»</button>
 </div>
 <form id="npdPhoneForm" autocomplete="off" hidden>
 <label>Телефон из «Моего налога»<input id="npdPhone" type="tel" placeholder="+7 900 000-00-00" maxlength="22" required autocomplete="off"></label>
@@ -555,7 +585,7 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details id="rkSettings" class="promo-manager" hidden><summary>Робокасса</summary>
 <p id="rkStatus" class="help"></p>
-<p class="help">Онлайн-платежи обрабатываются отдельно. Проверь в кабинете Робокассы раздел «Фискализация» → «Самозанятые ФНС». Подтверди доступ в «Моём налоге». Чек отправит Робокасса на почту из формы оплаты.</p>
+<p class="help">Для подключения Робокассы нужны рабочие пароли на сервере. Проверь в кабинете Робокассы раздел «Фискализация» → «Самозанятые ФНС». Подтверди доступ в «Моём налоге». Чек отправит Робокасса на почту из формы оплаты.</p>
 <a href="https://login.robokassa.ru/" target="_blank" rel="noopener noreferrer">Кабинет Робокассы</a>
 <button id="rkTest" hidden>Тест оплаты</button>
 </details>

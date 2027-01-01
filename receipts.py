@@ -1,4 +1,4 @@
-"""Durable receipts for retail orders. Only the manual path may POST income.
+"""Durable receipts for retail orders. Direct sales and YooKassa use the local NPD issuer.
 
 A committed 'issuing' marker precedes the tax request. A timeout or a crash
 beyond this boundary leads to read-only reconciliation, never another sale.
@@ -47,6 +47,10 @@ def setup(db):
     db.execute("CREATE INDEX IF NOT EXISTS fiscal_due ON fiscal_receipts(state,due)")
     if "sber" not in {r[1] for r in db.execute("PRAGMA table_info(fiscal_receipts)")}:
         db.execute("ALTER TABLE fiscal_receipts ADD COLUMN sber INTEGER NOT NULL DEFAULT 0")
+    # Keep the original CHECK constraint. "manual" denotes our own NPD issuer.
+    if "yk_payment_id" not in {r[1] for r in db.execute("PRAGMA table_info(fiscal_receipts)")}:
+        db.execute("ALTER TABLE fiscal_receipts ADD COLUMN yk_payment_id TEXT")
+    db.execute("CREATE UNIQUE INDEX IF NOT EXISTS fiscal_yk ON fiscal_receipts(yk_payment_id)")
 
 
 def summary():
@@ -69,12 +73,20 @@ def name(number):
     return f"Изготовление виниловых пластинок по индивидуальному заказу {number}"
 
 
-def enqueue(db, row, source, *, sber=False):
+def enqueue(db, row, source, *, sber=False, payment_id=None):
     # Caller has just set paid_at in the SAME write transaction.
     total = finance.cents(json.loads(row["details"]).get("total") or 0)
     if not total or row["paid_at"] is not None:
         return
     connected = npd.path().is_file()
+    if source=="yk":
+        if not payment_id or sber:
+            raise ValueError("Missing YooKassa payment")
+        db.execute("""INSERT INTO fiscal_receipts(ref,source,amount,paid,title,state,yk_payment_id)
+                    SELECT id,'manual',?,paid_at,?,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
+                    AND cancelled=0 AND personal_erased_at IS NULL""",
+                    (total,name(numbering.code(row["id"])),"new" if connected else "auth",payment_id,row["id"]))
+        return
     if source == "manual" and not connected and not sber:
         return
     # A card transfer can be recorded before a bank receipt is available.
@@ -97,7 +109,7 @@ def url(rid):
 def view(db, ref):
     r = db.execute("SELECT * FROM fiscal_receipts WHERE ref=?", (ref,)).fetchone()
     if r:
-        return dict(source=r["source"], sber=bool(r["sber"]), state=r["state"], note=STATES[r["state"]],
+        return dict(source="yk" if r["yk_payment_id"] else r["source"], sber=bool(r["sber"]), state=r["state"], note=STATES[r["state"]],
                     link=url(r["receipt"]), sent=r["sent"])
 
 
@@ -151,6 +163,11 @@ def eligible(db, job):
     if not row or finance.cents(json.loads(row["details"])["total"]) != job["amount"]:
         return None
     import robopay
+    if job["yk_payment_id"]:
+        if not db.execute("""SELECT 1 FROM yk_invoice WHERE ref=? AND payment_id=?
+                         AND state='paid' AND amount=?""",
+                         (job["ref"],job["yk_payment_id"],job["amount"])).fetchone():
+            return None
     inv = robopay.invoice(db,job["ref"])
     if (inv and inv["state"]=="review") or bool(inv and inv["state"]=="paid") != (job["source"]=="rk"):
         return None

@@ -181,8 +181,14 @@ def report(db, period):
     size = 7 if len(period)==4 else 10
     def bucket(d):
         return groups.setdefault(d[:size],totals())
-    for item in db.execute("""SELECT o.id,o.completed_no,o.paid_at,o.details,o.quantity,o.cancelled,f.*
+    for item in db.execute("""SELECT o.id,o.completed_no,o.paid_at,o.details,o.quantity,o.cancelled,f.*,
+                           CASE WHEN y.ref IS NOT NULL THEN 'ЮKassa' WHEN rk.ref IS NOT NULL THEN 'Робокасса'
+                           WHEN fr.sber THEN 'Сбер' ELSE '' END AS payment_provider,
+                           y.payment_id AS yk_payment_id, fr.state AS receipt_state
                            FROM live_orders o LEFT JOIN finance_orders f ON f.ref=o.id
+                           LEFT JOIN yk_invoice y ON y.ref=o.id AND y.state='paid'
+                           LEFT JOIN rk_invoice rk ON rk.ref=o.id AND rk.state='paid'
+                           LEFT JOIN fiscal_receipts fr ON fr.ref=o.id
                            WHERE o.paid_at IS NOT NULL ORDER BY o.paid_at DESC,o.id DESC"""):
         paid = local(item["paid_at"])
         returned = item["returned"] or ""
@@ -211,7 +217,8 @@ def report(db, period):
             b = bucket(returned)
             b["refund"] += refund
             b["tax"] -= correction
-        rows.append(dict(ref=item["id"],number=numbering.label(item),qty=item["quantity"],paid=paid,
+        rows.append(dict(provider=item["payment_provider"],payment_id=item["yk_payment_id"],
+                         receipt_state=item["receipt_state"],ref=item["id"],number=numbering.label(item),qty=item["quantity"],paid=paid,
                          cancelled=bool(item["cancelled"]),rate=rate,sale=sale,discount=discount,
                          actual=item["actual"],estimate=item["estimate"],cost=cost,shipping=shipping,
                          fee=fee,freight=freight,refund=refund,returned=returned,revision=item["revision"] or 0,

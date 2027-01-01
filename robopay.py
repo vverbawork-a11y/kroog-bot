@@ -126,7 +126,11 @@ async def issue(request):
         if test:
             inv=insert(db,None,10000,int(time.time())+3600)
         else:
+            import yookassa_pay as yk
             ref=int(request.match_info["id"])
+            yk.guard(db,ref,include_paid=True)
+            if yk.selected(db)!="rk" or data.get("provider","rk")!="rk":
+                raise web.HTTPConflict(text="Способ оплаты изменился. Обнови заказ.")
             o=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
             if not o:
                 raise web.HTTPNotFound(text="Заказ не найден.")
@@ -218,7 +222,8 @@ async def result(request):
             if inv["ref"]:
                 shop.expire_orders(db)
                 order=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
-                if current(order,inv) and invoice(db,inv["ref"])["id"]==inv["id"] and now<=inv["deadline"] and mode()=="live":
+                import yookassa_pay as yk
+                if not yk.invoice(db,inv["ref"]) and current(order,inv) and invoice(db,inv["ref"])["id"]==inv["id"] and now<=inv["deadline"] and mode()=="live":
                     shop.apply_payment(db,order)
                     receipts.enqueue(db,order,"rk")
                     state="paid"
