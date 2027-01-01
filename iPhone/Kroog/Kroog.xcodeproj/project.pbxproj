@@ -1,0 +1,253 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+};
+	objectVersion = 56;
+	objects = {
+	1D6814F8E6A9297698FFD50E = {
+	isa = PBXFileReference;
+	lastKnownFileType = "sourcecode.swift";
+	path = "KroogApp.swift";
+	sourceTree = "<group>";
+};
+	496359E7C86F7CF24B8F5AD4 = {
+	isa = PBXBuildFile;
+	fileRef = 1D6814F8E6A9297698FFD50E;
+};
+	08B1AC4518B765DFBD771ED4 = {
+	isa = PBXFileReference;
+	lastKnownFileType = "sourcecode.swift";
+	path = "Record.swift";
+	sourceTree = "<group>";
+};
+	7A5FCD3D34F8B8F4F738653D = {
+	isa = PBXBuildFile;
+	fileRef = 08B1AC4518B765DFBD771ED4;
+};
+	2305B92486FABAB788BEA3EB = {
+	isa = PBXFileReference;
+	lastKnownFileType = "sourcecode.swift";
+	path = "Vinyl.swift";
+	sourceTree = "<group>";
+};
+	B2DE7E1DF517A9F5A15D94DB = {
+	isa = PBXBuildFile;
+	fileRef = 2305B92486FABAB788BEA3EB;
+};
+	0603F6984A16E05FEE8A2AFA = {
+	isa = PBXFileReference;
+	lastKnownFileType = "sourcecode.swift";
+	path = "Tracks.swift";
+	sourceTree = "<group>";
+};
+	51D2A6AEDA1A84292209424A = {
+	isa = PBXBuildFile;
+	fileRef = 0603F6984A16E05FEE8A2AFA;
+};
+	C14FD182054A9718DE8BF427 = {
+	isa = PBXFileReference;
+	lastKnownFileType = "sourcecode.swift";
+	path = "Estimate.swift";
+	sourceTree = "<group>";
+};
+	7944C3BA211F58FB875D2216 = {
+	isa = PBXBuildFile;
+	fileRef = C14FD182054A9718DE8BF427;
+};
+	8E86428D3B68DCE8FA5D0ED8 = {
+	isa = PBXFileReference;
+	lastKnownFileType = "folder.assetcatalog";
+	path = "Assets.xcassets";
+	sourceTree = "<group>";
+};
+	F5750AC886D531207E4E9231 = {
+	isa = PBXBuildFile;
+	fileRef = 8E86428D3B68DCE8FA5D0ED8;
+};
+	94BD4A735A11A4123A296BD0 = {
+	isa = PBXFileReference;
+	lastKnownFileType = folder;
+	path = Media;
+	sourceTree = "<group>";
+};
+	E11E83BE000D281C7A214DFC = {
+	isa = PBXBuildFile;
+	fileRef = 94BD4A735A11A4123A296BD0;
+};
+	F35669C5925E3FC2148846AE = {
+	isa = PBXFileReference;
+	lastKnownFileType = "text.plist.xml";
+	path = "Info.plist";
+	sourceTree = "<group>";
+};
+	C315CCF34B4D7163C131190E = {
+	isa = PBXFileReference;
+	explicitFileType = "wrapper.application";
+	includeInIndex = 0;
+	path = "Kroog.app";
+	sourceTree = "BUILT_PRODUCTS_DIR";
+};
+	69DEBD3174D2DBC3C39169CD = {
+	isa = PBXGroup;
+	children = (1D6814F8E6A9297698FFD50E, 08B1AC4518B765DFBD771ED4, 2305B92486FABAB788BEA3EB, 0603F6984A16E05FEE8A2AFA, C14FD182054A9718DE8BF427, 8E86428D3B68DCE8FA5D0ED8, 94BD4A735A11A4123A296BD0, F35669C5925E3FC2148846AE, );
+	path = Kroog;
+	sourceTree = "<group>";
+};
+	160116BCAF7E0A7B5F5B90D5 = {
+	isa = PBXGroup;
+	children = (C315CCF34B4D7163C131190E, );
+	name = Products;
+	sourceTree = "<group>";
+};
+	E1F8ABC0128AC8275E5C7CF3 = {
+	isa = PBXGroup;
+	children = (69DEBD3174D2DBC3C39169CD, 160116BCAF7E0A7B5F5B90D5, );
+	sourceTree = "<group>";
+};
+	967B1644C3E4B4DB9974D6E1 = {
+	isa = PBXSourcesBuildPhase;
+	buildActionMask = 2147483647;
+	files = (496359E7C86F7CF24B8F5AD4, 7A5FCD3D34F8B8F4F738653D, B2DE7E1DF517A9F5A15D94DB, 51D2A6AEDA1A84292209424A, 7944C3BA211F58FB875D2216, );
+	runOnlyForDeploymentPostprocessing = 0;
+};
+	335CC5E995F0549A5ACE8D5A = {
+	isa = PBXFrameworksBuildPhase;
+	buildActionMask = 2147483647;
+	files = ();
+	runOnlyForDeploymentPostprocessing = 0;
+};
+	F36541BE7E41C03A9D05EE5D = {
+	isa = PBXResourcesBuildPhase;
+	buildActionMask = 2147483647;
+	files = (F5750AC886D531207E4E9231, E11E83BE000D281C7A214DFC, );
+	runOnlyForDeploymentPostprocessing = 0;
+};
+	9FE6599C91469C6AA7E1AAE5 = {
+	isa = XCBuildConfiguration;
+	buildSettings = {
+	ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+	CODE_SIGN_STYLE = Automatic;
+	CURRENT_PROJECT_VERSION = 1;
+	GENERATE_INFOPLIST_FILE = NO;
+	INFOPLIST_FILE = "Kroog/Info.plist";
+	MARKETING_VERSION = "0.1.0";
+	PRODUCT_BUNDLE_IDENTIFIER = "ru.kroogvinyl.iphone.preview.v129a7f43";
+	PRODUCT_NAME = "$(TARGET_NAME)";
+	SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+	SUPPORTS_MACCATALYST = NO;
+	SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+	SWIFT_VERSION = "5.0";
+	TARGETED_DEVICE_FAMILY = 1;
+	LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+};
+	name = Debug;
+};
+	71D5F2A55F1A23B59B62463A = {
+	isa = XCBuildConfiguration;
+	buildSettings = {
+	ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+	CODE_SIGN_STYLE = Automatic;
+	CURRENT_PROJECT_VERSION = 1;
+	GENERATE_INFOPLIST_FILE = NO;
+	INFOPLIST_FILE = "Kroog/Info.plist";
+	MARKETING_VERSION = "0.1.0";
+	PRODUCT_BUNDLE_IDENTIFIER = "ru.kroogvinyl.iphone.preview.v129a7f43";
+	PRODUCT_NAME = "$(TARGET_NAME)";
+	SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+	SUPPORTS_MACCATALYST = NO;
+	SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+	SWIFT_VERSION = "5.0";
+	TARGETED_DEVICE_FAMILY = 1;
+	LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", );
+};
+	name = Release;
+};
+	12A3FB730873C3C757EAC03F = {
+	isa = XCConfigurationList;
+	buildConfigurations = (9FE6599C91469C6AA7E1AAE5, 71D5F2A55F1A23B59B62463A, );
+	defaultConfigurationIsVisible = 0;
+	defaultConfigurationName = Release;
+};
+	7A9EDF130D78C41B85EA7B4B = {
+	isa = PBXNativeTarget;
+	buildConfigurationList = 12A3FB730873C3C757EAC03F;
+	buildPhases = (967B1644C3E4B4DB9974D6E1, 335CC5E995F0549A5ACE8D5A, F36541BE7E41C03A9D05EE5D, );
+	buildRules = ();
+	dependencies = ();
+	name = Kroog;
+	productName = Kroog;
+	productReference = C315CCF34B4D7163C131190E;
+	productType = "com.apple.product-type.application";
+};
+	21AADF60CDF68145E9F7D2AA = {
+	isa = XCBuildConfiguration;
+	buildSettings = {
+	ALWAYS_SEARCH_USER_PATHS = NO;
+	CLANG_ENABLE_MODULES = YES;
+	CLANG_ENABLE_OBJC_ARC = YES;
+	SDKROOT = iphoneos;
+	IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+	ENABLE_USER_SCRIPT_SANDBOXING = YES;
+	ENABLE_STRICT_OBJC_MSGSEND = YES;
+	GCC_C_LANGUAGE_STANDARD = gnu17;
+	DEBUG_INFORMATION_FORMAT = dwarf;
+	ONLY_ACTIVE_ARCH = YES;
+	SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+	SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+	GCC_OPTIMIZATION_LEVEL = 0;
+	ENABLE_TESTABILITY = YES;
+};
+	name = Debug;
+};
+	301C5E505AC847B78B9A759B = {
+	isa = XCBuildConfiguration;
+	buildSettings = {
+	ALWAYS_SEARCH_USER_PATHS = NO;
+	CLANG_ENABLE_MODULES = YES;
+	CLANG_ENABLE_OBJC_ARC = YES;
+	SDKROOT = iphoneos;
+	IPHONEOS_DEPLOYMENT_TARGET = "17.0";
+	ENABLE_USER_SCRIPT_SANDBOXING = YES;
+	ENABLE_STRICT_OBJC_MSGSEND = YES;
+	GCC_C_LANGUAGE_STANDARD = gnu17;
+	DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+	SWIFT_COMPILATION_MODE = wholemodule;
+	SWIFT_OPTIMIZATION_LEVEL = "-O";
+	VALIDATE_PRODUCT = YES;
+};
+	name = Release;
+};
+	5A95FC95D174E744D4E02469 = {
+	isa = XCConfigurationList;
+	buildConfigurations = (21AADF60CDF68145E9F7D2AA, 301C5E505AC847B78B9A759B, );
+	defaultConfigurationIsVisible = 0;
+	defaultConfigurationName = Release;
+};
+	69DFED8C96BB573F2CFC8831 = {
+	isa = PBXProject;
+	attributes = {
+	BuildIndependentTargetsInParallel = YES;
+	LastSwiftUpdateCheck = 1600;
+	LastUpgradeCheck = 1600;
+	TargetAttributes = {
+	7A9EDF130D78C41B85EA7B4B = {
+	CreatedOnToolsVersion = "16.0";
+	ProvisioningStyle = Automatic;
+};
+};
+};
+	buildConfigurationList = 5A95FC95D174E744D4E02469;
+	compatibilityVersion = "Xcode 14.0";
+	developmentRegion = ru;
+	hasScannedForEncodings = 0;
+	knownRegions = (ru, Base, );
+	mainGroup = E1F8ABC0128AC8275E5C7CF3;
+	productRefGroup = 160116BCAF7E0A7B5F5B90D5;
+	projectDirPath = "";
+	projectRoot = "";
+	targets = (7A9EDF130D78C41B85EA7B4B, );
+};
+};
+	rootObject = 69DFED8C96BB573F2CFC8831;
+}

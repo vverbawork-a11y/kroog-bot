@@ -1,0 +1,26 @@
+name: Kroog iPhone preview
+on:
+  push:
+    branches: [ios/iphone-preview]
+    paths:
+      - "iPhone/Kroog/**"
+      - ".github/workflows/kroog-ios.yml"
+permissions:
+  contents: read
+jobs:
+  build:
+    name: iPhone and simulator
+    runs-on: macos-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: iPhone/Kroog
+      - run: bash iPhone/Kroog/verify.sh --screenshots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: KroogPreview
+          path: iPhone/Kroog/shots/*.png
+          if-no-files-found: error
+          retention-days: 2
