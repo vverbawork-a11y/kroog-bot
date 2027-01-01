@@ -93,7 +93,7 @@ def reason_text(error, *, verify=False):
         "redirect":"ФНС перенаправила запрос. Проверь доступ в официальном кабинете.",
         "format":"ФНС вернула неожиданный ответ. Подтвердить запрос не удалось.",
         "denied":"ФНС отклонила запрос на вход. Проверь доступ в официальном кабинете.",
-        "captcha":"Для входа по СМС нужна капча ФНС. На авточеки Сбера это не влияет.",
+        "captcha":"Для входа по СМС нужна капча ФНС. Выбери «Настроить авточеки на компьютере» выше. На авточеки Сбера это не влияет.",
         "inactive":"ФНС не подтвердила активный статус плательщика НПД.",
         "device":"ФНС не приняла сведения об устройстве. Повторять запрос с тем же номером не нужно.",
         "config":"Не удалось получить условия входа от ФНС.",
@@ -403,8 +403,8 @@ async def configure(request):
     elif op == "disconnect":
         async with LOCK:
             with closing(database.get_connection()) as db:
-                if db.execute("SELECT 1 FROM checkout_settings WHERE provider='yk' AND external_receipt=0").fetchone() or db.execute(
-                        "SELECT 1 FROM yk_invoice WHERE state IN ('creating','pending') AND external_receipt=0").fetchone():
+                if db.execute("SELECT 1 FROM checkout_settings WHERE provider='yk' AND external_receipt=0 AND via_browser=0").fetchone() or db.execute(
+                        "SELECT 1 FROM yk_invoice WHERE state IN ('creating','pending') AND external_receipt=0 AND via_browser=0").fetchone():
                     raise web.HTTPConflict(text="Сначала переключи оплату с ЮKassa и дождись завершения открытых платежей.")
                 if db.execute("""SELECT 1 FROM fiscal_receipts WHERE yk_payment_id IS NOT NULL
                              AND state IN ('new','issuing','lookup')""").fetchone():

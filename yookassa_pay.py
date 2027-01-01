@@ -29,6 +29,7 @@ import npd_client as npd
 import numbering
 import profiles
 import receipts
+import receipt_device as device
 import robopay
 import verification
 
@@ -140,6 +141,7 @@ async def check_store(auth):
     # fiscalization_enabled is a deprecated, optional compatibility field.
     if r.get("fiscalization_enabled",False) is not False or "fiscalization" in r:
         raise Problem("В ЮKassa включена фискализация. Перед подключением проверь, кто формирует чек.")
+    return "sberbank" in r["payment_methods"]
 
 
 async def check_npd():
@@ -152,6 +154,10 @@ async def check_npd():
                 raise npd.Reconnect()
         except (npd.Unavailable, OSError, KeyError, TypeError):
             raise Problem("Проверь вход в «Мой налог» для авточеков мастерской.") from None
+
+
+def browser(db):
+    return bool(db.execute("SELECT via_browser FROM checkout_settings WHERE id=1").fetchone()[0])
 
 
 def selected(db):
@@ -167,7 +173,8 @@ def ready(db):
     kind=selected(db)
     if kind=="rk":
         return robopay.mode()=="live"
-    return kind=="yk" and path().is_file() and (external(db) or npd.path().is_file())
+    return kind=="yk" and path().is_file() and (
+        device.state(db)["ready"] if browser(db) else external(db) or npd.path().is_file())
 
 
 def status(db):
@@ -180,6 +187,7 @@ def status(db):
         OR (state IN ('creating','pending') AND failures>=3)
         OR (state='paid' AND fee IS NULL) ORDER BY created DESC LIMIT 20""")
     return dict(provider=selected(db),revision=revision,merchant=mid,npd=npd.path().is_file(),external=external(db),
+                browser=browser(db),device=device.state(db),
                 rk=robopay.mode()=="live",ready=ready(db),issues=[
                     dict(ref=r[0],number=numbering.code(r[0]),problem=r[1]) for r in issues])
 
@@ -192,21 +200,30 @@ async def configure(request):
     if op=="status":
         with closing(database.get_connection()) as db:
             return web.json_response(status(db))
-    if op not in ("connect","select") or type(data.get("revision")) is not int:
+    if op not in ("connect","select","pair_browser","forget_browser") or type(data.get("revision")) is not int:
         raise web.HTTPBadRequest()
     shop.limit_requests(config.ADMIN_ID,"checkout-settings",12)
     kind=data.get("provider")
     async with LOCK:
         try:
+            if op in ("pair_browser","forget_browser"):
+                with closing(database.get_connection()) as db,db:
+                    db.execute("BEGIN IMMEDIATE")
+                    if data["revision"]!=status(db)["revision"]:
+                        raise Problem("Обнови настройки.")
+                    extra=device.owner(db,op)
+                    db.execute("UPDATE checkout_settings SET revision=revision+1")
+                    return web.json_response(status(db)|extra,headers={"Cache-Control":"private, no-store"})
             if op=="connect":
                 auth=(data.get("merchant"),data.get("key"))
-                await check_store(auth)
+                has_sber=await check_store(auth)
             elif kind=="yk":
                 manual=data.get("external_receipt") is True
-                if data.get("auto_receipt") is not (not manual):
+                via=data.get("browser_receipt") is True
+                if (manual and via) or data.get("auto_receipt") is not (not manual):
                     raise Problem("Подтверди один способ выдачи чека для физлица.")
-                await check_store(credentials())
-                if not manual:
+                has_sber=await check_store(credentials())
+                if not (manual or via):
                     await check_npd()
             elif kind=="rk":
                 if robopay.mode()!="live":
@@ -226,7 +243,12 @@ async def configure(request):
                     store(*auth)
                     kind=s["provider"]
                 elif kind=="yk":
-                    db.execute("UPDATE checkout_settings SET external_receipt=? WHERE id=1",(int(manual),))
+                    if via and not device.state(db)["ready"]:
+                        raise Problem("Открой программу «КРУГ · Авточеки» и войди в «Мой налог».")
+                    db.execute("UPDATE checkout_settings SET external_receipt=?,via_browser=? WHERE id=1",
+                               (int(manual),int(via)))
+                if op=="connect" or kind=="yk":
+                    db.execute("UPDATE checkout_settings SET has_sberpay=?",(int(has_sber),))
                 db.execute("UPDATE checkout_settings SET provider=?,revision=revision+1 WHERE id=1",(kind,))
                 return web.json_response(status(db))
         except Problem as e:
@@ -261,14 +283,16 @@ def link(inv):
         return inv["url"]
 
 
-def blocked(row,details,manual):
+def blocked(row,details,manual,via=False,online=False):
     if row["cancelled"] or row["paid_at"] is not None or row["completed_at"] or row["personal_erased_at"]:
         return "Заказ уже закрыт."
     if not details.get("reserved",True) or not details.get("total"):
         return "Для оплаты нужен резерв и положительная сумма."
     if not row["indefinite"] and (row["expires_at"] or 0)<=time.time()+120:
         return "Срок резерва истёк или заканчивается."
-    if not manual and not npd.path().is_file():
+    if via and not online:
+        return "Для авточека нужна запущенная программа с открытым кабинетом ФНС."
+    if not (manual or via) and not npd.path().is_file():
         return "Подключи «Мой налог» для автоматической выдачи чека."
     if not path().is_file():
         return "Подключи рабочий магазин ЮKassa."
@@ -285,11 +309,13 @@ def details_for(db,row,d,rk):
     provider="yk" if inv else "rk" if rk else selected(db)
     if provider=="yk":
         manual=bool(inv["external_receipt"]) if inv else external(db)
-        reason=blocked(row,d,manual) if not inv else {
+        via=bool(inv["via_browser"]) if inv else browser(db)
+        sber=bool(inv["sberpay"]) if inv else bool(db.execute("SELECT has_sberpay FROM checkout_settings").fetchone()[0])
+        reason=blocked(row,d,manual,via,device.state(db)["ready"]) if not inv else {
             "creating":"Уточняем создание платежа в ЮKassa.",
             "review":"Нужна сверка платежа в ЮKassa.",
             "paid":"Заказ оплачен."}.get(inv["state"])
-        return dict(provider="yk",external_receipt=manual,rk_reason=reason,rk_enabled=True,rk_state=inv["state"] if inv else None,
+        return dict(provider="yk",external_receipt=manual,browser_receipt=via,sberpay=sber,rk_reason=reason,rk_enabled=True,rk_state=inv["state"] if inv else None,
                     rk_sent=inv["notified"] if inv else None,rk_number=(inv["payment_id"] or "") if inv else None,
                     rk_url=link(inv),yk_pending=bool(inv and inv["state"] in PENDING),
                     yk_problem=inv["problem"] if inv else None)
@@ -308,10 +334,13 @@ def amount_text(cents):
 
 
 def payload(inv):
-    return dict(amount=dict(value=amount_text(inv["amount"]),currency="RUB"),capture=True,
+    body=dict(amount=dict(value=amount_text(inv["amount"]),currency="RUB"),capture=True,
                 confirmation=dict(type="redirect",return_url=RETURN),
                 description="КРУГ · заказ "+numbering.code(inv["ref"]),
                 metadata=dict(kroog_order=str(inv["ref"]),kroog_attempt=inv["attempt"]))
+    if inv["sberpay"]:
+        body["payment_method_data"]={"type":"sberbank"}
+    return body
 
 
 def verified(inv,obj):
@@ -390,6 +419,8 @@ def record(attempt,obj,*,is_get):
         order=db.execute("SELECT * FROM live_orders WHERE id=?",(inv["ref"],)).fetchone()
         if (status!="succeeded" or obj.get("paid") is not True or not paid
                 or not inv["created"]-300<=paid<=now+300 or refund!={"value":"0.00","currency":"RUB"}
+                or (inv["sberpay"] and (not isinstance(obj.get("payment_method"),dict) or
+                                        obj["payment_method"].get("type")!="sberbank"))
                 or not order or order["paid_at"] is not None or order["cancelled"]
                 or order["completed_at"] or order["personal_erased_at"]
                 or robopay.invoice(db,inv["ref"])
@@ -406,7 +437,7 @@ def record(attempt,obj,*,is_get):
         if fee is not None:
             db.execute("UPDATE finance_orders SET fee=?,revision=revision+1 WHERE ref=?",(fee,inv["ref"]))
         finish("paid",None if fee is not None else "Проверь комиссию в отчёте ЮKassa.",fee)
-        receipts.enqueue(db,order,"yk",payment_id=pid,external=bool(inv["external_receipt"]))
+        receipts.enqueue(db,order,"yk",payment_id=pid,external=bool(inv["external_receipt"]),browser=bool(inv["via_browser"]))
 
 
 def failure(inv,message,final=False):
@@ -446,6 +477,7 @@ async def issue(request):
     with closing(database.get_connection()) as db:
         kind=selected(db)
         manual=external(db)
+        via=browser(db)
         previous=invoice(db,ref)
         if previous:
             if link(previous):
@@ -457,22 +489,25 @@ async def issue(request):
         return await robopay.issue(request)
     if kind!="yk" or data.get("provider")!="yk" or data.get("retail") is not True:
         raise web.HTTPConflict(text="Выбери ЮKassa и подтверди оплату физлицом.")
-    if data.get("external_receipt",False) is not manual:
+    sber=data.get("sberpay") is True
+    if data.get("external_receipt",False) is not manual or data.get("browser_receipt",False) is not via:
         raise web.HTTPConflict(text="Способ выдачи чека изменился. Обнови заказ и проверь его ещё раз.")
     try:
         auth=credentials()
-        await check_store(auth)
-        if not manual:
+        has_sber=await check_store(auth)
+        if sber and not has_sber:
+            raise Problem("Магазин пока не подтвердил SberPay.")
+        if not (manual or via):
             await check_npd()
         with closing(database.get_connection()) as db,db:
             db.execute("BEGIN IMMEDIATE")
-            if selected(db)!="yk" or credentials()!=auth or external(db)!=manual:
+            if selected(db)!="yk" or credentials()!=auth or external(db)!=manual or browser(db)!=via:
                 raise Problem("Настройки изменились. Обнови карточку.")
             order=db.execute("SELECT * FROM live_orders WHERE id=?",(ref,)).fetchone()
             if not order:
                 raise web.HTTPNotFound()
             d=json.loads(order["details"])
-            reason=blocked(order,d,manual)
+            reason=blocked(order,d,manual,via,device.state(db)["ready"])
             if reason:
                 raise Problem(reason)
             amount=finance.cents(d["total"])
@@ -485,8 +520,8 @@ async def issue(request):
                 contact(d)
             nonce=uuid.uuid4().hex
             now=int(time.time())
-            db.execute("""INSERT INTO yk_invoice(attempt,ref,merchant,amount,created,state,due,external_receipt)
-                       VALUES(?,?,?,?,?,'creating',?,?)""",(nonce,ref,auth[0],amount,now,now+30,int(manual)))
+            db.execute("""INSERT INTO yk_invoice(attempt,ref,merchant,amount,created,state,due,external_receipt,via_browser,sberpay)
+                       VALUES(?,?,?,?,?,'creating',?,?,?,?)""",(nonce,ref,auth[0],amount,now,now+30,int(manual),int(via),int(sber)))
             inv=invoice(db,ref)
         try:
             await reconcile(inv)
@@ -526,6 +561,12 @@ async def poll():
 async def notify(bot):
     now=int(time.time())
     with closing(database.get_connection()) as db,db:
+        device.maintenance(db,now)
+        warn=False
+        if ((selected(db)=="yk" and browser(db)) or db.execute("""SELECT 1 FROM yk_invoice
+                WHERE via_browser=1 AND state IN ('creating','pending')""").fetchone()):
+            if not device.state(db)["ready"]:
+                warn=db.execute("UPDATE receipt_device SET warned=? WHERE warned<?",(now,now-3600)).rowcount
         alert=db.execute("""SELECT * FROM yk_invoice WHERE alerted=0 AND alert_due<=?
              AND (state IN ('paid','review','canceled') OR (state IN ('creating','pending') AND failures>=3))
              ORDER BY created LIMIT 1""",(now,)).fetchone()
@@ -547,13 +588,21 @@ async def notify(bot):
             AND y.receipt_alert!=f.state AND y.receipt_due<=? LIMIT 1""",(now,)).fetchone()
         if issue:
             db.execute("UPDATE yk_invoice SET receipt_due=? WHERE attempt=?",(now+180,issue["attempt"]))
+    if warn:
+        try:
+            await bot.send_message(config.ADMIN_ID,"Авточеки · проверь программу и вход в «Мой налог». Новые ссылки с чеками через браузер приостановлены. По уже отправленным ссылкам возможна оплата. Проверь чеки.",parse_mode=None)
+        except Exception as e:
+            logging.warning("Receipt browser alert (%s)",type(e).__name__)
+            with closing(database.get_connection()) as db,db:
+                db.execute("UPDATE receipt_device SET warned=? WHERE warned=?",(now-3420,now))
     if issue:
         msg=f'ЮKassa · {numbering.code(issue["ref"])} · {receipts.STATES[issue["state"]]}. Проверь чек в заказе.'
         await bot.send_message(config.ADMIN_ID,msg,parse_mode=None)
         with closing(database.get_connection()) as db,db:
             db.execute("UPDATE yk_invoice SET receipt_alert=? WHERE attempt=?",(issue["state"],issue["attempt"]))
     if inv:
-        msg=f'КРУГ · заказ {numbering.code(inv["ref"])}\nОплатить {amount_text(inv["amount"])} ₽ через ЮKassa\n{link(inv)}'
+        service="SberPay через ЮKassa" if inv["sberpay"] else "ЮKassa"
+        msg=f'КРУГ · заказ {numbering.code(inv["ref"])}\nОплатить {amount_text(inv["amount"])} ₽ через {service}\n{link(inv)}'
         if order["user_id"]>0:
             await bot.send_message(order["user_id"],msg,parse_mode=None,disable_web_page_preview=True)
         else:

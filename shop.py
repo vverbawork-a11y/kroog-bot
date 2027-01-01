@@ -55,7 +55,7 @@ import receipts
 ROOT = Path(__file__).resolve().parent
 APP = ROOT / "miniapp"
 PHOTOS = ROOT / "photos"
-RELEASE = "2027-01-01-128"
+RELEASE = "2027-01-02-129"
 REVIEW_BODY_LIMIT = 2000
 
 
@@ -175,6 +175,8 @@ def setup():
         reservations.install_holds(db)
         numbering.install_production(db)
         receipts.setup(db)
+        import receipt_device
+        receipt_device.setup(db)
         cdek.setup(db)
         cdek_shipping.setup(db)
         db.execute("""DELETE FROM reviews WHERE state='invited' AND order_id IN (

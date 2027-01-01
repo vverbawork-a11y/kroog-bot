@@ -182,7 +182,7 @@ def report(db, period):
     def bucket(d):
         return groups.setdefault(d[:size],totals())
     for item in db.execute("""SELECT o.id,o.completed_no,o.paid_at,o.details,o.quantity,o.cancelled,f.*,
-                           CASE WHEN y.ref IS NOT NULL THEN 'ЮKassa' WHEN rk.ref IS NOT NULL THEN 'Робокасса'
+                           CASE WHEN y.sberpay=1 THEN 'SberPay · ЮKassa' WHEN y.ref IS NOT NULL THEN 'ЮKassa' WHEN rk.ref IS NOT NULL THEN 'Робокасса'
                            WHEN fr.sber THEN 'Сбер' ELSE '' END AS payment_provider,
                            y.payment_id AS yk_payment_id, fr.state AS receipt_state
                            FROM live_orders o LEFT JOIN finance_orders f ON f.ref=o.id

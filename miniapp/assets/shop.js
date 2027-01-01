@@ -48,10 +48,10 @@ function display(panel) {
   delete $("receipt").dataset.manager;
   $("otherActions").open=false;$("otherActions").hidden=true;$("parcelEditor").open=false;
   if(panel!=="shop")orderGuide.stop();
-  if(panel!=="inventory"){$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
+  if(panel!=="inventory"){$("checkoutSettings").open=false;clearDeviceCode();$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("fundingSettings").open=false;resetSeller();}
   picker?.close();picker=null;$("parcelEditor").hidden=true;
   $("markMade").hidden=$("deferPayment").hidden=$("changeHold").hidden=true;
-  $("manualHint").hidden=$("rkHint").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("sberPaid").hidden=$("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
+  $("manualHint").hidden=$("rkHint").hidden=$("ykSberPay").hidden=$("rkIssue").hidden=true;$("removeOrder").hidden=true; $("sberPaid").hidden=$("markPaid").hidden=true; $("orderActions").hidden=true; $("privacyActions").hidden=true; $("privacyActions").open=false; $("cancelOrder").hidden=true; $("back").hidden=false;
   $("advance").hidden=true;$("togglePickup").hidden=true;$("markComplete").hidden=true;$("privacyHold").hidden=true;$("erasePersonal").hidden=true;
   $("cdekActions").replaceChildren();$("deliveryRate").textContent="";
   $("ordersBack").hidden=true;$("requestDelivery").hidden=true;$("deliveryManager").hidden=true;$("deliverySummary").textContent="";$("deliveryForm").reset();$("deliverySaved").textContent="";$("deliveryConsentError").hidden=true;$("deliveryConsent").removeAttribute("aria-invalid");
@@ -742,7 +742,7 @@ async function load() {
   $("profileFinance").hidden=!catalog.finance;
   $("stockFinance").hidden=!catalog.finance;
   $("npdManager").hidden=$("rkSettings").hidden=!catalog.admin;
-  if(!catalog.admin){$("npdManager").open=false;resetNpd();}
+  if(!catalog.admin){$("npdManager").open=$("checkoutSettings").open=false;clearDeviceCode();resetNpd();}
   $("rkStatus").textContent=catalog.rk_status||"";
   $("checkoutSettings").hidden=!(catalog.admin&&catalog.checkout);
   if(!$("checkoutSettings").hidden)drawCheckout(catalog.checkout);
@@ -2097,18 +2097,33 @@ function renderNpdWait(){
   if(wait||until||npdChallenge)npdTimer=setTimeout(renderNpdWait,500);
 }
 const checkoutNames={yk:"ЮKassa",rk:"Робокасса",off:"выключено"};
-let checkoutBusy=false;
+let checkoutBusy=false,deviceTimer;
+function clearDeviceCode(){
+  clearTimeout(deviceTimer);
+  $("deviceChallenge").hidden=true;
+  $("deviceCode").value="";
+  $("deviceCopy").textContent="Скопировать код";
+}
+function deviceStatus(d){
+  const messages={login:"Войди в «Мой налог» в окне программы и открой «Выручку».",form:"Не удалось проверить форму продажи. Проверь окно программы.",seller:"ИНН в открытом кабинете не совпадает.",check:"Сверь платёж и чек. Затем перезапусти программу.",offline:"Программа закрыта."};
+  $("deviceState").textContent=d.ready?"Готово · программа на связи, форма проверена.":!d.paired?"Устройство не подключено.":!d.online?"Устройство подключено. Запусти программу и проверь связь.":messages[d.problem]||"Проверяем подключение…";
+  $("deviceState").classList.toggle("ready",!!d.ready);
+  $("devicePair").hidden=!!d.paired;
+  $("deviceForget").hidden=!d.paired;
+  if(d.paired)clearDeviceCode();
+}
 function checkoutOptions(){
   const s=catalog.checkout,p=$("checkoutProvider").value,manual=$("checkoutReceipt").value==="external";
+  const browser=$("checkoutReceipt").value==="browser";
   $("checkoutReceiptField").hidden=p!=="yk";
   $("checkoutConsent").hidden=p!=="yk";
   $("checkoutAck").required=p==="yk";
   $("checkoutAckText").textContent=manual?"Сразу после каждой оплаты проверю доход в «Моём налоге», оформлю чек, если его ещё нет, и прикреплю ссылку в заказе.":"Подтверждаю выпуск чеков для физлиц через «Мой налог». Другие сервисы не регистрируют этот доход повторно.";
-  const hint=p==="yk"?(!s.merchant?"Сначала подключи рабочий магазин ЮKassa.":manual?"Оплату и комиссию запишем автоматически. За выпуск чека отвечаешь ты.":!s.npd?"Подключи «Мой налог» для авточеков. Если ФНС просит капчу, можно выбрать готовый чек вручную.":"При включении проверим магазин и доступ в ФНС."):
+  const hint=p==="yk"?(!s.merchant?"Сначала подключи рабочий магазин ЮKassa.":manual?"Оплату и комиссию запишем автоматически. За выпуск чека отвечаешь ты.":browser?(s.device?.ready?"Для чеков оставь программу включённой.":"Подключи программу в разделе «Авточеки на компьютере» и проверь связь."):!s.npd?"Если ФНС просит капчу, выбери авточек через браузер.":"При включении проверим магазин и доступ в ФНС."):
     p==="rk"&&!s.rk?"Робокасса недоступна. После активации проверь пароли и «Робочеки СМЗ» на сервере.":"";
   $("checkoutHint").textContent=hint;
   $("checkoutForm").querySelector("button").disabled=checkoutBusy||
-    (p==="yk"&&(!s.merchant||(!manual&&!s.npd)))||(p==="rk"&&!s.rk);
+    (p==="yk"&&(!s.merchant||(!manual&&(browser?!s.device?.ready:!s.npd))))||(p==="rk"&&!s.rk);
 }
 function drawCheckout(s){
   catalog.checkout=s;
@@ -2118,9 +2133,10 @@ function drawCheckout(s){
   $("ykConnect").open=!s.merchant;
   $("ykMerchant").value=s.merchant||"";
   $("checkoutProvider").value=s.provider;
-  $("checkoutReceipt").value=s.external?"external":"auto";
+  $("checkoutReceipt").value=s.browser?"browser":s.external?"external":s.npd?"auto":"browser";
+  deviceStatus(s.device||{});
   $("checkoutAck").checked=false;
-  $("checkoutNpd").textContent=s.npd?"«Мой налог» подключён. При выборе авточеков проверим вход в ФНС.":"Для авточеков подключи «Мой налог» в разделе чеков.";
+  $("checkoutNpd").textContent=s.npd?"«Мой налог» подключён. При выборе авточеков проверим вход в ФНС.":"Для прямого входа по СМС открой «Мой налог». Если нужна капча, используй программу выше.";
   $("checkoutProblems").replaceChildren();
   for(const item of s.issues||[]){
     $("checkoutProblems").append(button(item.number+" · "+item.problem,()=>detail(item.ref).catch(e=>$("checkoutNote").textContent=e.message)));
@@ -2131,16 +2147,34 @@ async function checkoutUpdate(data){
   if(checkoutBusy||!catalog?.admin||!catalog.checkout)return;
   checkoutBusy=true;
   const panel=$("checkoutSettings"),note=$("checkoutNote");
+  const deviceOp=data.op.endsWith("_browser")||!!data.deviceRefresh;
+  const wasProvider=$("checkoutProvider").value;
+  if(deviceOp)$("deviceNote").textContent="Проверяем…";
   const controls=panel.querySelectorAll("button,input,select");
   for(const el of controls)el.disabled=true;
   note.textContent=data.op==="status"?"Обновляем…":"Проверяем настройки…";
   try{
     const s=await api("checkout",{...data,revision:catalog.checkout.revision});
     if(!catalog?.admin)return;
+    const code=s.pair;
+    delete s.pair;
     drawCheckout(s);
+    if(deviceOp){
+      $("deviceNote").textContent="";
+      if(data.op!=="forget_browser"){
+        $("checkoutProvider").value=s.merchant?"yk":wasProvider;
+        $("checkoutReceipt").value="browser";
+      }
+    }
+    if(code&&panel.open&&$("receiptBrowser").open){
+      clearDeviceCode();
+      $("deviceChallenge").hidden=false;
+      $("deviceCode").value=code;
+      deviceTimer=setTimeout(clearDeviceCode,600000);
+    }
     if(data.op==="connect")$("checkoutProvider").value="yk";
     note.textContent=data.op==="connect"?"Рабочий магазин проверен. Выбери способ для новых счетов и нажми «Применить».":data.op==="select"?"Сохранено. Новые счета · "+checkoutNames[s.provider]+".":"";
-  }catch(e){note.textContent=e.message;}
+  }catch(e){note.textContent=e.message;if(deviceOp)$("deviceNote").textContent=e.message;}
   finally{
     checkoutBusy=false;
     for(const el of controls)el.disabled=false;
@@ -2149,8 +2183,22 @@ async function checkoutUpdate(data){
 }
 $("checkoutSettings").addEventListener("toggle",()=>{
   if($("checkoutSettings").open)checkoutUpdate({op:"status"});
-  else $("ykKey").value="";
+  else {$("ykKey").value="";clearDeviceCode();}
 });
+$("receiptBrowser").ontoggle=()=>{if(!$("receiptBrowser").open)clearDeviceCode();};
+$("deviceOpen").onclick=()=>{
+  $("checkoutSettings").open=$("receiptBrowser").open=true;
+  $("receiptBrowser").scrollIntoView();
+};
+$("devicePair").onclick=()=>{clearDeviceCode();checkoutUpdate({op:"pair_browser"});};
+$("deviceCheck").onclick=()=>checkoutUpdate({op:"status",deviceRefresh:true});
+$("deviceForget").onclick=()=>{
+  if(confirm("Отключить программу? Для незавершённых чеков потребуется сверка. Если программа нужна для ЮKassa, новые счета будут выключены."))checkoutUpdate({op:"forget_browser"});
+};
+$("deviceCopy").onclick=async()=>{
+  try{await navigator.clipboard.writeText($("deviceCode").value);$("deviceCopy").textContent="Код скопирован";}
+  catch{$("deviceCode").select();$("deviceNote").textContent="Скопируй выделенный код.";}
+};
 $("checkoutTax").onclick=()=>{
   $("npdManager").open=true;
   $("npdManager").scrollIntoView();
@@ -2173,7 +2221,7 @@ $("checkoutForm").onsubmit=e=>{
   if(yk&&!$("checkoutAck").checked)return;
   const label=yk?(manual?" · чек оформляешь и прикрепляешь вручную":" · автоматический чек"):"";
   if(confirm("Новые счета · "+checkoutNames[provider]+label+". Сохранить выбор?"))
-    checkoutUpdate({op:"select",provider,auto_receipt:yk&&!manual,external_receipt:manual});
+    checkoutUpdate({op:"select",provider,auto_receipt:yk&&!manual,external_receipt:manual,browser_receipt:yk&&$("checkoutReceipt").value==="browser"});
 };
 $("checkoutProfile").onclick=()=>{$("checkoutReturn").hidden=true;$("profileNav").click();};
 $("checkoutClose").onclick=()=>{$("checkoutReturn").hidden=true;};
@@ -2431,7 +2479,7 @@ function fiscalPanel(root,o,count=0){
     act("Отправить чек ещё раз","resend","Отправить клиенту тот же чек? Новый чек не создастся.");
   if(!f?.link&&o.npd_enabled&&["review","provider"].includes(f?.state))act("Сверить с ФНС","lookup");
   if(f?.state==="auth"&&o.npd_enabled)act("Продолжить выпуск","resume","Проверь, что эта оплата не зарегистрирована вручную. Продолжить?");
-  if(count<12&&["new","issuing","lookup","deliver","sending"].includes(f?.state)){
+  if(count<30&&["queued_browser","filling_browser","issuing_browser","new","issuing","lookup","deliver","sending"].includes(f?.state)){
     setTimeout(async()=>{
       if(!check.isConnected||$("receipt").hidden||!catalog?.admin)return;
       try{
@@ -3126,17 +3174,23 @@ async function detail(id) {
   else $("togglePickup").after(manual);
   if(o.pickup||issue.hidden||issue.disabled)manual.before(bank);
   else $("markComplete").before(bank);
-  issue.onclick=async()=>{
-    if(issue.disabled)return;
+  const sberPay=$("ykSberPay");
+  issue.after(sberPay);
+  sberPay.hidden=!isYk||!o.sberpay||issue.hidden||issue.disabled||!!o.rk_url||!!o.yk_pending;
+  sberPay.disabled=false;
+  const requestInvoice=async(sberpay)=>{
+    if(issue.disabled||(sberpay&&(sberPay.hidden||sberPay.disabled)))return;
     if(o.rk_url){try{await navigator.clipboard.writeText(o.rk_url);issue.textContent="Ссылка скопирована";}catch{prompt("Ссылка на оплату",o.rk_url);}return;}
     const change=o.pickup&&o.pickup_payment==="cash"?"Покупатель выбрал наличные. Согласовали переход на онлайн-оплату?\n":"";
     const taxNote=o.external_receipt?"Чек оформляешь и прикрепляешь вручную сразу после оплаты.":"После оплаты «Круг» зарегистрирует доход в «Моём налоге» и отправит чек.";
-    if(!confirm(change+(isYk?"ЮKassa · покупатель — физлицо. "+taxNote+"\n":"")+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
-    issue.disabled=manual.disabled=bank.disabled=true;
-    try{await api("orders/"+id+"/invoice",{total:o.total,provider:o.provider,retail:isYk,external_receipt:!!o.external_receipt});await detail(id);}
+    if(!confirm(change+(isYk?(sberpay?"SberPay через ЮKassa":"ЮKassa")+" · покупатель — физлицо. "+taxNote+"\n":"")+"Файлы, цена и срок согласованы? Отправить ссылку "+channel+" для оплаты заказа "+orderCode(id)+" на "+money(o.total)+"?"))return;
+    sberPay.disabled=issue.disabled=manual.disabled=bank.disabled=true;
+    try{await api("orders/"+id+"/invoice",{total:o.total,provider:o.provider,retail:isYk,external_receipt:!!o.external_receipt,browser_receipt:!!o.browser_receipt,sberpay});await detail(id);}
     catch(e){alert(e.message);await detail(id).catch(()=>{issue.disabled=false;});}
-    finally{manual.disabled=bank.disabled=false;}
+    finally{manual.disabled=bank.disabled=sberPay.disabled=false;}
   };
+  issue.onclick=()=>requestInvoice(false);
+  sberPay.onclick=()=>requestInvoice(true);
   const recordPayment=async(sber)=>{
     if(o.rk_url&&!confirm("У покупателя есть счёт Робокассы. Проверь, что он не оплатил и не оплачивает заказ по ссылке. После подтверждения ссылка закроется."))return;
     const question="Получил "+money(o.total)+" за "+orderCode(id)+(sber?" на карту Сбера?":" наличными или другим способом?")+
@@ -3145,7 +3199,7 @@ async function detail(id) {
       (!o.pickup&&!o.oz_fee&&!o.deferred?" Клиент получит форму доставки.":"");
     const auto=sber&&bankReader();
     if(!auto&&!confirm(question))return;
-    manual.disabled=bank.disabled=issue.disabled=true;
+    sberPay.disabled=manual.disabled=bank.disabled=issue.disabled=true;
     const selected=bank.onclick;
     try{
       const payload={method:sber?"sber":"manual",issue_receipt:!sber&&fiscal,total:o.total,invoice:o.rk_number};
@@ -3157,7 +3211,7 @@ async function detail(id) {
       await api("orders/"+id+"/paid",payload);
       await detail(id);
     }catch(e){$("status").textContent=e.message;issue.disabled=!!reason;}
-    finally{manual.disabled=bank.disabled=false;}
+    finally{manual.disabled=bank.disabled=sberPay.disabled=false;}
   };
   manual.onclick=()=>recordPayment(false);
   bank.onclick=()=>recordPayment(true);
@@ -4397,7 +4451,7 @@ $("mailSetup").onsubmit=async event=>{
 };
 $("stockSettings").ontoggle=()=>{
   if(!$("stockSettings").open)$("outgoingMail").open=false;
-  if(!$("stockSettings").open){$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
+  if(!$("stockSettings").open){$("checkoutSettings").open=false;clearDeviceCode();$("npdManager").open=false;$("backupManager").open=false;$("cdekManager").open=false;$("ozonManager").open=false;$("postalManager").open=false;}
 };
 $("ozonManager").ontoggle=()=>{if($("ozonManager").open)ozonSetup("status");else clearOzon();};
 $("ozEditor").ontoggle=()=>{if(!$("ozEditor").open)clearOzon();};

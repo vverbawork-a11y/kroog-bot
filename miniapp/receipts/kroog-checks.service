@@ -1,0 +1,33 @@
+[Unit]
+Description=KROOG receipt browser
+After=network-online.target
+Wants=network-online.target
+StartLimitBurst=4
+StartLimitIntervalSec=1800
+
+[Service]
+Type=simple
+User=kroog-checks
+Group=kroog-checks
+WorkingDirectory=/opt/kroog-checks
+Environment=HOME=/var/lib/kroog-checks
+Environment=LANG=C.UTF-8
+UMask=0077
+RuntimeDirectory=kroog-checks
+RuntimeDirectoryMode=0700
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1440x1000x24 -nolisten tcp" /opt/kroog-checks/desktop.sh
+Restart=on-failure
+RestartSec=75
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kroog-checks /run/kroog-checks /tmp /dev/shm
+ProtectHome=true
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

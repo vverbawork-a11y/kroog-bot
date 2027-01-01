@@ -22,6 +22,9 @@ import npd_client as npd
 import verification
 
 STATES = {
+    "queued_browser": "Ждём программу авточеков",
+    "filling_browser": "Проверяем данные чека",
+    "issuing_browser": "Ждём подтверждение «Моего налога»",
     "external": "ЮKassa · прикрепи готовый чек",
     "sber": "Перевод на Сбер · проверь чек",
     "new": "Готовим чек",
@@ -74,16 +77,18 @@ def name(number):
     return f"Изготовление виниловых пластинок по индивидуальному заказу {number}"
 
 
-def enqueue(db, row, source, *, sber=False, payment_id=None, external=False):
+def enqueue(db, row, source, *, sber=False, payment_id=None, external=False, browser=False):
     # Caller has just set paid_at in the SAME write transaction.
     total = finance.cents(json.loads(row["details"]).get("total") or 0)
     if not total or row["paid_at"] is not None:
         return
     connected = npd.path().is_file()
     if source=="yk":
-        if not payment_id or sber:
+        if not payment_id or sber or (external and browser):
             raise ValueError("Missing YooKassa payment")
         state="external" if external else ("new" if connected else "auth")
+        if browser:
+            state="queued_browser"
         db.execute("""INSERT INTO fiscal_receipts(ref,source,amount,paid,title,state,yk_payment_id)
                     SELECT id,'manual',?,paid_at,?,?,? FROM live_orders WHERE id=? AND paid_at IS NOT NULL
                     AND cancelled=0 AND personal_erased_at IS NULL""",

@@ -381,3 +381,109 @@ class Checkout(unittest.IsolatedAsyncioTestCase):
             await receipts.process(self.bot)
         self.assertEqual(len(self.charges),1)
         self.assertIn("receipt123",self.bot.send_message.await_args.args[1])
+
+    async def machine(self,key,op,*,expected=200,**data):
+        result=await self.site.post("/api/receipt-device",headers={"Authorization":"Bearer "+key},
+                                    json=dict(op=op,**data))
+        self.assertEqual(result.status,expected,await result.text())
+        if expected==200:
+            self.assertIn("no-store",result.headers["Cache-Control"])
+            return await result.json()
+
+    async def prepare_machine(self,*,sber=False,web=False):
+        if sber:
+            self.remote["payment_methods"].append("sberbank")
+        await self.start(web=web)
+        if not web:
+            self.site,self.h=await self.open_shop()
+        npd.path().unlink()
+        pair=await self.post("/api/checkout",dict(op="pair_browser",revision=2))
+        self.assertFalse(pair["device"]["paired"])
+        key=pair["pair"]
+        response=await self.machine(key,"pair")
+        await self.machine(key,"pair",expected=403)
+        self.device=response["device"]
+        self.assertEqual(response["seller"],npd.SELLER)
+        await self.machine(self.device,"poll",state="ok",seller="0"*12)
+        selection=dict(op="select",revision=3,provider="yk",auto_receipt=True,browser_receipt=True)
+        await self.post("/api/checkout",selection,409)
+        self.pulse=dict(state="ok",seller=npd.SELLER)
+        await self.machine(self.device,"poll",**self.pulse)
+        r=await self.post("/api/checkout",selection)
+        self.assertTrue(r["browser"] and r["ready"])
+        self.assertNotIn(self.device,str(r))
+        self.intent["browser_receipt"]=True
+        if sber:
+            self.intent["sberpay"]=True
+            self.changes["payment_method"]={"type":"sberbank"}
+
+    async def machine_sale(self):
+        await self.pay()
+        await receipts.process(self.bot)
+        self.assertFalse(self.charges)
+        sale=(await self.machine(self.device,"poll",**self.pulse))["sale"]
+        self.assertEqual(sale["total"],yk.amount_text(finance.cents(self.total)))
+        self.assertNotIn("contact",str(sale))
+        self.assertFalse((await self.machine(self.device,"poll",**self.pulse))["sale"])
+        self.auth_sale=dict(job=sale["job"],seller=npd.SELLER,
+                            title=sale["items"][0]["name"],cents=finance.cents(self.total))
+        await self.machine(self.device,"authorize",expected=409,**(self.auth_sale|dict(cents=1)))
+        await self.machine(self.device,"done",job=sale["job"],receipt="receipt123",expected=409)
+        self.assertTrue((await self.machine(self.device,"authorize",**self.auth_sale))["authorized"])
+        await self.machine(self.device,"authorize",expected=409,**self.auth_sale)
+        return sale["job"]
+
+    async def test_machine_sberpay_order_and_delivery(self):
+        await self.prepare_machine(sber=True)
+        await self.post(self.base+"/invoice",self.intent|dict(browser_receipt=False),409)
+        job=await self.machine_sale()
+        self.assertEqual(self.creates[0][0]["payment_method_data"],dict(type="sberbank"))
+        await self.machine(self.device,"done",job=job,receipt="receipt123")
+        await self.machine(self.device,"done",job=job,receipt="receipt123",expected=409)
+        for _ in range(3):
+            await receipts.process(self.bot)
+        self.assertFalse(self.charges)
+        self.assertIn("receipt123",self.bot.send_message.await_args.args[1])
+        with closing(database.get_connection()) as db:
+            report=finance.report(db,None)
+            self.assertEqual(report["orders"][0]["provider"],"SberPay · ЮKassa")
+            self.assertEqual(report["total"]["fee"],427)
+            self.assertEqual(receipts.view(db,1)["state"],"sent")
+
+    async def test_machine_website_delivery(self):
+        await self.prepare_machine(web=True)
+        job=await self.machine_sale()
+        self.assertNotIn("payment_method_data",self.creates[0][0])
+        await self.machine(self.device,"done",job=job,receipt="receipt123")
+        await receipts.process(self.bot)
+        self.assertIn("receipt123",self.mail.call_args.args[-1])
+        self.assertEqual(self.mail.call_count,2)
+        self.assertFalse(self.charges)
+
+    async def test_machine_unknown_never_reissues(self):
+        await self.prepare_machine()
+        job=await self.machine_sale()
+        self.due()
+        for _ in range(3):
+            self.assertIsNone((await self.machine(self.device,"poll",**self.pulse))["sale"])
+            await receipts.process(self.bot)
+        await self.machine(self.device,"done",job=job,receipt="receipt123",expected=409)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(receipts.view(db,1)["state"],"review")
+        self.assertFalse(self.charges)
+
+    async def test_machine_revocation_offline_and_unsupported_provider(self):
+        await self.prepare_machine()
+        await self.post(self.base+"/invoice",self.intent|dict(sberpay=True),409)
+        await self.machine(self.device,"poll",state="offline")
+        await self.post(self.base+"/invoice",self.intent,409)
+        self.assertFalse(self.creates)
+        await self.machine(self.device,"poll",**self.pulse)
+        job=await self.machine_sale()
+        s=await self.post("/api/checkout",dict(op="forget_browser",revision=4))
+        self.assertEqual(s["provider"],"off")
+        await self.machine(self.device,"poll",expected=403,**self.pulse)
+        await self.machine(self.device,"done",job=job,receipt="receipt123",expected=403)
+        with closing(database.get_connection()) as db:
+            self.assertEqual(receipts.view(db,1)["state"],"review")
+        self.assertFalse(self.charges)

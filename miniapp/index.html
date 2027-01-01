@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="preload" href="/assets/onest.woff2" as="font" type="font/woff2" crossorigin>
 <title>Круг — заказать пластинку</title>
-<meta name="kroog-release" content="2027-01-01-128">
+<meta name="kroog-release" content="2027-01-02-129">
 <script>
 window.kroogStyles=new Promise(resolve=>{
   let remaining=2,failed=false;
@@ -49,12 +49,12 @@ window.kroogTimer=setTimeout(()=>{
 <p id="bootHelp" hidden><span id="bootSite" hidden>Оформить заказ можно и на сайте <a href="https://kroogvinyl.ru/" target="_blank" rel="noopener noreferrer">kroogvinyl.ru</a>.<br></span>Если магазин не загружается, попробуйте отключить VPN.</p></div>
 <script>kroogReady();setTimeout(kroogReady,350)</script>
 <script>window.addEventListener("load",()=>{const s=document.createElement("script");s.async=true;s.src="https://telegram.org/js/telegram-web-app.js";s.onload=kroogReady;document.head.append(s)},{once:true});</script>
-<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=127">
+<link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/brand.css?v=75"><link rel="stylesheet" media="print" onload="this.media='all';kroogStyle()" onerror="kroogStyle(true)" href="/assets/shop.css?v=129">
 
 
 <script defer src="/assets/cdek.js?v=123"></script>
 <script defer src="/assets/vinyl.js?v=108"></script>
-<script defer src="/assets/shop.js?v=128"></script>
+<script defer src="/assets/shop.js?v=129"></script>
 <script async src="/assets/ambient.js?v=117" onload="if(window.kroogStarted)startBackground()"></script>
 <script defer src="/assets/typography.js?v=37"></script>
 <div id="ambientBg" aria-hidden="true">
@@ -538,11 +538,32 @@ window.kroogTimer=setTimeout(()=>{
 <button type="submit" class="action">Проверить и сохранить</button>
 </form>
 </details>
+<details id="receiptBrowser">
+<summary>Авточеки на компьютере</summary>
+<p id="deviceState" role="status"></p>
+<ol>
+<li><a href="/assets/KROOG-Receipts-129.zip" download>Скачать «КРУГ · Авточеки»</a>. На Mac распакуй архив и открой Start.command. Для сервера есть инструкция внутри.</li>
+<li>Получи код здесь и вставь его в программу. В открывшемся окне ФНС войди в «Мой налог», пройди капчу и открой «Выручку».</li>
+<li>Нажми «Проверить связь». Когда программа готова, выбери ЮKassa и «Авточек через браузер», подтверди и нажми «Применить».</li>
+</ol>
+<small>Оставляй программу и компьютер включёнными. Если связь пропадёт, новые ссылки будут недоступны. Уже отправленные ссылки могут оплатить. Проверь такие заказы вручную.</small>
+<div class="device-actions">
+<button id="devicePair" type="button">Получить код</button>
+<button id="deviceCheck" type="button">Проверить связь</button>
+<button id="deviceForget" type="button" hidden>Отключить</button>
+</div>
+<div id="deviceChallenge" hidden>
+<label>Одноразовый код на 10 минут<input type="text" id="deviceCode" readonly autocomplete="off" spellcheck="false"></label>
+<button id="deviceCopy" type="button">Скопировать код</button>
+<small>Вводи код только в своей программе. Кто получит его первым, сможет принимать задания на выпуск чеков.</small>
+</div>
+<p id="deviceNote" role="status"></p>
+</details>
 <p id="checkoutNpd" class="help"></p>
 <button type="button" id="checkoutTax">Открыть «Мой налог»</button>
 <form id="checkoutForm">
 <label>Для новых счетов<select id="checkoutProvider"><option value="yk">ЮKassa</option><option value="rk">Робокасса</option><option value="off">Выключить онлайн-оплату</option></select></label>
-<label id="checkoutReceiptField" hidden>Чек для физлица<select id="checkoutReceipt"><option value="auto">Авточек через «Мой налог»</option><option value="external">Готовый чек вручную</option></select></label>
+<label id="checkoutReceiptField" hidden>Чек для физлица<select id="checkoutReceipt"><option value="browser">Авточек через браузер</option><option value="auto">Авточек через вход по СМС</option><option value="external">Готовый чек вручную</option></select></label>
 <label id="checkoutConsent" hidden><input type="checkbox" id="checkoutAck"><span id="checkoutAckText">Подтверждаю выпуск чеков через «Мой налог».</span></label>
 <button type="submit" class="action">Применить</button>
 </form>
@@ -551,6 +572,11 @@ window.kroogTimer=setTimeout(()=>{
 </details>
 <details id="npdManager" class="promo-manager" hidden>
 <summary>Чеки · Мой налог</summary>
+<p><strong>ЮKassa и SberPay</strong></p>
+<p class="help">Если при входе по СМС требуется капча, открой кабинет ФНС через программу для компьютера. Она оформляет чеки для физлиц после подтверждения оплаты.</p>
+<button type="button" id="deviceOpen">Настроить авточеки на компьютере</button>
+<p><strong>Робокасса</strong></p>
+<p class="help">Включи «Робочеки СМЗ» и подтверди подключение в «Моём налоге». Чек выдаёт и отправляет Робокасса.</p>
 <p><strong>Переводы на Сбер</strong></p>
 <p class="help">В СберБанк Онлайн открой «Самозанятость» → «Сервисы» → «Авточеки». Выбери рабочую карту. Личные переводы на неё тоже могут попасть в доход.</p>
 <p class="help">Название услуги или товара</p>
@@ -597,7 +623,7 @@ window.kroogTimer=setTimeout(()=>{
 <p id="boxPlan" class="help"></p><form id="parcelForm"><p>Для одной посылки проверьте вес с упаковкой и размеры перед отправкой.</p>
 <label>Вес, г<input required type="number" inputmode="numeric" name="weight" min="1" max="100000"></label><label>Длина, см<input required type="number" inputmode="numeric" name="length" min="1" max="300"></label><label>Ширина, см<input required type="number" inputmode="numeric" name="width" min="1" max="300"></label><label>Высота, см<input required type="number" inputmode="numeric" name="height" min="1" max="300"></label>
 <label id="parcelTemplate"><input type="checkbox" name="template"> По умолчанию для заказов из одной пластинки</label>
-<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><small id="rkHint" role="status" hidden></small><button id="sberPaid" type="button" class="action" hidden>Перевод на Сбер</button><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="deferPayment" type="button" hidden>В работу до оплаты</button><button id="markMade" type="button" hidden>Отметить «Изготовлено»</button><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
+<button class="action">Сохранить упаковку</button><small role="status"></small></form></details><div id="deliveryManager" class="delivery-manager" hidden><h2>Доставка СДЭК</h2><p id="deliverySummary"></p><div id="cdekActions"></div></div><button id="back" class="action">Продолжить покупки</button><div id="orderActions" class="order-actions" hidden><button id="advance" hidden></button><button type="button" class="action" id="rkIssue" aria-describedby="rkHint" hidden>Отправить ссылку на оплату</button><button type="button" id="ykSberPay" hidden>Отправить ссылку SberPay</button><small id="rkHint" role="status" hidden></small><button id="sberPaid" type="button" class="action" hidden>Перевод на Сбер</button><button id="markPaid" class="action" hidden aria-describedby="manualHint">Подтвердить оплату вручную</button><small id="manualHint" hidden>Наличные или перевод. Подтвердите только после получения денег.</small><button id="deferPayment" type="button" hidden>В работу до оплаты</button><button id="markMade" type="button" hidden>Отметить «Изготовлено»</button><button id="changeHold" type="button" hidden>Продлить бронь бессрочно</button><button id="markComplete" class="action" hidden>Отметить выполненным</button><button id="requestDelivery" type="button" hidden>Запросить данные доставки</button><button id="ordersBack" hidden>К списку заказов</button><details id="otherActions" hidden><summary>Другие действия</summary><button id="togglePickup" hidden></button><button id="cancelOrder" class="cancel-action" hidden>Отменить заказ</button><details id="removeOrder" hidden><summary>Удалить из истории</summary><label><input id="restockDeleted" type="checkbox"> Вернуть пластинки на склад</label><button type="button" class="cancel-action" id="deleteOrder">Удалить заказ</button></details><details id="privacyActions" hidden><summary>Управление персональными данными</summary><p class="help">Только для особых случаев: спор или прекращение законных оснований хранения.</p><button id="privacyHold" hidden>Приостановить удаление данных</button><button id="erasePersonal" hidden>Удалить контактные данные</button></details></details></div></section>
 <section id="delivery" hidden><h1>Доставка</h1><p id="deliveryOrder"></p><p class="checkout-note">Укажите свои данные для отправки заказа в пункт выдачи СДЭК. Не отправляйте их в чат.</p>
 <form id="deliveryForm" autocomplete="off">
 <div id="pvzPicker"></div><p class="checkout-note" id="deliveryRate" role="status"></p>

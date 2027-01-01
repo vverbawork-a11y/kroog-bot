@@ -76,6 +76,9 @@ def storefront(secret, origin="https://kroogvinyl.ru"):
 
     @web.middleware
     async def browser(request, handler):
+        if request.path=="/api/receipt-device":
+            import receipt_device
+            return await receipt_device.device(request)
         if request.path.startswith("/api/"):
             manager = MANAGER.get(request.method)
             protected = bool(manager and manager.fullmatch(request.path))
